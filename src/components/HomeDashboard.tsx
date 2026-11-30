@@ -243,12 +243,44 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onLoadCase,
 }) => {
   const [savedCases, setSavedCases] = useState<SavedCaseRecord[]>(() => getSavedCases());
-  const currentMonthKey = useMemo(() => getCurrentMonthKey(), []);
-  const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthKey);
+  const [currentMonthKey, setCurrentMonthKey] = useState<string>(() => getCurrentMonthKey());
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => getCurrentMonthKey());
 
   useEffect(() => {
     setSavedCases(getSavedCases());
   }, [refreshTrigger]);
+
+  useEffect(() => {
+    const syncMonthRollover = () => {
+      const latestKey = getCurrentMonthKey();
+      setCurrentMonthKey((prevKey) => {
+        if (prevKey !== latestKey) {
+          setSelectedMonth((prevSelected) =>
+            prevSelected === prevKey ? latestKey : prevSelected
+          );
+          return latestKey;
+        }
+        return prevKey;
+      });
+    };
+
+    const onFocus = () => syncMonthRollover();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncMonthRollover();
+      }
+    };
+
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    const intervalId = window.setInterval(syncMonthRollover, 60_000);
+
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(intervalId);
+    };
+  }, []);
 
   useEffect(() => {
     const onSynced = () => setSavedCases(getSavedCases());
@@ -266,23 +298,6 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [savedCases, currentMonthKey]);
-
-  // Auto-select latest populated month if current month has 0 cases
-  useEffect(() => {
-    if (savedCases.length === 0) return;
-    const hasCurrent = savedCases.some(
-      (c) =>
-        getBangkokYearMonth(c.createdAt) === currentMonthKey ||
-        (c.approvalDate && getBangkokYearMonth(c.approvalDate) === currentMonthKey) ||
-        (c.deliveryDate && getBangkokYearMonth(c.deliveryDate) === currentMonthKey)
-    );
-    if (!hasCurrent && selectedMonth === currentMonthKey && availableMonths.length > 0) {
-      const latestWithData = availableMonths.find((m) => m !== currentMonthKey);
-      if (latestWithData) {
-        setSelectedMonth(latestWithData);
-      }
-    }
-  }, [savedCases.length]);
 
   // Cases active in selected month (created, approved, or delivered in month)
   const periodCases = useMemo(() => {

@@ -20,6 +20,7 @@ import { useModalTransition } from '../hooks/useModalTransition';
 import { resolveCaseDocumentDateAndTime } from '../utils/savedCasesStorage';
 import { LineSendDocumentModal } from './LineSendDocumentModal';
 import { LineNotifyDetails } from '../utils/lineOaClient';
+import { MarqueeText } from './MarqueeText';
 
 interface Props {
   isOpen: boolean;
@@ -1253,26 +1254,28 @@ ${
           className={`bg-white rounded-3xl w-full max-w-4xl max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] min-h-0 flex flex-col shadow-2xl overflow-hidden border border-slate-200 relative my-auto ${sheetAnimClass}`}
         >
           {/* Header Bar matching Image 1 */}
-          <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200 bg-slate-50">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="shrink-0 px-3.5 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200 bg-slate-50">
+            <div className="flex items-start sm:items-center justify-between gap-2.5 sm:gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                 <div className="p-2 sm:p-2.5 bg-gradient-to-br from-blue-700 to-indigo-800 text-white rounded-2xl shadow-md shadow-blue-500/20 flex-shrink-0">
                   <FileText className="w-5 h-5 sm:w-6 sm:h-6" />
                 </div>
-                <div className="min-w-0">
-                  <h2 className="text-sm sm:text-base font-bold text-slate-800 leading-tight">
-                    ใบเสนอราคาเช่าซื้อรถจักรยานยนต์
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-sm sm:text-base font-bold text-slate-800 leading-tight min-w-0">
+                    <MarqueeText>ใบเสนอราคาเช่าซื้อรถจักรยานยนต์</MarqueeText>
                   </h2>
-                  <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
-                    แสดงตัวอย่างใบเสนอราคา (รุ่น <span className="font-semibold text-slate-700">{modelName || 'รถจักรยานยนต์'}</span>)
-                  </p>
-                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-slate-700 border border-slate-200">
+                  <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 min-w-0">
+                    <MarqueeText>
+                      แสดงตัวอย่างใบเสนอราคา (รุ่น <span className="font-semibold text-slate-700">{modelName || 'รถจักรยานยนต์'}</span>)
+                    </MarqueeText>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5 min-w-0">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-slate-700 border border-slate-200 max-w-full">
                       <span>เลขที่:</span>
                       <span className="font-mono text-blue-800">{docNumber}</span>
                     </span>
                     <span
-                      className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                      className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border max-w-full min-w-0 ${
                         docMeta.sourceType === 'delivered'
                           ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                           : docMeta.sourceType === 'contract'
@@ -1281,7 +1284,7 @@ ${
                       }`}
                     >
                       <Calendar className="w-3 h-3 shrink-0" />
-                      <span>{docMeta.sourceLabel}</span>
+                      <MarqueeText fitContent>{docMeta.sourceLabel}</MarqueeText>
                     </span>
                   </div>
                 </div>
@@ -1299,23 +1302,23 @@ ${
               </button>
             </div>
 
-            {/* ฟังก์ชั่นส่ง LINE และดาวน์โหลด จัดตำแหน่งกึ่งกลาง */}
-            <div className="flex items-center justify-center gap-2 sm:gap-2.5 mt-3 pt-2.5 border-t border-slate-200/70 flex-wrap">
+            {/* ฟังก์ชั่นส่ง LINE และดาวน์โหลด จัดเรียงให้เป็นระเบียบเท่ากันทุกปุ่ม */}
+            <div className="grid grid-cols-3 gap-1.5 sm:flex sm:items-center sm:justify-center sm:gap-2.5 mt-3 pt-2.5 border-t border-slate-200/70 w-full">
               <button
                 type="button"
                 onClick={handleCopyChatText}
-                className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-semibold shadow-2xs transition-all cursor-pointer active:scale-95"
+                className="min-w-0 h-9 sm:h-auto flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 sm:py-2 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-[11px] sm:text-xs font-semibold shadow-2xs transition-all cursor-pointer active:scale-95 overflow-hidden"
                 title="คัดลอกข้อความรายละเอียดใบเสนอราคา"
               >
                 {copied ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>คัดลอกแล้ว!</span>
+                    <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <MarqueeText fitContent>คัดลอกแล้ว!</MarqueeText>
                   </>
                 ) : (
                   <>
-                    <Share2 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>คัดลอกข้อความ</span>
+                    <Share2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <MarqueeText fitContent>คัดลอกข้อความ</MarqueeText>
                   </>
                 )}
               </button>
@@ -1324,17 +1327,17 @@ ${
                 type="button"
                 onClick={() => void handleOpenLineSend()}
                 disabled={isGeneratingImage || isPreparingLineDoc}
-                className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 text-white text-xs font-extrabold shadow-sm shadow-emerald-600/25 cursor-pointer disabled:opacity-50 active:scale-95 transition-all"
+                className="min-w-0 h-9 sm:h-auto flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-4 sm:py-2 rounded-xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 text-white text-[11px] sm:text-xs font-extrabold shadow-sm shadow-emerald-600/25 cursor-pointer disabled:opacity-50 active:scale-95 transition-all overflow-hidden"
                 title={
                   caseRecord?.lineUserId
                     ? `ส่งใบเสนอราคาเข้า LINE OA ให้คุณ ${caseRecord.lineDisplayName || customerName}`
                     : 'ส่งรูปใบเสนอราคาเข้า LINE OA ของลูกค้า'
                 }
               >
-                <MessageCircle className="w-3.5 h-3.5" />
-                <span>ส่ง LINE OA</span>
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                <MarqueeText fitContent>ส่ง LINE OA</MarqueeText>
                 {caseRecord?.lineUserId && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-white shadow-xs" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-white shadow-xs shrink-0" />
                 )}
               </button>
 
@@ -1342,17 +1345,17 @@ ${
                 type="button"
                 onClick={handleDownloadImage}
                 disabled={isGeneratingImage}
-                className="flex items-center justify-center gap-1.5 px-4.5 py-2 rounded-xl bg-gradient-to-r from-blue-700 via-indigo-600 to-blue-800 hover:opacity-95 text-white text-xs font-bold shadow-md shadow-blue-700/20 cursor-pointer disabled:opacity-50 active:scale-95 transition-all"
+                className="min-w-0 h-9 sm:h-auto flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-4.5 sm:py-2 rounded-xl bg-gradient-to-r from-blue-700 via-indigo-600 to-blue-800 hover:opacity-95 text-white text-[11px] sm:text-xs font-bold shadow-md shadow-blue-700/20 cursor-pointer disabled:opacity-50 active:scale-95 transition-all overflow-hidden"
               >
                 {isGeneratingImage ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>กำลังดาวน์โหลด...</span>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <MarqueeText fitContent>กำลังดาวน์โหลด...</MarqueeText>
                   </>
                 ) : (
                   <>
-                    <Download className="w-3.5 h-3.5" />
-                    <span>ดาวน์โหลด</span>
+                    <Download className="w-3.5 h-3.5 shrink-0" />
+                    <MarqueeText fitContent>ดาวน์โหลด</MarqueeText>
                   </>
                 )}
               </button>
@@ -1378,13 +1381,14 @@ ${
           <div className="p-3 sm:p-5 overflow-y-auto overscroll-contain flex-1 min-h-0 space-y-3.5 bg-slate-50/60">
             {/* Quick Edit Bar - Allows adjusting Customer & Officer information before downloading */}
             <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-2xs space-y-2">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-                <span className="flex items-center gap-1.5">
-                  <User className="w-3.5 h-3.5 text-blue-700" /> ข้อมูลที่แสดงในใบเสนอราคา:
-                </span>
-                <span className="text-[10px] text-slate-400 font-normal">
-                  (สามารถแก้ไขเพื่ออัปเดตบนเอกสารได้ทันที)
-                </span>
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-2 text-xs font-bold text-slate-700 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <User className="w-3.5 h-3.5 text-blue-700 shrink-0" />
+                  <MarqueeText>ข้อมูลที่แสดงในใบเสนอราคา:</MarqueeText>
+                </div>
+                <div className="text-[10px] text-slate-400 font-normal min-w-0 pl-5 sm:pl-0">
+                  <MarqueeText>(สามารถแก้ไขเพื่ออัปเดตบนเอกสารได้ทันที)</MarqueeText>
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
                 <div>
@@ -1450,10 +1454,10 @@ ${
 
             {/* Document Preview Area matching Image 1 */}
             <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-1.5 px-1">
-                <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  ตัวอย่างเอกสาร (ใบเสนอราคาเช่าซื้อ):
+              <div className="flex flex-wrap items-center justify-between gap-1.5 px-1 min-w-0">
+                <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5 min-w-0 flex-1">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                  <MarqueeText>ตัวอย่างเอกสาร (ใบเสนอราคาเช่าซื้อ):</MarqueeText>
                 </span>
 
                 {/* Responsive View Mode Switcher matching Image 1 */}
@@ -1521,46 +1525,46 @@ ${
           </div>
 
           {/* Modal Sticky Footer matching Image 1 */}
-          <div className="shrink-0 px-4 sm:px-5 py-3 border-t border-slate-200 bg-white flex flex-col items-center justify-center gap-2.5 text-xs">
-            <div className="text-slate-500 text-[11px] text-center">
+          <div className="shrink-0 px-3.5 sm:px-5 py-3 border-t border-slate-200 bg-white flex flex-col items-center justify-center gap-2.5 text-xs">
+            <MarqueeText className="text-slate-500 text-[11px] text-center">
               รุ่นรถ: <strong className="text-slate-800">{modelName || 'รถจักรยานยนต์'}</strong> • ยอดจัดรวม:{' '}
               <strong className="text-slate-800">{formatBaht(result.financeAmount)} บาท</strong> • ค่างวด:{' '}
               <strong className="text-blue-800">{formatBaht(result.monthlyInstallment)} /เดือน</strong> ({result.term} งวด)
-            </div>
+            </MarqueeText>
 
-            {/* ปุ่มด้านล่างจัดวางตำแหน่งกึ่งกลาง */}
-            <div className="flex items-center justify-center gap-2 sm:gap-2.5 w-full sm:w-auto flex-wrap">
+            {/* ปุ่มด้านล่างจัดเรียงให้เป็นระเบียบเท่ากันทุกปุ่ม */}
+            <div className="grid grid-cols-3 gap-1.5 sm:flex sm:items-center sm:justify-center sm:gap-2.5 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 font-semibold cursor-pointer transition-colors text-center"
+                className="min-w-0 h-9 sm:h-auto px-2 sm:px-4 sm:py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors flex items-center justify-center overflow-hidden"
               >
-                ปิดหน้าต่าง
+                <MarqueeText fitContent>ปิดหน้าต่าง</MarqueeText>
               </button>
               <button
                 type="button"
                 onClick={() => void handleOpenLineSend()}
                 disabled={isGeneratingImage || isPreparingLineDoc}
-                className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 text-white font-extrabold shadow-sm shadow-emerald-600/25 cursor-pointer disabled:opacity-50 transition-all active:scale-95"
+                className="min-w-0 h-9 sm:h-auto flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-4 sm:py-2 rounded-xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 text-white text-[11px] sm:text-xs font-extrabold shadow-sm shadow-emerald-600/25 cursor-pointer disabled:opacity-50 transition-all active:scale-95 overflow-hidden"
               >
-                <MessageCircle className="w-3.5 h-3.5" />
-                <span>ส่ง LINE OA</span>
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                <MarqueeText fitContent>ส่ง LINE OA</MarqueeText>
               </button>
               <button
                 type="button"
                 onClick={handleDownloadImage}
                 disabled={isGeneratingImage}
-                className="flex items-center justify-center gap-1.5 px-4.5 py-2 rounded-xl bg-gradient-to-r from-blue-700 via-indigo-600 to-blue-800 hover:opacity-95 text-white font-bold shadow-md shadow-blue-700/20 cursor-pointer disabled:opacity-50 transition-all active:scale-95"
+                className="min-w-0 h-9 sm:h-auto flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-4.5 sm:py-2 rounded-xl bg-gradient-to-r from-blue-700 via-indigo-600 to-blue-800 hover:opacity-95 text-white text-[11px] sm:text-xs font-bold shadow-md shadow-blue-700/20 cursor-pointer disabled:opacity-50 transition-all active:scale-95 overflow-hidden"
               >
                 {isGeneratingImage ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>กำลังดาวน์โหลด...</span>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <MarqueeText fitContent>กำลังดาวน์โหลด...</MarqueeText>
                   </>
                 ) : (
                   <>
-                    <Download className="w-3.5 h-3.5" />
-                    <span>ดาวน์โหลด</span>
+                    <Download className="w-3.5 h-3.5 shrink-0" />
+                    <MarqueeText fitContent>ดาวน์โหลด</MarqueeText>
                   </>
                 )}
               </button>
