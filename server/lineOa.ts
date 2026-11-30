@@ -535,6 +535,8 @@ function buildLineMessagesPayload(params: {
   const { messageType, customText, sendAsFlex, details } = params;
   const customerName = cleanSingleLine(details.customerName, 120) || 'คุณลูกค้า';
   const bikeModel = cleanSingleLine(details.bikeModel, 140) || 'รถจักรยานยนต์';
+  const bikeModelCode = cleanSingleLine(details.bikeModelCode, 60);
+  const bikeDisplay = bikeModelCode ? `${bikeModel} (${bikeModelCode})` : bikeModel;
   const dealerName = cleanSingleLine(details.dealerName, 140);
   const officerName = cleanSingleLine(details.officerName, 100);
   const officerPhone = cleanSingleLine(details.officerPhone, 40);
@@ -543,7 +545,7 @@ function buildLineMessagesPayload(params: {
   if (!sendAsFlex || messageType === 'custom') {
     const fallbackText =
       customText ||
-      `สวัสดีคุณ ${customerName} แจ้งข้อมูลสัญญาเช่าซื้อรถจักรยานยนต์ ${bikeModel} จาก Next Capital`;
+      `สวัสดีคุณ ${customerName} แจ้งข้อมูลสัญญาเช่าซื้อรถจักรยานยนต์ ${bikeDisplay} จาก Next Capital`;
     return [
       {
         type: 'text',
@@ -566,11 +568,12 @@ function buildLineMessagesPayload(params: {
 
     const headerColor = isOverdue ? '#E11D48' : '#0284C7';
     const headerBadge = isOverdue ? 'แจ้งเตือนค่างวดค้างชำระ' : 'แจ้งเตือนกำหนดชำระค่างวด';
-    const altText = `${headerBadge}: คุณ${customerName} งวดที่ ${instNo}/${totalTerms} ยอด ${monthlyStr} บาท (กำหนด ${dueDateText})`;
+    const altText = `${headerBadge}: คุณ${customerName} (${bikeDisplay}) งวดที่ ${instNo}/${totalTerms} ยอด ${monthlyStr} บาท (กำหนด ${dueDateText})`;
 
     const rows: Array<Record<string, unknown>> = [
       buildLineFlexRow('ลูกค้า', `คุณ${customerName}`, '#0F172A', true),
       buildLineFlexRow('รุ่นรถ', bikeModel, '#1E293B'),
+      ...(bikeModelCode ? [buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true)] : []),
       buildLineFlexRow('งวดที่ชำระ', `งวดที่ ${instNo} / ${totalTerms}`, '#0369A1', true),
       buildLineFlexRow(
         'วันครบกำหนด',
@@ -667,12 +670,13 @@ function buildLineMessagesPayload(params: {
         ? Math.max(1, Math.round(details.totalTerms))
         : 36;
     const approvalDateText = cleanSingleLine(details.approvalDateText, 80);
-    const altText = `🎉 ยินดีด้วย! สินเชื่อรถจักรยานยนต์ของ คุณ${customerName} (${bikeModel}) ผ่านการอนุมัติแล้ว ค่างวด ${monthlyStr} บาท x ${totalTerms} งวด`;
+    const altText = `🎉 ยินดีด้วย! สินเชื่อรถจักรยานยนต์ของ คุณ${customerName} (${bikeDisplay}) ผ่านการอนุมัติแล้ว ค่างวด ${monthlyStr} บาท x ${totalTerms} งวด`;
 
     const rows: Array<Record<string, unknown>> = [
       buildLineFlexRow('ลูกค้า', `คุณ${customerName}`, '#0F172A', true),
       buildLineFlexRow('ผลการพิจารณา', 'อนุมัติสินเชื่อแล้ว ✓', '#059669', true),
       buildLineFlexRow('รุ่นรถ', bikeModel, '#1E293B', true),
+      ...(bikeModelCode ? [buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true)] : []),
       ...(dealerName ? [buildLineFlexRow('ร้านตัวแทน', dealerName, '#334155')] : []),
       ...(details.downAmount !== undefined
         ? [buildLineFlexRow('เงินดาวน์', `${downStr} บาท`, '#334155')]
@@ -780,7 +784,6 @@ function buildLineMessagesPayload(params: {
     const insuranceNum = Number(details.insuranceTotalWithVat || 0);
     const driveAwayNum = Number(details.totalDriveAwayCost || 0);
     const proposalCode = cleanSingleLine(details.proposalCode, 40);
-    const bikeModelCode = cleanSingleLine(details.bikeModelCode, 60);
     const insurancePlanName = cleanSingleLine(details.insurancePlanName, 120);
     const downPctText =
       typeof details.downPercent === 'number' && Number.isFinite(details.downPercent)
@@ -962,11 +965,12 @@ function buildLineMessagesPayload(params: {
     typeof details.totalTerms === 'number' && Number.isFinite(details.totalTerms)
       ? Math.max(1, Math.round(details.totalTerms))
       : 36;
-  const altText = `🏍️ ข้อมูลการรับรถของ คุณ${customerName} (${bikeModel}) ชำระงวดแรก ${firstDueDateText} ค่างวด ${monthlyStr} บาท/เดือน`;
+  const altText = `🏍️ ข้อมูลการรับรถของ คุณ${customerName} (${bikeDisplay}) ชำระงวดแรก ${firstDueDateText} ค่างวด ${monthlyStr} บาท/เดือน`;
 
   const rows: Array<Record<string, unknown>> = [
     buildLineFlexRow('ลูกค้า', `คุณ${customerName}`, '#0F172A', true),
     buildLineFlexRow('รุ่นรถ', bikeModel, '#1E293B', true),
+    ...(bikeModelCode ? [buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true)] : []),
     buildLineFlexRow('วันที่รับรถ', deliveryDateText, '#0F766E', true),
     buildLineFlexRow('ชำระงวดแรก', firstDueDateText, '#0369A1', true),
     buildLineFlexRow('ค่างวดต่อเดือน', `${monthlyStr} บาท (${totalTerms} งวด)`, '#047857', true),
@@ -1160,6 +1164,7 @@ function buildDocumentFlexMessage(params: {
     rows.push(buildLineFlexRow('ผู้เอาประกันภัย', `คุณ${customerName}`, '#0F172A', true));
     if (docNumber) rows.push(buildLineFlexRow('เลขที่เอกสาร', docNumber, '#4338CA', true));
     if (details.bikeModel) rows.push(buildLineFlexRow('รุ่นรถ', bikeModel, '#1E293B'));
+    if (bikeModelCode) rows.push(buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true));
     rows.push(buildLineFlexRow('แผนความคุ้มครอง', insurancePlanName || 'แผน PA คุ้มครองอุบัติเหตุ', '#4338CA', true));
     rows.push(buildLineFlexRow('ระยะเวลาคุ้มครอง', `${years} ปี`, '#0F172A', true));
     if (insuranceNum > 0) {

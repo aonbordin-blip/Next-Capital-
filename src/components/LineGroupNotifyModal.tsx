@@ -32,6 +32,7 @@ import {
   LineBatchSendItem,
   LineBatchSendResultItem,
   LineOaStatus,
+  resolveCaseBikeModelCode,
   sendLineOaBatchMessages,
 } from '../utils/lineOaClient';
 
@@ -59,6 +60,7 @@ interface ResolvedRecipientRow {
   record: SavedCaseRecord;
   customerName: string;
   bikeModel: string;
+  bikeModelCode: string;
   monthlyInstallment: number;
   targetSlot: InstallmentDueSlot;
   isPaidTarget: boolean;
@@ -174,6 +176,7 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
         bikeModel:
           record.bikeModelName?.trim() ||
           (record.bikeModelCode ? `รุ่น ${record.bikeModelCode}` : 'รถจักรยานยนต์'),
+        bikeModelCode: resolveCaseBikeModelCode(record) || '',
         monthlyInstallment: Math.round(record.snapshot?.monthlyInstallment || 0),
         targetSlot,
         isPaidTarget,
@@ -550,15 +553,84 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
             </div>
 
             {sampleRow && (
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 p-2.5 text-[11px] space-y-1">
-                <span className="text-[10px] font-extrabold text-sky-700 dark:text-sky-300 block">
+              <div className="space-y-1.5">
+                <span className="text-[10px] font-extrabold text-sky-700 dark:text-sky-300 block px-0.5">
                   ตัวอย่างข้อความที่จะส่งให้ คุณ{sampleRow.customerName} (งวด {sampleRow.targetSlot.installmentNo} · {sampleRow.targetSlot.formattedFull})
                 </span>
-                <p className="text-slate-700 dark:text-slate-300 whitespace-pre-line leading-relaxed">
-                  {sendAsFlex
-                    ? `การ์ด LINE Flex: ลูกค้า คุณ${sampleRow.customerName} | ${sampleRow.bikeModel} | งวดที่ ${sampleRow.targetSlot.installmentNo}/${sampleRow.record.term} | ครบกำหนด ${sampleRow.targetSlot.formattedFull} | ${sampleRow.monthlyInstallment.toLocaleString('th-TH')} บาท${groupNoteText.trim() ? `\nหมายเหตุ: ${groupNoteText.trim()}` : ''}`
-                    : samplePreviewText}
-                </p>
+                {sendAsFlex ? (
+                  <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-sm bg-white text-xs">
+                    <div
+                      className={`p-3.5 text-white ${
+                        sampleRow.isOverdueTarget ? 'bg-[#E11D48]' : 'bg-[#0284C7]'
+                      }`}
+                    >
+                      <div className="text-[10px] font-bold text-[#E0F2FE]">
+                        NEXT CAPITAL · MOTOLEASE
+                      </div>
+                      <div className="text-[14px] font-bold text-white mt-1 leading-snug">
+                        {sampleRow.isOverdueTarget ? 'แจ้งเตือนค่างวดค้างชำระ' : 'แจ้งเตือนกำหนดชำระค่างวด'}
+                      </div>
+                    </div>
+                    <div className="p-3.5 bg-white space-y-1.5 text-xs tabular-nums">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="text-[#64748B] shrink-0">ลูกค้า</span>
+                        <span className="font-bold text-[#0F172A] text-right">
+                          คุณ{sampleRow.customerName}
+                        </span>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="text-[#64748B] shrink-0">รุ่นรถ</span>
+                        <span className="text-[#1E293B] text-right">{sampleRow.bikeModel}</span>
+                      </div>
+                      {sampleRow.bikeModelCode && (
+                        <div className="flex items-baseline justify-between gap-3">
+                          <span className="text-[#64748B] shrink-0">รหัสรุ่น</span>
+                          <span className="font-bold text-[#0F172A] text-right">
+                            {sampleRow.bikeModelCode}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="text-[#64748B] shrink-0">งวดที่ชำระ</span>
+                        <span className="font-bold text-[#0369A1] text-right">
+                          งวดที่ {sampleRow.targetSlot.installmentNo} / {sampleRow.record.term}
+                        </span>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="text-[#64748B] shrink-0">วันครบกำหนด</span>
+                        <span
+                          className={`font-bold text-right ${
+                            sampleRow.isOverdueTarget ? 'text-[#BE123C]' : 'text-[#0F172A]'
+                          }`}
+                        >
+                          {sampleRow.targetSlot.formattedFull}
+                        </span>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="text-[#64748B] shrink-0">ค่างวดต่อเดือน</span>
+                        <span className="font-bold text-[#047857] text-right">
+                          {sampleRow.monthlyInstallment.toLocaleString('th-TH')} บาท
+                        </span>
+                      </div>
+                      {groupNoteText.trim() && (
+                        <div className="pt-2 mt-2 border-t border-slate-200 text-xs text-[#334155] leading-relaxed whitespace-pre-wrap">
+                          {groupNoteText.trim()}
+                        </div>
+                      )}
+                    </div>
+                    <div className="px-3 py-2.5 text-center text-[10.5px] text-[#64748B] bg-[#F8FAFC]">
+                      {sampleRow.record.officerName?.trim()
+                        ? `เจ้าหน้าที่ผู้ดูแล: ${sampleRow.record.officerName.trim()}`
+                        : 'บมจ. เน็กซ์ แคปปิตอล (Next Capital)'}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 p-2.5 text-[11px]">
+                    <p className="text-slate-700 dark:text-slate-300 whitespace-pre-line leading-relaxed">
+                      {samplePreviewText}
+                    </p>
+                  </div>
+                )}
               </div>
             )}
           </div>

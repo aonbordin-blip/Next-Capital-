@@ -5021,6 +5021,7 @@ export default function App() {
             ? `รหัส ${bikeModelCode}`
             : undefined
         }
+        bikeModelCode={bikeModelCode || selectedBike?.code || ''}
         officerInfo={officerDisplay}
         officerLicense={officerLicense}
         customerInfo={customerDisplay}

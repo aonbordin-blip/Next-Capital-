@@ -1,5 +1,6 @@
 import { auth } from '../firebase';
 import { cleanPlanNameForLine, INSURANCE_PLANS } from '../data/proposals';
+import { getAllMotorcycleModels } from '../data/motorcycleModels';
 import { SavedCaseRecord } from '../types';
 import {
   calculateFirstPaymentDueDate,
@@ -107,14 +108,55 @@ export function formatThaiDateLabelForLine(dateInput?: string | number): string 
   return `${day} ${month} ${thaiYear}`;
 }
 
+export function resolveCaseBikeModelCode(
+  record: Pick<SavedCaseRecord, 'bikeModelCode' | 'bikeModelName' | 'vehiclePrice'>
+): string | undefined {
+  const direct = record.bikeModelCode?.trim();
+  if (direct) return direct;
+
+  const rawName = record.bikeModelName?.trim();
+  if (!rawName) return undefined;
+
+  const cleanName = rawName.toLowerCase().replace(/[\s\-_/().]+/g, '');
+  if (!cleanName) return undefined;
+
+  const models = getAllMotorcycleModels();
+  const candidates = models.filter((m) => {
+    const mName = m.name.toLowerCase().replace(/[\s\-_/().]+/g, '');
+    const mShort = m.name
+      .replace(/^(HONDA|YAMAHA|VESPA|LAMBRETTA|SUZUKI|KAWASAKI|GPX)\s+/i, '')
+      .toLowerCase()
+      .replace(/[\s\-_/().]+/g, '');
+    return (
+      mName === cleanName ||
+      mShort === cleanName ||
+      (cleanName.length >= 4 && (mName.includes(cleanName) || cleanName.includes(mShort)))
+    );
+  });
+
+  if (candidates.length === 1) {
+    return candidates[0].code;
+  }
+
+  if (candidates.length > 1 && record.vehiclePrice > 0) {
+    const priceMatch = candidates.find(
+      (m) => typeof m.price === 'number' && Math.abs(m.price - record.vehiclePrice) <= 100
+    );
+    if (priceMatch) return priceMatch.code;
+  }
+
+  return undefined;
+}
+
 export function buildLineNotifyDetailsFromCase(
   record: SavedCaseRecord,
   overrides?: Partial<LineNotifyDetails>
 ): LineNotifyDetails {
   const customerName = getCustomerDisplayName(record);
+  const resolvedCode = resolveCaseBikeModelCode(record);
   const bikeModel =
     record.bikeModelName?.trim() ||
-    (record.bikeModelCode ? `รุ่น ${record.bikeModelCode}` : 'รถจักรยานยนต์');
+    (resolvedCode ? `รุ่น ${resolvedCode}` : 'รถจักรยานยนต์');
   const deliverySource = record.deliveryDate || record.createdAt;
   const firstDue = calculateFirstPaymentDueDate(deliverySource);
   const dueDay =
@@ -154,7 +196,7 @@ export function buildLineNotifyDetailsFromCase(
   return {
     customerName,
     bikeModel,
-    bikeModelCode: record.bikeModelCode?.trim() || undefined,
+    bikeModelCode: resolvedCode,
     dealerName: record.dealerName?.trim() || undefined,
     totalTerms: record.term,
     monthlyInstallment: Math.round(record.snapshot?.monthlyInstallment || 0),
@@ -184,6 +226,8 @@ export function buildDefaultLineMessageText(
 ): string {
   const name = details.customerName?.trim() || 'คุณลูกค้า';
   const bike = details.bikeModel?.trim() || 'รถจักรยานยนต์';
+  const modelCode = details.bikeModelCode?.trim();
+  const codePart = modelCode ? ` รหัสรุ่น ${modelCode}` : '';
   const monthly = Math.round(details.monthlyInstallment || 0).toLocaleString('th-TH');
   const totalTerms = details.totalTerms || 36;
 
@@ -191,18 +235,16 @@ export function buildDefaultLineMessageText(
     const instNo = details.installmentNo || 1;
     const dueText = details.dueDateText || details.firstDueDateText || 'วันที่ 2 ของเดือน';
     if (details.isOverdue) {
-      return `สวัสดีคุณ${name} แจ้งเตือนค่างวดรถจักรยานยนต์ ${bike} งวดที่ ${instNo}/${totalTerms} (ครบกำหนด ${dueText}) ยอดชำระ ${monthly} บาท หากชำระแล้วสามารถส่งสลิปทางแชทนี้ได้เลยครับ`;
+      return `สวัสดีคุณ${name} แจ้งเตือนค่างวดรถจักรยานยนต์ ${bike}${codePart} งวดที่ ${instNo}/${totalTerms} (ครบกำหนด ${dueText}) ยอดชำระ ${monthly} บาท หากชำระแล้วสามารถส่งสลิปทางแชทนี้ได้เลยครับ`;
     }
-    return `สวัสดีคุณ${name} แจ้งเตือนกำหนดชำระค่างวดรถจักรยานยนต์ ${bike} งวดที่ ${instNo}/${totalTerms} ครบกำหนดวันที่ ${dueText} ยอดชำระ ${monthly} บาท ขอบคุณครับ`;
+    return `สวัสดีคุณ${name} แจ้งเตือนกำหนดชำระค่างวดรถจักรยานยนต์ ${bike}${codePart} งวดที่ ${instNo}/${totalTerms} ครบกำหนดวันที่ ${dueText} ยอดชำระ ${monthly} บาท ขอบคุณครับ`;
   }
 
   if (messageType === 'approval') {
-    return `ยินดีด้วยคุณ${name}! สินเชื่อรถจักรยานยนต์ ${bike} ผ่านการอนุมัติเรียบร้อยแล้ว ค่างวด ${monthly} บาท/เดือน (${totalTerms} งวด) สามารถติดต่อร้านตัวแทนเพื่อนัดวันรับรถได้เลยครับ`;
+    return `ยินดีด้วยคุณ${name}! สินเชื่อรถจักรยานยนต์ ${bike}${codePart} ผ่านการอนุมัติเรียบร้อยแล้ว ค่างวด ${monthly} บาท/เดือน (${totalTerms} งวด) สามารถติดต่อร้านตัวแทนเพื่อนัดวันรับรถได้เลยครับ`;
   }
 
   if (messageType === 'installment_quote') {
-    const modelCode = details.bikeModelCode?.trim();
-    const codePart = modelCode ? ` รหัสรุ่น ${modelCode}` : '';
     const insName = details.insurancePlanName?.trim();
     const insPart = insName ? ` | ประกัน: ${insName}` : '';
     return `สวัสดีคุณ${name} ส่งรายละเอียดสรุปค่างวดรถจักรยานยนต์ ${bike}${codePart} ค่างวด ${monthly} บาท/เดือน (${totalTerms} งวด)${insPart} ครับ`;
@@ -210,10 +252,10 @@ export function buildDefaultLineMessageText(
 
   if (messageType === 'delivery') {
     const firstDue = details.firstDueDateText || details.dueDateText || 'วันที่ 2 ของเดือนถัดไป';
-    return `แจ้งข้อมูลสัญญาและกำหนดชำระงวดแรก คุณ${name} (${bike}) เริ่มชำระงวดแรกวันที่ ${firstDue} ค่างวดเดือนละ ${monthly} บาท (${totalTerms} งวด) ขอบคุณที่ไว้วางใจ Next Capital ครับ`;
+    return `แจ้งข้อมูลสัญญาและกำหนดชำระงวดแรก คุณ${name} (${bike}${codePart}) เริ่มชำระงวดแรกวันที่ ${firstDue} ค่างวดเดือนละ ${monthly} บาท (${totalTerms} งวด) ขอบคุณที่ไว้วางใจ Next Capital ครับ`;
   }
 
-  return `สวัสดีคุณ${name} ติดต่อจากเจ้าหน้าที่ดูแลสินเชื่อ Next Capital เรื่องรถจักรยานยนต์ ${bike} ครับ`;
+  return `สวัสดีคุณ${name} ติดต่อจากเจ้าหน้าที่ดูแลสินเชื่อ Next Capital เรื่องรถจักรยานยนต์ ${bike}${codePart} ครับ`;
 }
 
 export async function fetchLineOaStatus(): Promise<LineOaStatus> {
@@ -512,13 +554,15 @@ export function buildDefaultDocumentNoteText(
 ): string {
   const name = details.customerName?.trim() || 'คุณลูกค้า';
   const bike = details.bikeModel?.trim() || 'รถจักรยานยนต์';
+  const modelCode = details.bikeModelCode?.trim();
+  const codePart = modelCode ? ` รหัสรุ่น ${modelCode}` : '';
   if (docType === 'approval_cert') {
-    return `สวัสดีคุณ${name} ส่งเอกสารใบแจ้งผลการอนุมัติสินเชื่อ (เบื้องต้น) สำหรับรถ ${bike} ให้ครับ`;
+    return `สวัสดีคุณ${name} ส่งเอกสารใบแจ้งผลการอนุมัติสินเชื่อ (เบื้องต้น) สำหรับรถ ${bike}${codePart} ให้ครับ`;
   }
   if (docType === 'quotation') {
-    return `สวัสดีคุณ${name} ส่งใบเสนอราคาเช่าซื้อรถจักรยานยนต์ ${bike} ให้พิจารณาครับ`;
+    return `สวัสดีคุณ${name} ส่งใบเสนอราคาเช่าซื้อรถจักรยานยนต์ ${bike}${codePart} ให้พิจารณาครับ`;
   }
-  return `สวัสดีคุณ${name} ส่งเอกสารรายละเอียดแผนความคุ้มครองประกันภัยอุบัติเหตุ PA ให้ครับ`;
+  return `สวัสดีคุณ${name} ส่งเอกสารรายละเอียดแผนความคุ้มครองประกันภัยอุบัติเหตุ PA สำหรับรถ ${bike}${codePart} ให้ครับ`;
 }
 
 export async function sendLineOaDocumentImage(params: {

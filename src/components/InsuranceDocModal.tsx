@@ -30,6 +30,7 @@ interface Props {
   selectedPlan: InsurancePlan;
   selectedYears: InsuranceYears;
   selectedBikeName?: string;
+  bikeModelCode?: string;
   officerInfo?: string;
   officerLicense?: string;
   customerInfo?: string;
@@ -49,6 +50,7 @@ export const InsuranceDocModal: React.FC<Props> = ({
   selectedPlan: initialPlan,
   selectedYears: initialYears,
   selectedBikeName,
+  bikeModelCode,
   officerInfo = 'บดินทร์ (6683)',
   officerLicense = '',
   customerInfo,
@@ -313,6 +315,7 @@ export const InsuranceDocModal: React.FC<Props> = ({
   const lineNotifyDetails: LineNotifyDetails = {
     customerName: currentCustomerName || 'คุณลูกค้า',
     bikeModel: selectedBikeName || 'รถจักรยานยนต์',
+    bikeModelCode: (bikeModelCode || caseRecord?.bikeModelCode || '').trim() || undefined,
     insurancePlanName: `${cleanPlanNameForLine(planDetail.name)} (คุ้มครอง ${activeYears} ปี)`,
     insuranceYears: activeYears,
     insuranceTotalWithVat: Math.round(premiumAmount),
