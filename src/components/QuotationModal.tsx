@@ -9,14 +9,17 @@ import {
   Download,
   Loader2,
   Sparkles,
+  MessageCircle,
 } from 'lucide-react';
 import { CalculationResult, SavedCaseRecord } from '../types';
 import { formatBaht, cleanPlanNameForLine, formatTermYearMonth } from '../data/proposals';
 import { findModelByCode } from '../data/motorcycleModels';
 import { NextCapitalLogo } from './NextCapitalLogo';
-import { downloadElementAsImage } from '../utils/exportImage';
+import { downloadElementAsImage, generateElementPngBlob } from '../utils/exportImage';
 import { useModalTransition } from '../hooks/useModalTransition';
 import { resolveCaseDocumentDateAndTime } from '../utils/savedCasesStorage';
+import { LineSendDocumentModal } from './LineSendDocumentModal';
+import { LineNotifyDetails } from '../utils/lineOaClient';
 
 interface Props {
   isOpen: boolean;
@@ -31,6 +34,8 @@ interface Props {
   onUpdateCustomer?: (name: string, phone: string) => void;
   onUpdateDealer?: (dealer: string) => void;
   caseRecord?: SavedCaseRecord | null;
+  onCaseUpdated?: (updatedList: SavedCaseRecord[]) => void;
+  onNotify?: (msg: string) => void;
 }
 
 export const QuotationModal: React.FC<Props> = ({
@@ -46,6 +51,8 @@ export const QuotationModal: React.FC<Props> = ({
   onUpdateCustomer,
   onUpdateDealer,
   caseRecord,
+  onCaseUpdated,
+  onNotify,
 }) => {
   const [dealerName, setDealerName] = useState<string>(
     initialDealerName?.trim() || 'บริษัท เน็กซ์ แคปปิตอล จำกัด (มหาชน)'
@@ -129,6 +136,10 @@ export const QuotationModal: React.FC<Props> = ({
   const [copied, setCopied] = useState<boolean>(false);
   const [isGeneratingImage, setIsGeneratingImage] = useState<boolean>(false);
   const [imageSuccessMessage, setImageSuccessMessage] = useState<string | null>(null);
+  const [showLineSendModal, setShowLineSendModal] = useState<boolean>(false);
+  const [lineDocBlob, setLineDocBlob] = useState<Blob | null>(null);
+  const [isPreparingLineDoc, setIsPreparingLineDoc] = useState<boolean>(false);
+  const [lineDocError, setLineDocError] = useState<string>('');
 
   // Scaling & Responsive Viewport Refs
   const exportTemplateRef = useRef<HTMLDivElement>(null);
@@ -196,6 +207,45 @@ export const QuotationModal: React.FC<Props> = ({
     } finally {
       setIsGeneratingImage(false);
     }
+  };
+
+  const handleOpenLineSend = async () => {
+    if (!exportTemplateRef.current) return;
+    setLineDocBlob(null);
+    setLineDocError('');
+    setIsPreparingLineDoc(true);
+    setShowLineSendModal(true);
+    try {
+      const blob = await generateElementPngBlob(exportTemplateRef.current, 780, '#ffffff');
+      setLineDocBlob(blob);
+    } catch (err) {
+      setLineDocError(
+        err instanceof Error ? err.message : 'ไม่สามารถสร้างรูปภาพใบเสนอราคาสำหรับส่ง LINE OA ได้'
+      );
+    } finally {
+      setIsPreparingLineDoc(false);
+    }
+  };
+
+  const lineNotifyDetails: LineNotifyDetails = {
+    customerName: customerName || 'คุณลูกค้า',
+    bikeModel: modelName || 'รถจักรยานยนต์',
+    bikeModelCode: modelCodeState || undefined,
+    dealerName: dealerName || undefined,
+    vehiclePrice: Math.round(result.vehiclePrice || 0),
+    downAmount: Math.round(result.downAmount || 0),
+    downPercent: result.downPercent,
+    vehicleFinanceAmount: Math.round(
+      result.vehicleFinanceAmount ?? Math.max(0, (result.vehiclePrice || 0) - (result.downAmount || 0))
+    ),
+    financeAmount: Math.round(result.financeAmount || 0),
+    insurancePlanName: cleanPlanNameForLine(result.insurancePlanName),
+    insuranceTotalWithVat: Math.round(result.insuranceTotalWithVat || 0),
+    monthlyInstallment: Math.round(result.monthlyInstallment || 0),
+    totalTerms: result.term,
+    proposalCode: result.proposalCode,
+    officerName: officerNameAndCode,
+    docNumber,
   };
 
   const handleCopyChatText = async () => {
@@ -1250,22 +1300,41 @@ ${
             </div>
 
             {/* ฟังก์ชั่นส่ง LINE และดาวน์โหลด จัดตำแหน่งกึ่งกลาง */}
-            <div className="flex items-center justify-center gap-2.5 sm:gap-3 mt-3 pt-2.5 border-t border-slate-200/70">
+            <div className="flex items-center justify-center gap-2 sm:gap-2.5 mt-3 pt-2.5 border-t border-slate-200/70 flex-wrap">
               <button
                 type="button"
                 onClick={handleCopyChatText}
-                className="flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-all cursor-pointer active:scale-95"
+                className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-semibold shadow-2xs transition-all cursor-pointer active:scale-95"
+                title="คัดลอกข้อความรายละเอียดใบเสนอราคา"
               >
                 {copied ? (
                   <>
-                    <Check className="w-3.5 h-3.5" />
-                    <span>คัดลอกสำเร็จ!</span>
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>คัดลอกแล้ว!</span>
                   </>
                 ) : (
                   <>
-                    <Share2 className="w-3.5 h-3.5" />
-                    <span>ส่ง LINE</span>
+                    <Share2 className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>คัดลอกข้อความ</span>
                   </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleOpenLineSend()}
+                disabled={isGeneratingImage || isPreparingLineDoc}
+                className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 text-white text-xs font-extrabold shadow-sm shadow-emerald-600/25 cursor-pointer disabled:opacity-50 active:scale-95 transition-all"
+                title={
+                  caseRecord?.lineUserId
+                    ? `ส่งใบเสนอราคาเข้า LINE OA ให้คุณ ${caseRecord.lineDisplayName || customerName}`
+                    : 'ส่งรูปใบเสนอราคาเข้า LINE OA ของลูกค้า'
+                }
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>ส่ง LINE OA</span>
+                {caseRecord?.lineUserId && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-white shadow-xs" />
                 )}
               </button>
 
@@ -1460,19 +1529,28 @@ ${
             </div>
 
             {/* ปุ่มด้านล่างจัดวางตำแหน่งกึ่งกลาง */}
-            <div className="flex items-center justify-center gap-2.5 w-full sm:w-auto">
+            <div className="flex items-center justify-center gap-2 sm:gap-2.5 w-full sm:w-auto flex-wrap">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-5 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 font-semibold cursor-pointer transition-colors text-center"
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 font-semibold cursor-pointer transition-colors text-center"
               >
                 ปิดหน้าต่าง
               </button>
               <button
                 type="button"
+                onClick={() => void handleOpenLineSend()}
+                disabled={isGeneratingImage || isPreparingLineDoc}
+                className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 text-white font-extrabold shadow-sm shadow-emerald-600/25 cursor-pointer disabled:opacity-50 transition-all active:scale-95"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>ส่ง LINE OA</span>
+              </button>
+              <button
+                type="button"
                 onClick={handleDownloadImage}
                 disabled={isGeneratingImage}
-                className="flex items-center justify-center gap-1.5 px-5 py-2 rounded-xl bg-gradient-to-r from-blue-700 via-indigo-600 to-blue-800 hover:opacity-95 text-white font-bold shadow-md shadow-blue-700/20 cursor-pointer disabled:opacity-50 transition-all active:scale-95"
+                className="flex items-center justify-center gap-1.5 px-4.5 py-2 rounded-xl bg-gradient-to-r from-blue-700 via-indigo-600 to-blue-800 hover:opacity-95 text-white font-bold shadow-md shadow-blue-700/20 cursor-pointer disabled:opacity-50 transition-all active:scale-95"
               >
                 {isGeneratingImage ? (
                   <>
@@ -1490,6 +1568,25 @@ ${
           </div>
         </div>
       </div>
+
+      <LineSendDocumentModal
+        isOpen={showLineSendModal}
+        onClose={() => setShowLineSendModal(false)}
+        docType="quotation"
+        docTitle="ใบเสนอราคาเช่าซื้อรถจักรยานยนต์"
+        docNumber={docNumber}
+        imageBlob={lineDocBlob}
+        isPreparingImage={isPreparingLineDoc}
+        prepareError={lineDocError}
+        caseRecord={caseRecord}
+        details={lineNotifyDetails}
+        onCaseUpdated={onCaseUpdated}
+        onSentSuccess={(msg) => {
+          setImageSuccessMessage(msg);
+          setTimeout(() => setImageSuccessMessage(null), 4000);
+          onNotify?.(msg);
+        }}
+      />
     </>
   );
 };

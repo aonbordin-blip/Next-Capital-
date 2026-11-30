@@ -30,6 +30,7 @@ import {
   ScanLine,
   MessageCircle,
   Send,
+  Users,
 } from 'lucide-react';
 import { SavedCaseRecord, InstallmentPaymentStatus } from '../types';
 import {
@@ -55,6 +56,7 @@ import { MarqueeText } from './MarqueeText';
 import { normalizeVehicleSerial, VehicleBarcodeTarget } from '../utils/vehicleNumberUtils';
 import { VehicleBarcodeScannerModal } from './VehicleBarcodeScannerModal';
 import { LineOaModal } from './LineOaModal';
+import { LineGroupCohortOption, LineGroupNotifyModal } from './LineGroupNotifyModal';
 import { LineNotifyType } from '../utils/lineOaClient';
 
 interface Props {
@@ -321,6 +323,7 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
   const [formScannerTarget, setFormScannerTarget] = useState<VehicleBarcodeTarget | null>(null);
   const [formError, setFormError] = useState('');
   const [lineHubOpen, setLineHubOpen] = useState(false);
+  const [lineGroupNotifyKey, setLineGroupNotifyKey] = useState<string | null>(null);
   const [lineOaTarget, setLineOaTarget] = useState<{
     recordId: string;
     tab: 'link' | 'send';
@@ -566,6 +569,24 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
 
     return Array.from(map.values()).sort((a, b) => a.monthKey.localeCompare(b.monthKey));
   }, [filteredList]);
+
+  // Full cohort groups for Group LINE OA Notification modal
+  const lineGroupOptions: LineGroupCohortOption[] = useMemo(() => {
+    const map = new Map<string, LineGroupCohortOption>();
+    enrichedList.forEach((item) => {
+      if (!map.has(item.firstDueMonthKey)) {
+        map.set(item.firstDueMonthKey, {
+          monthKey: item.firstDueMonthKey,
+          firstDueLabelShort: item.firstDueLabelShort,
+          firstDueLabelLong: item.firstDueLabelLong,
+          cycleRangeText: item.cycleRangeText,
+          records: [],
+        });
+      }
+      map.get(item.firstDueMonthKey)!.records.push(item.record);
+    });
+    return Array.from(map.values()).sort((a, b) => a.monthKey.localeCompare(b.monthKey));
+  }, [enrichedList]);
 
   // Summary KPIs (clean metrics without ✓ / ✗ counters)
   const summaryStats = useMemo(() => {
@@ -1289,6 +1310,25 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
               <span>LINE OA</span>
             </button>
 
+            {enrichedList.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setLineGroupNotifyKey(
+                    selectedFirstDueMonth !== 'ALL'
+                      ? selectedFirstDueMonth
+                      : lineGroupOptions[0]?.monthKey || 'ALL'
+                  );
+                }}
+                className="px-2.5 py-1 rounded-xl border text-[10.5px] font-extrabold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap bg-[#06C755] hover:bg-emerald-600 text-white border-emerald-600 shadow-2xs"
+                title="ส่งแจ้งเตือนค่างวดแบบเป็นกลุ่มตามเดือนงวดแรก"
+              >
+                <Users className="w-3 h-3" />
+                <span>แจ้งเตือนกลุ่ม</span>
+              </button>
+            )}
+
             {filteredList.length > 0 && (
               <button
                 type="button"
@@ -1429,9 +1469,25 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
                     </MarqueeText>
                   </div>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-white text-sky-800 dark:bg-slate-900 dark:text-sky-200 font-black text-[11px] shrink-0 shadow-2xs whitespace-nowrap tabular-nums">
-                  {group.items.length} ราย
-                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setLineGroupNotifyKey(group.monthKey);
+                    }}
+                    className="px-2.5 py-1 rounded-full bg-[#06C755] hover:bg-emerald-500 text-white font-extrabold text-[10.5px] inline-flex items-center gap-1 shadow-xs border border-white/30 cursor-pointer active:scale-95 transition-all whitespace-nowrap tabular-nums"
+                    title={`ส่งแจ้งเตือน LINE OA กลุ่มงวดแรก ${group.firstDueLabelShort}`}
+                  >
+                    <Users className="w-3 h-3" />
+                    <span>
+                      แจ้งเตือนกลุ่ม ({group.items.filter((it) => Boolean(it.record.lineUserId)).length}/{group.items.length})
+                    </span>
+                  </button>
+                  <span className="px-2.5 py-1 rounded-full bg-white text-sky-800 dark:bg-slate-900 dark:text-sky-200 font-black text-[11px] shrink-0 shadow-2xs whitespace-nowrap tabular-nums">
+                    {group.items.length} ราย
+                  </span>
+                </div>
               </div>
 
               {/* Customers in this First-Due Cohort */}
@@ -1869,9 +1925,25 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
                     ({group.cycleRangeText})
                   </span>
                 </div>
-                <span className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-900/90 text-sky-800 dark:text-sky-300 font-black text-[10px] shrink-0 tabular-nums">
-                  {group.items.length} ราย
-                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setLineGroupNotifyKey(group.monthKey);
+                    }}
+                    className="px-2.5 py-0.5 rounded-full bg-[#06C755] hover:bg-emerald-500 text-white font-extrabold text-[10px] inline-flex items-center gap-1 border border-white/30 cursor-pointer whitespace-nowrap tabular-nums"
+                    title={`ส่งแจ้งเตือน LINE OA กลุ่มงวดแรก ${group.firstDueLabelShort}`}
+                  >
+                    <Users className="w-3 h-3" />
+                    <span>
+                      แจ้งเตือนกลุ่ม ({group.items.filter((it) => Boolean(it.record.lineUserId)).length}/{group.items.length})
+                    </span>
+                  </button>
+                  <span className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-900/90 text-sky-800 dark:text-sky-300 font-black text-[10px] shrink-0 tabular-nums">
+                    {group.items.length} ราย
+                  </span>
+                </div>
               </div>
 
               <div className="overflow-x-auto scrollbar-thin">
@@ -2496,6 +2568,28 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
           initialDueDateText={lineOaTarget?.dueDateText}
           initialIsOverdue={lineOaTarget?.isOverdue}
           onCaseUpdated={(updatedList) => {
+            setCases(updatedList);
+            onDataChanged();
+          }}
+          onNotify={onNotify}
+        />
+      )}
+
+      {/* Group LINE OA Notification Modal */}
+      {lineGroupNotifyKey !== null && (
+        <LineGroupNotifyModal
+          isOpen={lineGroupNotifyKey !== null}
+          onClose={() => setLineGroupNotifyKey(null)}
+          groups={lineGroupOptions}
+          initialGroupKey={lineGroupNotifyKey}
+          onOpenSingleLineLink={(record) => {
+            setLineOaTarget({
+              recordId: record.id,
+              tab: 'link',
+              messageType: 'payment_reminder',
+            });
+          }}
+          onCasesUpdated={(updatedList) => {
             setCases(updatedList);
             onDataChanged();
           }}

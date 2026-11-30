@@ -65,6 +65,7 @@ import {
   MapPin,
   Maximize2,
   Minimize2,
+  MessageCircle,
 } from 'lucide-react';
 import { AnimatedNumber } from './components/AnimatedNumber';
 import { triggerHaptic } from './utils/haptics';
@@ -104,6 +105,8 @@ import { InsuranceComparisonModal } from './components/InsuranceComparisonModal'
 import { InsuranceDocModal } from './components/InsuranceDocModal';
 import { EirInfoModal } from './components/EirInfoModal';
 import { SavedCasesModal } from './components/SavedCasesModal';
+import { LineOaModal } from './components/LineOaModal';
+import { LineNotifyDetails } from './utils/lineOaClient';
 import {
   getSavedCases,
   saveCaseRecord,
@@ -731,6 +734,7 @@ export default function App() {
     return 'card';
   });
   const [showSharePreview, setShowSharePreview] = useState<boolean>(false);
+  const [showLineQuoteModal, setShowLineQuoteModal] = useState<boolean>(false);
 
   const handleShareStyleChange = (style: 'card' | 'compare' | 'compact') => {
     triggerHaptic('light');
@@ -4469,6 +4473,23 @@ export default function App() {
                       <span>สร้างรูปภาพการ์ด</span>
                     </button>
                   </div>
+
+                  {/* Direct LINE OA Flex Card Send Button */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('medium');
+                      setShowLineQuoteModal(true);
+                    }}
+                    className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#06C755] via-emerald-500 to-teal-600 hover:opacity-95 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm shadow-emerald-600/25 active:scale-98 transition-all cursor-pointer border border-white/25 whitespace-nowrap"
+                    title="ส่งการ์ดสรุปค่างวด (LINE Flex) ให้ลูกค้าผ่าน LINE OA โดยตรง"
+                  >
+                    <MessageCircle className="w-4 h-4 text-white shrink-0" />
+                    <span>ส่งสรุปค่างวดเข้า LINE OA</span>
+                    <span className="px-1.5 py-0.5 rounded-md bg-white/20 text-[9.5px] font-black tracking-wide">
+                      LINE Flex
+                    </span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -4891,6 +4912,8 @@ export default function App() {
         initialCustomerPhone={customerPhone}
         initialDealerName={dealerName}
         caseRecord={activeCaseRecord}
+        onCaseUpdated={() => setCasesRevision((v) => v + 1)}
+        onNotify={(msg) => triggerToast(msg)}
         onUpdateCustomer={(name, phone) => {
           handleCustomerNameChange(name);
           handleCustomerPhoneChange(phone);
@@ -4931,7 +4954,11 @@ export default function App() {
           deliveryStatus: activeCaseRecord?.deliveryStatus,
           dealerName: dealerName.trim() || undefined,
           officerInfo: officerDisplay,
+          vehicleFinanceAmount: currentCalculation.vehicleFinanceAmount,
         }}
+        caseRecord={activeCaseRecord}
+        onCaseUpdated={() => setCasesRevision((v) => v + 1)}
+        onNotify={(msg) => triggerToast(msg)}
         onUpdateCustomer={(name, phone) => {
           handleCustomerNameChange(name);
           handleCustomerPhoneChange(phone);
@@ -5000,6 +5027,8 @@ export default function App() {
         customerName={customerName}
         customerPhone={customerPhone}
         caseRecord={activeCaseRecord}
+        onCaseUpdated={() => setCasesRevision((v) => v + 1)}
+        onNotify={(msg) => triggerToast(msg)}
         onUpdateCustomer={(name, phone) => {
           handleCustomerNameChange(name);
           handleCustomerPhoneChange(phone);
@@ -5122,6 +5151,61 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Calculator LINE OA Quote Flex Card Modal */}
+      {showLineQuoteModal && (() => {
+        const resolvedCode = (bikeModelCode || selectedBike?.code || '').trim();
+        const bikeLabel = selectedBike
+          ? selectedBike.name
+          : resolvedBikeModelName
+          ? resolvedBikeModelName
+          : resolvedCode
+          ? `รุ่นรหัส ${resolvedCode}`
+          : 'รถจักรยานยนต์';
+
+        const quotePayload: LineNotifyDetails = {
+          customerName: customerName.trim() || undefined,
+          bikeModel: bikeLabel,
+          bikeModelCode: resolvedCode || undefined,
+          dealerName: dealerName.trim() || undefined,
+          totalTerms: currentCalculation.term,
+          monthlyInstallment: Math.round(currentCalculation.monthlyInstallment),
+          vehiclePrice: Math.round(currentCalculation.baseVehiclePrice),
+          downAmount: Math.round(currentCalculation.downAmount),
+          downPercent: currentCalculation.downPercent,
+          vehicleFinanceAmount: Math.round(currentCalculation.vehicleFinanceAmount),
+          financeAmount: Math.round(currentCalculation.financeAmount),
+          insurancePlanName:
+            currentCalculation.insuranceTotalWithVat > 0
+              ? cleanPlanNameForLine(currentCalculation.insurancePlanName)
+              : 'ไม่รับประกันภัย',
+          insuranceTotalWithVat:
+            currentCalculation.insuranceTotalWithVat > 0
+              ? Math.round(currentCalculation.insuranceTotalWithVat)
+              : undefined,
+          totalDriveAwayCost: includeDeliveryFees
+            ? Math.round(currentCalculation.totalDriveAwayCost)
+            : undefined,
+          proposalCode: currentCalculation.proposalCode,
+          officerName: officerName.trim() || undefined,
+        };
+
+        return (
+          <LineOaModal
+            isOpen={showLineQuoteModal}
+            onClose={() => setShowLineQuoteModal(false)}
+            caseRecord={activeCaseRecord}
+            quoteDetails={quotePayload}
+            initialTab={activeCaseRecord?.lineUserId ? 'send' : 'link'}
+            initialMessageType="installment_quote"
+            onCaseUpdated={() => {
+              setSavedCasesCount(getSavedCases().length);
+              setCasesRevision((v) => v + 1);
+            }}
+            onNotify={(msg) => triggerToast(msg)}
+          />
+        );
+      })()}
 
       {/* Global Toast Notice */}
       {toastNotice && (

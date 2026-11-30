@@ -40,6 +40,7 @@ import {
   deleteLineOaContact,
   fetchLineOaContacts,
   fetchLineOaStatus,
+  LineNotifyDetails,
   LineNotifyType,
   LineOaContactRecord,
   LineOaStatus,
@@ -51,12 +52,13 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   caseRecord: SavedCaseRecord | null;
+  quoteDetails?: LineNotifyDetails | null;
   initialTab?: 'link' | 'send';
   initialMessageType?: LineNotifyType;
   initialInstallmentNo?: number;
   initialDueDateText?: string;
   initialIsOverdue?: boolean;
-  onCaseUpdated: (updatedList: SavedCaseRecord[]) => void;
+  onCaseUpdated?: (updatedList: SavedCaseRecord[]) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -83,6 +85,7 @@ export const LineOaModal: React.FC<Props> = ({
   isOpen,
   onClose,
   caseRecord,
+  quoteDetails = null,
   initialTab,
   initialMessageType = 'payment_reminder',
   initialInstallmentNo,
@@ -113,6 +116,9 @@ export const LineOaModal: React.FC<Props> = ({
   const [manualUserId, setManualUserId] = useState('');
   const [isLookingUpManual, setIsLookingUpManual] = useState(false);
 
+  const [selectedQuoteRecipient, setSelectedQuoteRecipient] =
+    useState<LineOaContactRecord | null>(null);
+
   // Message composer states
   const [messageType, setMessageType] = useState<LineNotifyType>(initialMessageType);
   const [installmentNo, setInstallmentNo] = useState<number>(initialInstallmentNo || 1);
@@ -123,6 +129,13 @@ export const LineOaModal: React.FC<Props> = ({
   const [hasEditedCustomText, setHasEditedCustomText] = useState<boolean>(false);
   const [isSending, setIsSending] = useState<boolean>(false);
   const [sendError, setSendError] = useState<string>('');
+
+  const hasSendContext = Boolean(caseRecord || quoteDetails);
+  const effectiveLineUserId = selectedQuoteRecipient?.userId || caseRecord?.lineUserId || '';
+  const effectiveLineDisplayName =
+    selectedQuoteRecipient?.displayName || caseRecord?.lineDisplayName || 'ลูกค้า LINE OA';
+  const effectiveLinePictureUrl =
+    selectedQuoteRecipient?.pictureUrl || caseRecord?.linePictureUrl;
 
   const webhookUrl = useMemo(() => {
     if (typeof window === 'undefined') return '/api/line/webhook';
@@ -137,9 +150,10 @@ export const LineOaModal: React.FC<Props> = ({
   // Reset tab & composer when modal opens or target case changes
   useEffect(() => {
     if (!isOpen) return;
+    setSelectedQuoteRecipient(null);
     const defaultTab: 'link' | 'send' =
       initialTab || (caseRecord?.lineUserId ? 'send' : 'link');
-    setActiveTab(caseRecord ? defaultTab : 'link');
+    setActiveTab(hasSendContext ? defaultTab : 'link');
     setMessageType(initialMessageType);
     setInstallmentNo(initialInstallmentNo || 1);
     setIsOverdue(Boolean(initialIsOverdue));
@@ -147,14 +161,23 @@ export const LineOaModal: React.FC<Props> = ({
     setHasEditedCustomText(false);
     setSendError('');
 
-    if (caseRecord) {
+    const useFlexDefault = initialMessageType !== 'custom';
+    if (quoteDetails) {
+      const merged = caseRecord
+        ? buildLineNotifyDetailsFromCase(caseRecord, quoteDetails)
+        : quoteDetails;
+      setDueDateText(initialDueDateText || merged.firstDueDateText || '');
+      setCustomText(useFlexDefault ? '' : buildDefaultLineMessageText(initialMessageType, merged));
+    } else if (caseRecord) {
       const baseDetails = buildLineNotifyDetailsFromCase(caseRecord, {
         installmentNo: initialInstallmentNo || 1,
         dueDateText: initialDueDateText || undefined,
         isOverdue: Boolean(initialIsOverdue),
       });
       setDueDateText(initialDueDateText || baseDetails.firstDueDateText || '');
-      setCustomText(buildDefaultLineMessageText(initialMessageType, baseDetails));
+      setCustomText(
+        useFlexDefault ? '' : buildDefaultLineMessageText(initialMessageType, baseDetails)
+      );
     } else {
       setDueDateText('');
       setCustomText('');
@@ -162,6 +185,7 @@ export const LineOaModal: React.FC<Props> = ({
   }, [
     isOpen,
     caseRecord?.id,
+    Boolean(quoteDetails),
     initialTab,
     initialMessageType,
     initialInstallmentNo,
@@ -210,19 +234,39 @@ export const LineOaModal: React.FC<Props> = ({
   }, [isOpen, user?.uid]);
 
   // Update preview default text when user changes message type / installment unless manually edited
-  const currentDetails = useMemo(() => {
+  const currentDetails = useMemo<LineNotifyDetails>(() => {
+    if (quoteDetails) {
+      const base = caseRecord
+        ? buildLineNotifyDetailsFromCase(caseRecord, {
+            installmentNo,
+            dueDateText: dueDateText.trim() || undefined,
+            isOverdue,
+            ...quoteDetails,
+          })
+        : {
+            installmentNo,
+            dueDateText: dueDateText.trim() || undefined,
+            isOverdue,
+            ...quoteDetails,
+          };
+      return base;
+    }
     if (!caseRecord) return {};
     return buildLineNotifyDetailsFromCase(caseRecord, {
       installmentNo,
       dueDateText: dueDateText.trim() || undefined,
       isOverdue,
     });
-  }, [caseRecord, installmentNo, dueDateText, isOverdue]);
+  }, [caseRecord, quoteDetails, installmentNo, dueDateText, isOverdue]);
 
   useEffect(() => {
-    if (!caseRecord || hasEditedCustomText) return;
+    if (!hasSendContext || hasEditedCustomText) return;
+    if (sendAsFlex && messageType !== 'custom') {
+      setCustomText('');
+      return;
+    }
     setCustomText(buildDefaultLineMessageText(messageType, currentDetails));
-  }, [caseRecord, messageType, currentDetails, hasEditedCustomText]);
+  }, [hasSendContext, messageType, sendAsFlex, currentDetails, hasEditedCustomText]);
 
   const filteredContacts = useMemo(() => {
     const q = contactSearch.trim().toLowerCase();
@@ -247,24 +291,40 @@ export const LineOaModal: React.FC<Props> = ({
     }
   };
 
-  const handleLinkContact = (contact: LineOaContactRecord) => {
-    if (!caseRecord) return;
-    triggerHaptic('success');
-    const updated = updateCaseLineLink(caseRecord.id, {
-      lineUserId: contact.userId,
-      lineDisplayName: contact.displayName,
-      linePictureUrl: contact.pictureUrl,
-    });
-    onCaseUpdated(updated);
-    onNotify(`✓ ผูก LINE "${contact.displayName}" กับเคสเรียบร้อย`);
-    setActiveTab('send');
+  const handleSelectOrLinkContact = (contact: LineOaContactRecord) => {
+    if (caseRecord) {
+      triggerHaptic('success');
+      const updated = updateCaseLineLink(caseRecord.id, {
+        lineUserId: contact.userId,
+        lineDisplayName: contact.displayName,
+        linePictureUrl: contact.pictureUrl,
+      });
+      setSelectedQuoteRecipient(null);
+      onCaseUpdated?.(updated);
+      onNotify(`✓ ผูก LINE "${contact.displayName}" กับเคสเรียบร้อย`);
+      setActiveTab('send');
+      return;
+    }
+    if (quoteDetails) {
+      triggerHaptic('success');
+      setSelectedQuoteRecipient(contact);
+      onNotify(`✓ เลือกผู้รับ LINE "${contact.displayName}" แล้ว`);
+      setActiveTab('send');
+    }
   };
 
   const handleUnlinkCase = () => {
+    if (selectedQuoteRecipient && !caseRecord) {
+      triggerHaptic('light');
+      setSelectedQuoteRecipient(null);
+      setActiveTab('link');
+      return;
+    }
     if (!caseRecord) return;
     triggerHaptic('light');
     const updated = updateCaseLineLink(caseRecord.id, null);
-    onCaseUpdated(updated);
+    setSelectedQuoteRecipient(null);
+    onCaseUpdated?.(updated);
     onNotify('ยกเลิกการผูก LINE OA กับเคสนี้แล้ว');
     setActiveTab('link');
   };
@@ -280,8 +340,8 @@ export const LineOaModal: React.FC<Props> = ({
       setContacts((prev) => [contact, ...prev.filter((c) => c.userId !== contact.userId)]);
       setManualUserId('');
       triggerHaptic('success');
-      if (caseRecord) {
-        handleLinkContact(contact);
+      if (hasSendContext) {
+        handleSelectOrLinkContact(contact);
       } else {
         onNotify(`✓ เพิ่มผู้ติดต่อ LINE "${contact.displayName}" เรียบร้อย`);
       }
@@ -320,7 +380,7 @@ export const LineOaModal: React.FC<Props> = ({
   };
 
   const handleSendMessage = async () => {
-    if (!caseRecord?.lineUserId) {
+    if (!effectiveLineUserId) {
       setActiveTab('link');
       return;
     }
@@ -333,7 +393,7 @@ export const LineOaModal: React.FC<Props> = ({
     setSendError('');
     try {
       const res = await sendLineOaMessage({
-        lineUserId: caseRecord.lineUserId,
+        lineUserId: effectiveLineUserId,
         messageType,
         customText: customText.trim() || undefined,
         sendAsFlex: messageType === 'custom' ? false : sendAsFlex,
@@ -347,7 +407,9 @@ export const LineOaModal: React.FC<Props> = ({
       }
 
       const summaryLabel =
-        messageType === 'payment_reminder'
+        messageType === 'installment_quote'
+          ? 'ส่งสรุปค่างวด (LINE Flex)'
+          : messageType === 'payment_reminder'
           ? `แจ้งเตือนค่างวดที่ ${installmentNo}`
           : messageType === 'approval'
           ? 'แจ้งผลอนุมัติ'
@@ -355,12 +417,12 @@ export const LineOaModal: React.FC<Props> = ({
           ? 'แจ้งนัดรับรถ / งวดแรก'
           : 'ส่งข้อความทั่วไป';
 
-      const updated = updateCaseLineNotified(caseRecord.id, summaryLabel);
-      onCaseUpdated(updated);
+      if (caseRecord && (!selectedQuoteRecipient || selectedQuoteRecipient.userId === caseRecord.lineUserId)) {
+        const updated = updateCaseLineNotified(caseRecord.id, summaryLabel);
+        onCaseUpdated?.(updated);
+      }
       triggerHaptic('success');
-      onNotify(
-        `✓ ส่ง${summaryLabel} เข้า LINE "${caseRecord.lineDisplayName || 'ลูกค้า'}" เรียบร้อย`
-      );
+      onNotify(`✓ ${summaryLabel} เข้า LINE "${effectiveLineDisplayName}" เรียบร้อย`);
       onClose();
     } catch (err) {
       triggerHaptic('warning');
@@ -416,7 +478,9 @@ export const LineOaModal: React.FC<Props> = ({
                 )}
               </div>
               <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                {caseRecord
+                {quoteDetails
+                  ? `สรุปค่างวด: ${quoteDetails.bikeModel || 'รถจักรยานยนต์'} · ${formatBaht(quoteDetails.monthlyInstallment || 0)}/ด.`
+                  : caseRecord
                   ? `ลูกค้า: คุณ${customerDisplayName} · ${caseRecord.bikeModelName || caseRecord.bikeModelCode || 'รถจักรยานยนต์'}`
                   : 'ศูนย์รับรายชื่อ Webhook & ตั้งค่า LINE Official Account'}
               </p>
@@ -574,14 +638,14 @@ export const LineOaModal: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Linked LINE Banner for Specific Case */}
-          {caseRecord && caseRecord.lineUserId && (
+          {/* Linked / Selected LINE Recipient Banner */}
+          {hasSendContext && effectiveLineUserId && (
             <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/75 dark:bg-emerald-950/35 p-3 flex items-center justify-between gap-3 flex-wrap">
               <div className="flex items-center gap-3 min-w-0">
-                {caseRecord.linePictureUrl ? (
+                {effectiveLinePictureUrl ? (
                   <img
-                    src={caseRecord.linePictureUrl}
-                    alt={caseRecord.lineDisplayName || 'LINE'}
+                    src={effectiveLinePictureUrl}
+                    alt={effectiveLineDisplayName}
                     className="w-10 h-10 rounded-full object-cover border-2 border-[#06C755] shrink-0"
                   />
                 ) : (
@@ -592,19 +656,19 @@ export const LineOaModal: React.FC<Props> = ({
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-xs font-black text-slate-900 dark:text-white truncate">
-                      {caseRecord.lineDisplayName || 'ลูกค้า LINE OA'}
+                      {effectiveLineDisplayName}
                     </span>
                     <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9.5px] font-bold">
-                      ผูกแล้ว
+                      {caseRecord?.lineUserId === effectiveLineUserId ? 'ผูกแล้ว' : 'ผู้รับที่เลือก'}
                     </span>
                   </div>
                   <div className="text-[10.5px] text-slate-500 dark:text-slate-400 font-mono truncate">
-                    ID: {maskLineUserId(caseRecord.lineUserId)}
-                    {caseRecord.lineLastNotifiedAt
+                    ID: {maskLineUserId(effectiveLineUserId)}
+                    {caseRecord?.lineLastNotifiedAt && caseRecord?.lineUserId === effectiveLineUserId
                       ? ` · ส่งล่าสุด ${formatRelativeThaiTime(caseRecord.lineLastNotifiedAt)}`
                       : ''}
                   </div>
-                  {caseRecord.lineLastNotifySummary && (
+                  {caseRecord?.lineLastNotifySummary && caseRecord?.lineUserId === effectiveLineUserId && (
                     <div className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 truncate">
                       ล่าสุด: {caseRecord.lineLastNotifySummary}
                     </div>
@@ -627,17 +691,17 @@ export const LineOaModal: React.FC<Props> = ({
                   type="button"
                   onClick={handleUnlinkCase}
                   className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/70 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
-                  title="ยกเลิกการผูก LINE OA กับเคสนี้"
+                  title={caseRecord ? 'ยกเลิกการผูก LINE OA กับเคสนี้' : 'ล้างผู้รับที่เลือก'}
                 >
                   <Unlink className="w-3 h-3" />
-                  <span>ยกเลิกผูก</span>
+                  <span>{caseRecord ? 'ยกเลิกผูก' : 'ล้าง'}</span>
                 </button>
               </div>
             </div>
           )}
 
-          {/* Mode Tabs (only when editing a specific case) */}
-          {caseRecord && (
+          {/* Mode Tabs (when a case or quote is active) */}
+          {hasSendContext && (
             <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80">
               <button
                 type="button"
@@ -652,7 +716,7 @@ export const LineOaModal: React.FC<Props> = ({
                 }`}
               >
                 <Link2 className="w-3.5 h-3.5" />
-                <span>เลือก/ผูกบัญชี LINE ({contacts.length})</span>
+                <span>{caseRecord ? `เลือก/ผูกบัญชี LINE (${contacts.length})` : `เลือกผู้รับ LINE (${contacts.length})`}</span>
               </button>
               <button
                 type="button"
@@ -667,13 +731,13 @@ export const LineOaModal: React.FC<Props> = ({
                 }`}
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>ส่งแจ้งเตือนเข้า LINE OA</span>
+                <span>{quoteDetails ? 'ส่งการ์ด LINE Flex' : 'ส่งแจ้งเตือนเข้า LINE OA'}</span>
               </button>
             </div>
           )}
 
           {/* TAB 1: LINK / CONTACTS LIST */}
-          {(!caseRecord || activeTab === 'link') && (
+          {(!hasSendContext || activeTab === 'link') && (
             <div className="space-y-3">
               {/* Search & Refresh Row */}
               <div className="flex items-center gap-2">
@@ -731,7 +795,7 @@ export const LineOaModal: React.FC<Props> = ({
               ) : (
                 <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                   {filteredContacts.map((c) => {
-                    const isLinkedToThis = caseRecord?.lineUserId === c.userId;
+                    const isLinkedToThis = effectiveLineUserId === c.userId;
                     return (
                       <div
                         key={c.userId}
@@ -778,10 +842,10 @@ export const LineOaModal: React.FC<Props> = ({
                         </div>
 
                         <div className="flex items-center gap-1 shrink-0">
-                          {caseRecord && (
+                          {hasSendContext && (
                             <button
                               type="button"
-                              onClick={() => handleLinkContact(c)}
+                              onClick={() => handleSelectOrLinkContact(c)}
                               className={`px-2.5 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer transition-all ${
                                 isLinkedToThis
                                   ? 'bg-emerald-600 text-white'
@@ -791,12 +855,12 @@ export const LineOaModal: React.FC<Props> = ({
                               {isLinkedToThis ? (
                                 <>
                                   <Check className="w-3 h-3" />
-                                  <span>ผูกอยู่แล้ว</span>
+                                  <span>{caseRecord ? 'ผูกอยู่แล้ว' : 'เลือกแล้ว'}</span>
                                 </>
                               ) : (
                                 <>
                                   <Link2 className="w-3 h-3" />
-                                  <span>ผูกกับเคสนี้</span>
+                                  <span>{caseRecord ? 'ผูกกับเคสนี้' : 'เลือกส่งรายนี้'}</span>
                                 </>
                               )}
                             </button>
@@ -846,7 +910,13 @@ export const LineOaModal: React.FC<Props> = ({
                       disabled={!user || isLookingUpManual || !manualUserId.trim()}
                       className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white font-bold text-[11px] cursor-pointer shrink-0"
                     >
-                      {isLookingUpManual ? 'กำลังดึง...' : caseRecord ? 'ดึงและผูกเคส' : 'ดึงโปรไฟล์'}
+                      {isLookingUpManual
+                        ? 'กำลังดึง...'
+                        : caseRecord
+                        ? 'ดึงและผูกเคส'
+                        : quoteDetails
+                        ? 'ดึงและเลือกส่ง'
+                        : 'ดึงโปรไฟล์'}
                     </button>
                   </form>
                 )}
@@ -855,15 +925,17 @@ export const LineOaModal: React.FC<Props> = ({
           )}
 
           {/* TAB 2: COMPOSE & SEND MESSAGE */}
-          {caseRecord && activeTab === 'send' && (
+          {hasSendContext && activeTab === 'send' && (
             <div className="space-y-3.5">
-              {!caseRecord.lineUserId ? (
+              {!effectiveLineUserId ? (
                 <div className="p-5 rounded-2xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/35 text-center space-y-2.5">
                   <p className="text-xs font-extrabold text-amber-900 dark:text-amber-200">
-                    เคสนี้ยังไม่ได้ผูกบัญชี LINE OA ของลูกค้า
+                    {caseRecord
+                      ? 'เคสนี้ยังไม่ได้ผูกบัญชี LINE OA ของลูกค้า'
+                      : 'กรุณาเลือกลูกค้า LINE OA ที่ต้องการส่งสรุปค่างวด'}
                   </p>
                   <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
-                    กรุณาเลือกผู้ติดต่อ LINE OA ของลูกค้าก่อน จึงจะสามารถส่งข้อความแจ้งเตือนได้
+                    กรุณาเลือกผู้ติดต่อ LINE OA ของลูกค้าก่อน จึงจะสามารถส่งข้อความเข้า LINE OA ได้
                   </p>
                   <button
                     type="button"
@@ -879,16 +951,22 @@ export const LineOaModal: React.FC<Props> = ({
                   {/* Message Type Selector */}
                   <div className="space-y-1.5">
                     <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">
-                      เลือกรูปแบบข้อความแจ้งเตือน
+                      เลือกรูปแบบข้อความ
                     </span>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                       {(
-                        [
-                          { id: 'payment_reminder', label: 'แจ้งเตือนค่างวด' },
-                          { id: 'approval', label: 'แจ้งผลอนุมัติ' },
-                          { id: 'delivery', label: 'แจ้งนัดรับรถ/งวดแรก' },
-                          { id: 'custom', label: 'ข้อความทั่วไป' },
-                        ] as { id: LineNotifyType; label: string }[]
+                        (quoteDetails && !caseRecord
+                          ? [
+                              { id: 'installment_quote', label: 'สรุปค่างวด (Flex)' },
+                              { id: 'custom', label: 'ข้อความทั่วไป' },
+                            ]
+                          : [
+                              { id: 'installment_quote', label: 'สรุปค่างวด' },
+                              { id: 'payment_reminder', label: 'แจ้งเตือนค่างวด' },
+                              { id: 'approval', label: 'แจ้งผลอนุมัติ' },
+                              { id: 'delivery', label: 'แจ้งนัดรับรถ/งวดแรก' },
+                              { id: 'custom', label: 'ข้อความทั่วไป' },
+                            ]) as { id: LineNotifyType; label: string }[]
                       ).map((opt) => (
                         <button
                           key={opt.id}
@@ -962,7 +1040,7 @@ export const LineOaModal: React.FC<Props> = ({
                           <input
                             type="number"
                             min={1}
-                            max={caseRecord.term || 72}
+                            max={currentDetails.totalTerms || 72}
                             value={installmentNo}
                             onChange={(e) => {
                               setInstallmentNo(Math.max(1, Number(e.target.value) || 1));
@@ -1006,24 +1084,456 @@ export const LineOaModal: React.FC<Props> = ({
                     </div>
                   )}
 
-                  {/* Flex Card Live Preview Summary */}
+                  {/* Flex Card Toggle & Visual Preview */}
                   {messageType !== 'custom' && (
-                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/60 text-xs">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <span className="font-bold text-emerald-900 dark:text-emerald-200 truncate">
-                          {sendAsFlex
-                            ? `ส่งเป็น การ์ด LINE Flex Message (${formatBaht(caseRecord.snapshot?.monthlyInstallment || 0)}/ด.)`
-                            : 'ส่งเป็น ข้อความตัวอักษรธรรมดา'}
-                        </span>
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/60 text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span className="font-bold text-emerald-900 dark:text-emerald-200 truncate">
+                            {sendAsFlex
+                              ? `ส่งเป็น การ์ด LINE Flex Message (${formatBaht(currentDetails.monthlyInstallment || 0)}/ด.)`
+                              : 'ส่งเป็น ข้อความตัวอักษรธรรมดา'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSendAsFlex((v) => !v)}
+                          className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-700 text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300 cursor-pointer shrink-0"
+                        >
+                          {sendAsFlex ? 'เปลี่ยนเป็นข้อความล้วน' : 'ใช้การ์ด Flex'}
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setSendAsFlex((v) => !v)}
-                        className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-700 text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300 cursor-pointer shrink-0"
-                      >
-                        {sendAsFlex ? 'เปลี่ยนเป็นข้อความล้วน' : 'ใช้การ์ด Flex'}
-                      </button>
+
+                      {sendAsFlex && (
+                        (() => {
+                          const customerName = currentDetails.customerName?.trim() || 'คุณลูกค้า';
+                          const bikeModel = currentDetails.bikeModel?.trim() || 'รถจักรยานยนต์';
+                          const monthlyVal = Math.round(currentDetails.monthlyInstallment || 0).toLocaleString('th-TH');
+                          const totalTermsVal = Math.max(1, Math.round(currentDetails.totalTerms || 36));
+                          const years = Math.floor(totalTermsVal / 12);
+                          const remMonths = totalTermsVal % 12;
+                          const termDurationLabel =
+                            years > 0 && remMonths > 0
+                              ? `${years} ปี ${remMonths} เดือน`
+                              : years > 0
+                              ? `${years} ปี`
+                              : `${totalTermsVal} เดือน`;
+                          const officerFooter = currentDetails.officerName
+                            ? `เจ้าหน้าที่ผู้ดูแล: ${currentDetails.officerName}${
+                                currentDetails.officerPhone ? ` (${currentDetails.officerPhone})` : ''
+                              }`
+                            : null;
+                          const trimmedNote = customText.trim();
+
+                          if (messageType === 'payment_reminder') {
+                            const inst = Math.max(1, Math.round(installmentNo || currentDetails.installmentNo || 1));
+                            const dueText = dueDateText.trim() || currentDetails.dueDateText || 'วันที่ 2 ของเดือน';
+                            return (
+                              <div className="rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm bg-[#F8FAFC] dark:bg-slate-900/95 text-xs">
+                                <div
+                                  className={`px-4 py-3.5 ${
+                                    isOverdue
+                                      ? 'bg-gradient-to-br from-[#FFF1F2] via-[#FFE4E6] to-[#FECDD3] text-[#881337]'
+                                      : 'bg-gradient-to-br from-[#ECFEFF] via-[#E0F2FE] to-[#DBEAFE] text-[#0F172A]'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span
+                                      className={`text-[9.5px] font-bold tracking-wider uppercase ${
+                                        isOverdue ? 'text-[#BE123C]' : 'text-[#0284C7]'
+                                      }`}
+                                    >
+                                      NEXT CAPITAL · PAYMENT
+                                    </span>
+                                    <span
+                                      className={`px-2.5 py-0.5 rounded-full text-[9.5px] font-extrabold text-white ${
+                                        isOverdue ? 'bg-[#FB7185]' : 'bg-[#0EA5E9]'
+                                      }`}
+                                    >
+                                      {isOverdue ? 'OVERDUE' : 'กำหนดชำระ'}
+                                    </span>
+                                  </div>
+                                  <div className="text-sm font-black mt-2">
+                                    {isOverdue ? 'แจ้งเตือนค่างวดค้างชำระ' : 'แจ้งเตือนกำหนดชำระค่างวด'}
+                                  </div>
+                                </div>
+
+                                <div className="p-3 space-y-2.5">
+                                  <div
+                                    className={`rounded-2xl p-3.5 text-center border shadow-xs ${
+                                      isOverdue
+                                        ? 'border-[#FDA4AF] bg-gradient-to-br from-[#FFE4E6] via-[#FECDD3] to-[#FDE8E8] text-[#881337]'
+                                        : 'border-[#7DD3FC] bg-gradient-to-br from-[#CFFAFE] via-[#BAE6FD] to-[#DBEAFE] text-[#0C4A6E]'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`text-[10px] font-bold block ${
+                                        isOverdue ? 'text-[#BE123C]' : 'text-[#0E7490]'
+                                      }`}
+                                    >
+                                      {isOverdue ? 'ยอดค่างวดที่ครบกำหนดแล้ว' : 'ยอดชำระค่างวดประจำเดือน'}
+                                    </span>
+                                    <span className="text-2xl font-black block mt-0.5 tabular-nums tracking-tight">
+                                      ฿{monthlyVal}
+                                    </span>
+                                    <span
+                                      className={`inline-block mt-2 px-3 py-1 rounded-full bg-white/80 text-[10.5px] font-bold ${
+                                        isOverdue ? 'text-[#BE123C]' : 'text-[#0369A1]'
+                                      }`}
+                                    >
+                                      งวดที่ {inst} / {totalTermsVal}
+                                    </span>
+                                  </div>
+
+                                  <div className="rounded-xl bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 p-3 space-y-1.5 text-[11px] tabular-nums">
+                                    <div className="flex justify-between gap-2">
+                                      <span className="text-slate-500 dark:text-slate-400">ลูกค้า</span>
+                                      <span className="font-bold text-slate-900 dark:text-white text-right">
+                                        คุณ{customerName}
+                                      </span>
+                                    </div>
+                                    <div className="flex justify-between gap-2">
+                                      <span className="text-slate-500 dark:text-slate-400">รุ่นรถ</span>
+                                      <span className="font-bold text-slate-700 dark:text-slate-100 text-right">
+                                        {bikeModel}
+                                      </span>
+                                    </div>
+                                    <div className="flex justify-between gap-2">
+                                      <span className="text-slate-500 dark:text-slate-400">วันครบกำหนด</span>
+                                      <span
+                                        className={`font-bold ${
+                                          isOverdue
+                                            ? 'text-rose-600 dark:text-rose-400'
+                                            : 'text-slate-900 dark:text-white'
+                                        }`}
+                                      >
+                                        {dueText}
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  {trimmedNote && (
+                                    <div
+                                      className={`rounded-xl border px-3 py-2 text-[10.5px] leading-relaxed whitespace-pre-wrap ${
+                                        isOverdue
+                                          ? 'bg-[#FFF1F2] dark:bg-rose-950/35 border-[#FECDD3] dark:border-rose-800/60 text-slate-700 dark:text-rose-100'
+                                          : 'bg-[#F0F9FF] dark:bg-sky-950/35 border-[#BAE6FD] dark:border-sky-800/60 text-slate-700 dark:text-sky-100'
+                                      }`}
+                                    >
+                                      {trimmedNote}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div
+                                  className={`px-3 py-2 text-center text-[10px] font-bold ${
+                                    isOverdue
+                                      ? 'bg-[#FFE4E6] text-[#9F1239] dark:bg-rose-950/60 dark:text-rose-200'
+                                      : 'bg-[#E0F2FE] text-[#0369A1] dark:bg-sky-950/60 dark:text-sky-200'
+                                  }`}
+                                >
+                                  {officerFooter || 'บมจ. เน็กซ์ แคปปิตอล (Next Capital)'}
+                                </div>
+                              </div>
+                            );
+                          }
+
+                          if (messageType === 'approval') {
+                            const approvalFinanceNum =
+                              currentDetails.vehicleFinanceAmount ?? currentDetails.financeAmount ?? 0;
+                            const hasDownTile = currentDetails.downAmount !== undefined;
+                            const hasFinanceTile = approvalFinanceNum > 0;
+                            return (
+                              <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/70 overflow-hidden shadow-sm bg-[#F8FAFC] dark:bg-slate-900/95 text-xs">
+                                <div className="px-4 py-3.5 text-[#064E3B] bg-gradient-to-br from-[#ECFDF5] via-[#D1FAE5] to-[#CCFBF1]">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[9.5px] font-bold tracking-wider uppercase text-[#047857]">
+                                      NEXT CAPITAL · APPROVAL
+                                    </span>
+                                    <span className="px-2.5 py-0.5 rounded-full bg-[#10B981] text-[9.5px] font-extrabold text-white">
+                                      APPROVED ✓
+                                    </span>
+                                  </div>
+                                  <div className="text-sm font-black mt-2">ผ่านการอนุมัติสินเชื่อแล้ว</div>
+                                </div>
+
+                                <div className="p-3 space-y-2.5">
+                                  <div className="rounded-2xl p-3.5 text-center border border-[#6EE7B7] text-[#064E3B] shadow-xs bg-gradient-to-br from-[#D1FAE5] via-[#A7F3D0] to-[#CCFBF1]">
+                                    <span className="text-[10px] font-bold text-[#047857] block">
+                                      ค่างวดที่ได้รับอนุมัติ (รวม VAT 7%)
+                                    </span>
+                                    <span className="text-2xl font-black block mt-0.5 tabular-nums tracking-tight">
+                                      ฿{monthlyVal}
+                                    </span>
+                                    <span className="inline-block mt-2 px-3 py-1 rounded-full bg-white/80 text-[10.5px] font-bold text-[#047857]">
+                                      ผ่อนชำระ {totalTermsVal} งวด
+                                    </span>
+                                  </div>
+
+                                  {(hasDownTile || hasFinanceTile) && (
+                                    <div className="grid grid-cols-2 gap-2 tabular-nums">
+                                      {hasDownTile && (
+                                        <div className="rounded-xl bg-white dark:bg-slate-800/90 border border-[#D1FAE5] dark:border-emerald-800/60 p-2.5">
+                                          <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block">
+                                            เงินดาวน์
+                                          </span>
+                                          <span className="text-xs font-extrabold text-slate-900 dark:text-white block mt-0.5">
+                                            {Math.round(currentDetails.downAmount || 0).toLocaleString('th-TH')} บ.
+                                          </span>
+                                        </div>
+                                      )}
+                                      {hasFinanceTile && (
+                                        <div className="rounded-xl bg-[#ECFDF5] dark:bg-emerald-950/40 border border-[#A7F3D0] dark:border-emerald-700/70 p-2.5">
+                                          <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 block">
+                                            ยอดจัดไฟแนนซ์
+                                          </span>
+                                          <span className="text-xs font-extrabold text-emerald-950 dark:text-emerald-100 block mt-0.5">
+                                            {Math.round(approvalFinanceNum).toLocaleString('th-TH')} บ.
+                                          </span>
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  <div className="rounded-xl bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 p-3 space-y-1.5 text-[11px] tabular-nums">
+                                    <div className="flex justify-between gap-2">
+                                      <span className="text-slate-500 dark:text-slate-400">ลูกค้า</span>
+                                      <span className="font-bold text-slate-900 dark:text-white text-right">
+                                        คุณ{customerName}
+                                      </span>
+                                    </div>
+                                    <div className="flex justify-between gap-2">
+                                      <span className="text-slate-500 dark:text-slate-400">รุ่นรถ</span>
+                                      <span className="font-bold text-slate-700 dark:text-slate-100 text-right">
+                                        {bikeModel}
+                                      </span>
+                                    </div>
+                                    {currentDetails.dealerName && (
+                                      <div className="flex justify-between gap-2">
+                                        <span className="text-slate-500 dark:text-slate-400">ร้านตัวแทน</span>
+                                        <span className="font-medium text-slate-600 dark:text-slate-300 text-right">
+                                          {currentDetails.dealerName}
+                                        </span>
+                                      </div>
+                                    )}
+                                    {currentDetails.approvalDateText && (
+                                      <div className="flex justify-between gap-2">
+                                        <span className="text-slate-500 dark:text-slate-400">วันที่อนุมัติ</span>
+                                        <span className="font-medium text-slate-500 dark:text-slate-300 text-right">
+                                          {currentDetails.approvalDateText}
+                                        </span>
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {trimmedNote && (
+                                    <div className="rounded-xl border border-[#A7F3D0] dark:border-emerald-800/60 bg-[#ECFDF5] dark:bg-emerald-950/35 px-3 py-2 text-[10.5px] text-slate-700 dark:text-emerald-100 leading-relaxed whitespace-pre-wrap">
+                                      {trimmedNote}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="px-3 py-2 text-center text-[10px] font-bold bg-[#D1FAE5] text-[#065F46] dark:bg-emerald-950/60 dark:text-emerald-200">
+                                  {officerFooter || 'สามารถติดต่อร้านตัวแทนเพื่อนัดวันรับรถได้เลยครับ'}
+                                </div>
+                              </div>
+                            );
+                          }
+
+                          if (messageType === 'delivery') {
+                            const deliveryText = currentDetails.deliveryDateText?.trim() || '-';
+                            const firstDueText = currentDetails.firstDueDateText?.trim() || 'วันที่ 2 ของเดือน';
+                            return (
+                              <div className="rounded-2xl border border-teal-200 dark:border-teal-800/70 overflow-hidden shadow-sm bg-[#F8FAFC] dark:bg-slate-900/95 text-xs">
+                                <div className="px-4 py-3.5 text-[#134E4A] bg-gradient-to-br from-[#F0FDFA] via-[#CCFBF1] to-[#E0F2FE]">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[9.5px] font-bold tracking-wider uppercase text-[#0F766E]">
+                                      NEXT CAPITAL · DELIVERY
+                                    </span>
+                                    <span className="px-2.5 py-0.5 rounded-full bg-[#14B8A6] text-[9.5px] font-extrabold text-white">
+                                      ข้อมูลรับรถ
+                                    </span>
+                                  </div>
+                                  <div className="text-sm font-black mt-2">สรุปวันรับรถและกำหนดชำระ</div>
+                                </div>
+
+                                <div className="p-3 space-y-2.5">
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <div className="rounded-xl bg-white dark:bg-slate-800/90 border border-[#99F6E4] dark:border-teal-800/70 p-2.5">
+                                      <span className="text-[10px] font-bold text-teal-700 dark:text-teal-300 block">
+                                        วันที่รับรถ
+                                      </span>
+                                      <span className="text-xs font-extrabold text-teal-950 dark:text-white block mt-0.5">
+                                        {deliveryText}
+                                      </span>
+                                    </div>
+                                    <div className="rounded-xl bg-[#F0FDFA] dark:bg-teal-950/45 border border-[#5EEAD4] dark:border-teal-700/70 p-2.5">
+                                      <span className="text-[10px] font-bold text-sky-600 dark:text-sky-300 block">
+                                        ชำระงวดแรก
+                                      </span>
+                                      <span className="text-xs font-extrabold text-sky-950 dark:text-sky-100 block mt-0.5">
+                                        {firstDueText}
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <div className="rounded-xl bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 p-3 space-y-1.5 text-[11px] tabular-nums">
+                                    <div className="flex justify-between gap-2">
+                                      <span className="text-slate-500 dark:text-slate-400">ลูกค้า</span>
+                                      <span className="font-bold text-slate-900 dark:text-white text-right">
+                                        คุณ{customerName}
+                                      </span>
+                                    </div>
+                                    <div className="flex justify-between gap-2">
+                                      <span className="text-slate-500 dark:text-slate-400">รุ่นรถ</span>
+                                      <span className="font-bold text-slate-700 dark:text-slate-100 text-right">
+                                        {bikeModel}
+                                      </span>
+                                    </div>
+                                    <div className="flex justify-between gap-2">
+                                      <span className="text-slate-500 dark:text-slate-400">ค่างวดต่อเดือน</span>
+                                      <span className="font-bold text-emerald-700 dark:text-emerald-300 text-right">
+                                        {monthlyVal} บาท ({totalTermsVal} งวด)
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  {trimmedNote && (
+                                    <div className="rounded-xl border border-[#99F6E4] dark:border-teal-800/60 bg-[#F0FDFA] dark:bg-teal-950/35 px-3 py-2 text-[10.5px] text-slate-700 dark:text-teal-100 leading-relaxed whitespace-pre-wrap">
+                                      {trimmedNote}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="px-3 py-2 text-center text-[10px] font-bold bg-[#CCFBF1] text-[#115E59] dark:bg-teal-950/60 dark:text-teal-200">
+                                  {officerFooter || 'ขอบคุณที่ไว้วางใจ Next Capital ครับ'}
+                                </div>
+                              </div>
+                            );
+                          }
+
+                          // installment_quote (default)
+                          const vehiclePriceNum = Number(currentDetails.vehiclePrice || 0);
+                          const downNum = Number(currentDetails.downAmount || 0);
+                          const vehicleFinanceNum = Number(
+                            currentDetails.vehicleFinanceAmount ?? Math.max(0, vehiclePriceNum - downNum)
+                          );
+                          const downPctText =
+                            typeof currentDetails.downPercent === 'number' &&
+                            Number.isFinite(currentDetails.downPercent)
+                              ? ` (${currentDetails.downPercent.toFixed(1)}%)`
+                              : '';
+                          return (
+                            <div className="rounded-2xl border border-sky-200 dark:border-sky-800/70 overflow-hidden shadow-sm bg-[#F8FAFC] dark:bg-slate-900/95 text-xs">
+                              <div className="px-4 py-3.5 text-[#0F172A] bg-gradient-to-br from-[#EFF6FF] via-[#E0F2FE] to-[#ECFEFF]">
+                                <div className="text-[9.5px] font-bold tracking-wider uppercase text-[#0284C7]">
+                                  NEXT CAPITAL · ใบสรุปค่างวด
+                                </div>
+                                <div className="text-sm font-black mt-2 truncate">{bikeModel}</div>
+                              </div>
+
+                              <div className="p-3 space-y-2.5">
+                                <div className="rounded-2xl p-3.5 text-center border border-[#7DD3FC] text-[#0C4A6E] shadow-xs bg-gradient-to-br from-[#E0F2FE] via-[#BAE6FD] to-[#E0E7FF]">
+                                  <span className="text-[10px] font-bold text-[#0369A1] block">
+                                    ค่างวดต่อเดือน (รวม VAT 7%)
+                                  </span>
+                                  <span className="text-2xl font-black block mt-0.5 tabular-nums tracking-tight">
+                                    ฿{monthlyVal}
+                                  </span>
+                                  <span className="inline-block mt-2 px-3 py-1 rounded-full bg-white/80 text-[10.5px] font-bold text-[#0369A1]">
+                                    ผ่อนชำระ {totalTermsVal} งวด ({termDurationLabel})
+                                  </span>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2 tabular-nums">
+                                  <div className="rounded-xl bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 p-2.5">
+                                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block">
+                                      เงินดาวน์{downPctText}
+                                    </span>
+                                    <span className="text-xs font-extrabold text-slate-900 dark:text-white block mt-0.5">
+                                      {Math.round(downNum).toLocaleString('th-TH')} บ.
+                                    </span>
+                                  </div>
+                                  <div className="rounded-xl bg-[#F0F9FF] dark:bg-sky-950/45 border border-[#BAE6FD] dark:border-sky-800/70 p-2.5">
+                                    <span className="text-[10px] font-bold text-sky-600 dark:text-sky-300 block">
+                                      ยอดจัดไฟแนนซ์
+                                    </span>
+                                    <span className="text-xs font-extrabold text-sky-950 dark:text-sky-100 block mt-0.5">
+                                      {Math.round(vehicleFinanceNum).toLocaleString('th-TH')} บ.
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="rounded-xl bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 p-3 space-y-1.5 text-[11px] tabular-nums">
+                                  {currentDetails.customerName && (
+                                    <div className="flex justify-between gap-2">
+                                      <span className="text-slate-500 dark:text-slate-400">ลูกค้า</span>
+                                      <span className="font-bold text-slate-900 dark:text-white text-right">
+                                        คุณ{customerName}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {currentDetails.bikeModelCode && (
+                                    <div className="flex justify-between gap-2">
+                                      <span className="text-slate-500 dark:text-slate-400">รหัสรุ่น</span>
+                                      <span className="font-bold text-slate-900 dark:text-white text-right">
+                                        {currentDetails.bikeModelCode}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {currentDetails.dealerName && (
+                                    <div className="flex justify-between gap-2">
+                                      <span className="text-slate-500 dark:text-slate-400">ร้านตัวแทน</span>
+                                      <span className="font-medium text-slate-600 dark:text-slate-300 text-right">
+                                        {currentDetails.dealerName}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {vehiclePriceNum > 0 && (
+                                    <div className="flex justify-between gap-2">
+                                      <span className="text-slate-500 dark:text-slate-400">ราคารถเงินสด</span>
+                                      <span className="font-bold text-slate-700 dark:text-slate-200">
+                                        {Math.round(vehiclePriceNum).toLocaleString('th-TH')} บาท
+                                      </span>
+                                    </div>
+                                  )}
+                                  <div className="flex justify-between gap-2">
+                                    <span className="text-slate-500 dark:text-slate-400">ข้อมูลประกัน</span>
+                                    <span
+                                      className={`font-bold text-right ${
+                                        currentDetails.insuranceTotalWithVat
+                                          ? 'text-teal-700 dark:text-teal-300'
+                                          : 'text-slate-500 dark:text-slate-400'
+                                      }`}
+                                    >
+                                      {currentDetails.insurancePlanName || 'ไม่รับประกันภัย'}
+                                    </span>
+                                  </div>
+                                  {currentDetails.totalDriveAwayCost ? (
+                                    <div className="flex justify-between gap-2">
+                                      <span className="text-slate-500 dark:text-slate-400">รวมจ่ายวันออกรถ</span>
+                                      <span className="font-extrabold text-amber-700 dark:text-amber-300">
+                                        {Math.round(currentDetails.totalDriveAwayCost).toLocaleString('th-TH')} บาท
+                                      </span>
+                                    </div>
+                                  ) : null}
+                                </div>
+
+                                {trimmedNote && (
+                                  <div className="rounded-xl border border-[#BAE6FD] dark:border-sky-800/60 bg-[#F0F9FF] dark:bg-sky-950/35 px-3 py-2 text-[10.5px] text-slate-700 dark:text-sky-100 leading-relaxed whitespace-pre-wrap">
+                                    {trimmedNote}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="px-3 py-2 text-center text-[10px] font-bold bg-[#E0F2FE] text-[#0369A1] dark:bg-sky-950/60 dark:text-sky-200">
+                                {officerFooter || 'บมจ. เน็กซ์ แคปปิตอล (Next Capital)'}
+                              </div>
+                            </div>
+                          );
+                        })()
+                      )}
                     </div>
                   )}
 
@@ -1034,29 +1544,41 @@ export const LineOaModal: React.FC<Props> = ({
                         {messageType === 'custom'
                           ? 'ข้อความที่ต้องการส่งเข้า LINE OA'
                           : sendAsFlex
-                          ? 'ข้อความหมายเหตุเพิ่มเติมในการ์ด LINE (แก้ไขได้)'
+                          ? 'หมายเหตุเพิ่มเติมท้ายการ์ด LINE (เว้นว่างได้)'
                           : 'ข้อความที่ต้องการส่ง (แก้ไขได้)'}
                       </label>
                       <button
                         type="button"
                         onClick={() => {
                           setHasEditedCustomText(false);
-                          setCustomText(buildDefaultLineMessageText(messageType, currentDetails));
+                          setCustomText(
+                            sendAsFlex && messageType !== 'custom'
+                              ? ''
+                              : buildDefaultLineMessageText(messageType, currentDetails)
+                          );
                         }}
                         className="text-[10.5px] font-bold text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
                       >
                         <RotateCcw className="w-3 h-3" />
-                        <span>รีเซ็ตข้อความตัวอย่าง</span>
+                        <span>
+                          {sendAsFlex && messageType !== 'custom'
+                            ? 'ล้างหมายเหตุ'
+                            : 'รีเซ็ตข้อความตัวอย่าง'}
+                        </span>
                       </button>
                     </div>
                     <textarea
-                      rows={4}
+                      rows={sendAsFlex && messageType !== 'custom' ? 2 : 3}
                       value={customText}
                       onChange={(e) => {
                         setHasEditedCustomText(true);
                         setCustomText(e.target.value);
                       }}
-                      placeholder="พิมพ์ข้อความแจ้งเตือนลูกค้า..."
+                      placeholder={
+                        sendAsFlex && messageType !== 'custom'
+                          ? 'พิมพ์หมายเหตุเพิ่มเติมถึงลูกค้า (ถ้ามี) เช่น เงื่อนไขโปรโมชัน หรือส่งสลิปทางแชทนี้ได้เลยครับ...'
+                          : 'พิมพ์ข้อความแจ้งเตือนลูกค้า...'
+                      }
                       className="w-full p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-900 dark:text-white leading-relaxed outline-none focus:border-emerald-500"
                     />
                     <p className="text-[10px] text-slate-400 dark:text-slate-500">
@@ -1085,7 +1607,7 @@ export const LineOaModal: React.FC<Props> = ({
           >
             ปิด
           </button>
-          {caseRecord && activeTab === 'send' && caseRecord.lineUserId && (
+          {hasSendContext && activeTab === 'send' && effectiveLineUserId && (
             <button
               type="button"
               disabled={!user || isSending || !status?.hasToken}

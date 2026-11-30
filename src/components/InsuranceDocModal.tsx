@@ -11,13 +11,16 @@ import {
   Loader2,
   Award,
   Calendar,
+  MessageCircle,
 } from 'lucide-react';
 import { CalculationResult, InsurancePlan, InsuranceYears, SavedCaseRecord } from '../types';
 import { INSURANCE_PLANS, formatBaht, cleanPlanNameForLine } from '../data/proposals';
 import { NextCapitalLogo } from './NextCapitalLogo';
-import { downloadElementAsImage } from '../utils/exportImage';
+import { downloadElementAsImage, generateElementPngBlob } from '../utils/exportImage';
 import { useModalTransition } from '../hooks/useModalTransition';
 import { resolveCaseDocumentDateAndTime } from '../utils/savedCasesStorage';
+import { LineSendDocumentModal } from './LineSendDocumentModal';
+import { LineNotifyDetails } from '../utils/lineOaClient';
 
 interface Props {
   isOpen: boolean;
@@ -34,6 +37,8 @@ interface Props {
   onUpdatePlan?: (plan: InsurancePlan, years: InsuranceYears) => void;
   onUpdateCustomer?: (name: string, phone: string) => void;
   caseRecord?: SavedCaseRecord | null;
+  onCaseUpdated?: (updatedList: SavedCaseRecord[]) => void;
+  onNotify?: (msg: string) => void;
 }
 
 export const InsuranceDocModal: React.FC<Props> = ({
@@ -51,6 +56,8 @@ export const InsuranceDocModal: React.FC<Props> = ({
   onUpdatePlan,
   onUpdateCustomer,
   caseRecord,
+  onCaseUpdated,
+  onNotify,
 }) => {
   // If user opened with 'none', default to 'plan_b' (the recommended plan)
   const [activePlan, setActivePlan] = useState<InsurancePlan>(
@@ -184,6 +191,10 @@ export const InsuranceDocModal: React.FC<Props> = ({
   const [copied, setCopied] = useState<boolean>(false);
   const [isGeneratingImage, setIsGeneratingImage] = useState<boolean>(false);
   const [imageSuccessMessage, setImageSuccessMessage] = useState<string | null>(null);
+  const [showLineSendModal, setShowLineSendModal] = useState<boolean>(false);
+  const [lineDocBlob, setLineDocBlob] = useState<Blob | null>(null);
+  const [isPreparingLineDoc, setIsPreparingLineDoc] = useState<boolean>(false);
+  const [lineDocError, setLineDocError] = useState<string>('');
 
   // Refs
   const exportTemplateRef = useRef<HTMLDivElement>(null);
@@ -278,6 +289,34 @@ export const InsuranceDocModal: React.FC<Props> = ({
     } finally {
       setIsGeneratingImage(false);
     }
+  };
+
+  const handleOpenLineSend = async () => {
+    if (!exportTemplateRef.current) return;
+    setLineDocBlob(null);
+    setLineDocError('');
+    setIsPreparingLineDoc(true);
+    setShowLineSendModal(true);
+    try {
+      const blob = await generateElementPngBlob(exportTemplateRef.current, 780, '#ffffff');
+      setLineDocBlob(blob);
+    } catch (err) {
+      setLineDocError(
+        err instanceof Error ? err.message : 'ไม่สามารถสร้างรูปภาพเอกสารประกันภัยสำหรับส่ง LINE OA ได้'
+      );
+    } finally {
+      setIsPreparingLineDoc(false);
+    }
+  };
+
+  const lineNotifyDetails: LineNotifyDetails = {
+    customerName: currentCustomerName || 'คุณลูกค้า',
+    bikeModel: selectedBikeName || 'รถจักรยานยนต์',
+    insurancePlanName: `${cleanPlanNameForLine(planDetail.name)} (คุ้มครอง ${activeYears} ปี)`,
+    insuranceYears: activeYears,
+    insuranceTotalWithVat: Math.round(premiumAmount),
+    officerName: currentOfficerInfo,
+    docNumber,
   };
 
   // Quick summary copy for LINE / chat
@@ -1329,23 +1368,41 @@ ${isPlanB ? `6. ชดเชยรายได้ระหว่างรัก�
             </div>
 
             {/* ฟังก์ชั่นส่ง LINE, พิมพ์ และดาวน์โหลด จัดตำแหน่งกึ่งกลาง */}
-            <div className="flex items-center justify-center gap-2 sm:gap-3 mt-3 pt-2.5 border-t border-slate-200/70 flex-wrap">
+            <div className="flex items-center justify-center gap-2 sm:gap-2.5 mt-3 pt-2.5 border-t border-slate-200/70 flex-wrap">
               <button
                 type="button"
                 onClick={handleCopySummary}
-                className="flex items-center justify-center gap-1.5 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition-all cursor-pointer active:scale-95"
+                className="flex items-center justify-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold shadow-2xs transition-all cursor-pointer active:scale-95"
                 title="คัดลอกข้อความสรุปสำหรับส่งลูกค้าทาง LINE"
               >
                 {copied ? (
                   <>
-                    <Check className="w-3.5 h-3.5" />
-                    <span>คัดลอกสำเร็จ!</span>
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>คัดลอกแล้ว!</span>
                   </>
                 ) : (
                   <>
-                    <Share2 className="w-3.5 h-3.5" />
-                    <span>ส่ง LINE</span>
+                    <Share2 className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>คัดลอกข้อความ</span>
                   </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleOpenLineSend()}
+                disabled={isGeneratingImage || isPreparingLineDoc}
+                className="flex items-center justify-center gap-1.5 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 text-white text-xs font-extrabold shadow-sm shadow-emerald-600/25 transition-all cursor-pointer disabled:opacity-50 active:scale-95"
+                title={
+                  caseRecord?.lineUserId
+                    ? `ส่งเอกสารประกันภัยเข้า LINE OA ให้คุณ ${caseRecord.lineDisplayName || currentCustomerName}`
+                    : 'ส่งรูปเอกสารประกันภัยเข้า LINE OA ของลูกค้า'
+                }
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>ส่ง LINE OA</span>
+                {caseRecord?.lineUserId && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-white shadow-xs" />
                 )}
               </button>
 
@@ -1580,19 +1637,28 @@ ${isPlanB ? `6. ชดเชยรายได้ระหว่างรัก�
             </div>
 
             {/* ปุ่มด้านล่างจัดวางตำแหน่งกึ่งกลาง */}
-            <div className="flex items-center justify-center gap-2.5 w-full sm:w-auto">
+            <div className="flex items-center justify-center gap-2 sm:gap-2.5 w-full sm:w-auto flex-wrap">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-5 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 font-semibold cursor-pointer transition-colors text-center"
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 font-semibold cursor-pointer transition-colors text-center"
               >
                 ปิดหน้าต่าง
               </button>
               <button
                 type="button"
+                onClick={() => void handleOpenLineSend()}
+                disabled={isGeneratingImage || isPreparingLineDoc}
+                className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 text-white font-extrabold shadow-sm shadow-emerald-600/25 cursor-pointer disabled:opacity-50 transition-all active:scale-95"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>ส่ง LINE OA</span>
+              </button>
+              <button
+                type="button"
                 onClick={handleDownloadImage}
                 disabled={isGeneratingImage}
-                className="flex items-center justify-center gap-1.5 px-5 py-2 rounded-xl bg-gradient-to-r from-blue-700 via-indigo-600 to-blue-800 hover:opacity-95 text-white font-bold shadow-md shadow-blue-700/20 cursor-pointer disabled:opacity-50 transition-all active:scale-95"
+                className="flex items-center justify-center gap-1.5 px-4.5 py-2 rounded-xl bg-gradient-to-r from-blue-700 via-indigo-600 to-blue-800 hover:opacity-95 text-white font-bold shadow-md shadow-blue-700/20 cursor-pointer disabled:opacity-50 transition-all active:scale-95"
               >
                 {isGeneratingImage ? (
                   <>
@@ -1610,6 +1676,25 @@ ${isPlanB ? `6. ชดเชยรายได้ระหว่างรัก�
           </div>
         </div>
       </div>
+
+      <LineSendDocumentModal
+        isOpen={showLineSendModal}
+        onClose={() => setShowLineSendModal(false)}
+        docType="insurance"
+        docTitle={`เอกสารแผนความคุ้มครอง ${cleanPlanNameForLine(planDetail.name)}`}
+        docNumber={docNumber}
+        imageBlob={lineDocBlob}
+        isPreparingImage={isPreparingLineDoc}
+        prepareError={lineDocError}
+        caseRecord={caseRecord}
+        details={lineNotifyDetails}
+        onCaseUpdated={onCaseUpdated}
+        onSentSuccess={(msg) => {
+          setImageSuccessMessage(msg);
+          setTimeout(() => setImageSuccessMessage(null), 4000);
+          onNotify?.(msg);
+        }}
+      />
     </>
   );
 };

@@ -4135,7 +4135,27 @@ export const SavedCasesModal: React.FC<Props> = ({
               officerInfo: approvalModalCase.officerName && approvalModalCase.officerCode
                 ? `${approvalModalCase.officerName} (${approvalModalCase.officerCode})`
                 : approvalModalCase.officerName || undefined,
+              vehicleFinanceAmount:
+                approvalModalCase.vehiclePrice > 0
+                  ? Math.max(
+                      0,
+                      Math.round(
+                        approvalModalCase.vehiclePrice -
+                          (approvalModalCase.snapshot?.downAmount ?? 0)
+                      )
+                    )
+                  : approvalModalCase.snapshot?.financeAmount ?? 0,
             }}
+            caseRecord={approvalModalCase}
+            onCaseUpdated={(updatedList) => {
+              setCases(updatedList);
+              const fresh = updatedList.find((c) => c.id === approvalModalCase.id);
+              if (fresh) setApprovalModalCase(fresh);
+              if (detailCase?.id === approvalModalCase.id && fresh) {
+                setDetailCase(fresh);
+              }
+            }}
+            onNotify={(msg) => showToast(msg)}
             onUpdateCustomer={(name, phone) => {
               if (approvalModalCase) {
                 updateCaseTitle(approvalModalCase.id, name);

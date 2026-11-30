@@ -1,4 +1,5 @@
 import { auth } from '../firebase';
+import { cleanPlanNameForLine, INSURANCE_PLANS } from '../data/proposals';
 import { SavedCaseRecord } from '../types';
 import {
   calculateFirstPaymentDueDate,
@@ -6,7 +7,14 @@ import {
   updateCaseLineNotified,
 } from './savedCasesStorage';
 
-export type LineNotifyType = 'payment_reminder' | 'approval' | 'delivery' | 'custom';
+export type LineNotifyType =
+  | 'payment_reminder'
+  | 'approval'
+  | 'delivery'
+  | 'installment_quote'
+  | 'custom';
+
+export type LineDocumentType = 'approval_cert' | 'quotation' | 'insurance';
 
 export interface LineOaStatus {
   ok: boolean;
@@ -30,19 +38,30 @@ export interface LineOaContactRecord {
 export interface LineNotifyDetails {
   customerName?: string;
   bikeModel?: string;
+  bikeModelCode?: string;
   dealerName?: string;
   installmentNo?: number;
   totalTerms?: number;
   dueDateText?: string;
   monthlyInstallment?: number;
+  vehiclePrice?: number;
   downAmount?: number;
+  downPercent?: number;
+  vehicleFinanceAmount?: number;
   financeAmount?: number;
+  insurancePlanName?: string;
+  insuranceTotalWithVat?: number;
+  totalDriveAwayCost?: number;
+  rateDisplayText?: string;
+  proposalCode?: string;
   approvalDateText?: string;
   deliveryDateText?: string;
   firstDueDateText?: string;
   isOverdue?: boolean;
   officerName?: string;
   officerPhone?: string;
+  docNumber?: string;
+  insuranceYears?: number;
 }
 
 const THAI_SHORT_MONTHS = [
@@ -113,15 +132,44 @@ export function buildLineNotifyDetailsFromCase(
     ? formatThaiDateLabelForLine(record.deliveryDate)
     : undefined;
 
+  const vehicleFinanceOnly =
+    record.vehiclePrice > 0
+      ? Math.max(0, Math.round(record.vehiclePrice - (record.snapshot?.downAmount || 0)))
+      : Math.round(record.snapshot?.financeAmount || 0);
+
+  let insurancePlanName = 'ไม่รับประกันภัย';
+  let insuranceTotalWithVat: number | undefined = undefined;
+  if (
+    record.insurancePlan &&
+    record.insurancePlan !== 'none' &&
+    INSURANCE_PLANS[record.insurancePlan]
+  ) {
+    const planDetail = INSURANCE_PLANS[record.insurancePlan];
+    const yrs = record.insuranceYears || 1;
+    const basePremium = planDetail.premiums[yrs] || 0;
+    insurancePlanName = cleanPlanNameForLine(`${planDetail.name} (คุ้มครอง ${yrs} ปี)`);
+    insuranceTotalWithVat = Math.round(basePremium * 1.07);
+  }
+
   return {
     customerName,
     bikeModel,
+    bikeModelCode: record.bikeModelCode?.trim() || undefined,
     dealerName: record.dealerName?.trim() || undefined,
     totalTerms: record.term,
     monthlyInstallment: Math.round(record.snapshot?.monthlyInstallment || 0),
+    vehiclePrice: Math.round(record.vehiclePrice || 0),
     downAmount: Math.round(record.snapshot?.downAmount || 0),
+    downPercent: record.snapshot?.downPercent,
+    vehicleFinanceAmount: vehicleFinanceOnly,
     financeAmount: Math.round(record.snapshot?.financeAmount || 0),
-    approvalDateText: approvalDateText || undefined,
+    insurancePlanName,
+    insuranceTotalWithVat,
+    proposalCode: record.snapshot?.proposalCode || undefined,
+    totalDriveAwayCost: record.includeDeliveryFees
+      ? Math.round(record.snapshot?.totalDriveAwayCost || 0)
+      : undefined,
+    approvalDateText,
     deliveryDateText,
     firstDueDateText,
     dueDateText: firstDueDateText,
@@ -143,21 +191,29 @@ export function buildDefaultLineMessageText(
     const instNo = details.installmentNo || 1;
     const dueText = details.dueDateText || details.firstDueDateText || 'วันที่ 2 ของเดือน';
     if (details.isOverdue) {
-      return `สวัสดีคุณ${name} แจ้งเตือนค่างวดรถจักรยานยนต์ ${bike} งวดที่ ${instNo}/${totalTerms} (ครบกำหนด ${dueText}) ยอดชำระ ${monthly} บาท หากชำระแล้วสามารถส่งสลิปทางแชทนี้ได้เลยครับ/ค่ะ`;
+      return `สวัสดีคุณ${name} แจ้งเตือนค่างวดรถจักรยานยนต์ ${bike} งวดที่ ${instNo}/${totalTerms} (ครบกำหนด ${dueText}) ยอดชำระ ${monthly} บาท หากชำระแล้วสามารถส่งสลิปทางแชทนี้ได้เลยครับ`;
     }
-    return `สวัสดีคุณ${name} แจ้งเตือนกำหนดชำระค่างวดรถจักรยานยนต์ ${bike} งวดที่ ${instNo}/${totalTerms} ครบกำหนดวันที่ ${dueText} ยอดชำระ ${monthly} บาท ขอบคุณครับ/ค่ะ`;
+    return `สวัสดีคุณ${name} แจ้งเตือนกำหนดชำระค่างวดรถจักรยานยนต์ ${bike} งวดที่ ${instNo}/${totalTerms} ครบกำหนดวันที่ ${dueText} ยอดชำระ ${monthly} บาท ขอบคุณครับ`;
   }
 
   if (messageType === 'approval') {
-    return `ยินดีด้วยคุณ${name}! สินเชื่อรถจักรยานยนต์ ${bike} ผ่านการอนุมัติเรียบร้อยแล้ว ค่างวด ${monthly} บาท/เดือน (${totalTerms} งวด) สามารถติดต่อร้านตัวแทนเพื่อนัดวันรับรถได้เลยครับ/ค่ะ`;
+    return `ยินดีด้วยคุณ${name}! สินเชื่อรถจักรยานยนต์ ${bike} ผ่านการอนุมัติเรียบร้อยแล้ว ค่างวด ${monthly} บาท/เดือน (${totalTerms} งวด) สามารถติดต่อร้านตัวแทนเพื่อนัดวันรับรถได้เลยครับ`;
+  }
+
+  if (messageType === 'installment_quote') {
+    const modelCode = details.bikeModelCode?.trim();
+    const codePart = modelCode ? ` รหัสรุ่น ${modelCode}` : '';
+    const insName = details.insurancePlanName?.trim();
+    const insPart = insName ? ` | ประกัน: ${insName}` : '';
+    return `สวัสดีคุณ${name} ส่งรายละเอียดสรุปค่างวดรถจักรยานยนต์ ${bike}${codePart} ค่างวด ${monthly} บาท/เดือน (${totalTerms} งวด)${insPart} ครับ`;
   }
 
   if (messageType === 'delivery') {
     const firstDue = details.firstDueDateText || details.dueDateText || 'วันที่ 2 ของเดือนถัดไป';
-    return `แจ้งข้อมูลสัญญาและกำหนดชำระงวดแรก คุณ${name} (${bike}) เริ่มชำระงวดแรกวันที่ ${firstDue} ค่างวดเดือนละ ${monthly} บาท (${totalTerms} งวด) ขอบคุณที่ไว้วางใจ Next Capital ครับ/ค่ะ`;
+    return `แจ้งข้อมูลสัญญาและกำหนดชำระงวดแรก คุณ${name} (${bike}) เริ่มชำระงวดแรกวันที่ ${firstDue} ค่างวดเดือนละ ${monthly} บาท (${totalTerms} งวด) ขอบคุณที่ไว้วางใจ Next Capital ครับ`;
   }
 
-  return `สวัสดีคุณ${name} ติดต่อจากเจ้าหน้าที่ดูแลสินเชื่อ Next Capital เรื่องรถจักรยานยนต์ ${bike}`;
+  return `สวัสดีคุณ${name} ติดต่อจากเจ้าหน้าที่ดูแลสินเชื่อ Next Capital เรื่องรถจักรยานยนต์ ${bike} ครับ`;
 }
 
 export async function fetchLineOaStatus(): Promise<LineOaStatus> {
@@ -250,6 +306,92 @@ export async function sendLineOaMessage(params: {
   return { ok: true };
 }
 
+export interface LineBatchSendItem {
+  caseId: string;
+  lineUserId: string;
+  messageType: LineNotifyType;
+  customText?: string;
+  sendAsFlex?: boolean;
+  details?: LineNotifyDetails;
+}
+
+export interface LineBatchSendResultItem {
+  caseId: string;
+  lineUserId: string;
+  ok: boolean;
+  error?: string;
+}
+
+export interface LineBatchSendResponse {
+  ok: boolean;
+  total: number;
+  sentCount: number;
+  failedCount: number;
+  results: LineBatchSendResultItem[];
+  error?: string;
+}
+
+export async function sendLineOaBatchMessages(
+  items: LineBatchSendItem[]
+): Promise<LineBatchSendResponse> {
+  if (items.length === 0) {
+    return {
+      ok: false,
+      total: 0,
+      sentCount: 0,
+      failedCount: 0,
+      results: [],
+      error: 'กรุณาเลือกลูกค้าอย่างน้อย 1 ราย',
+    };
+  }
+
+  const headers = await getAuthHeaders();
+  const allResults: LineBatchSendResultItem[] = [];
+  const CHUNK_SIZE = 50;
+
+  for (let start = 0; start < items.length; start += CHUNK_SIZE) {
+    const chunk = items.slice(start, start + CHUNK_SIZE).map((item) => ({
+      caseId: item.caseId,
+      lineUserId: item.lineUserId.trim(),
+      messageType: item.messageType,
+      customText: item.customText,
+      sendAsFlex: item.sendAsFlex,
+      details: item.details,
+    }));
+
+    const res = await fetch('/api/line/send-batch', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ items: chunk }),
+    });
+
+    const data = (await res.json()) as Partial<LineBatchSendResponse>;
+    if (!res.ok || !data.ok) {
+      return {
+        ok: false,
+        total: items.length,
+        sentCount: allResults.filter((r) => r.ok).length,
+        failedCount: items.length - allResults.filter((r) => r.ok).length,
+        results: allResults,
+        error: data?.error || 'ส่งข้อความแจ้งเตือนกลุ่มเข้า LINE OA ไม่สำเร็จ',
+      };
+    }
+
+    if (Array.isArray(data.results)) {
+      allResults.push(...data.results);
+    }
+  }
+
+  const sentCount = allResults.filter((r) => r.ok).length;
+  return {
+    ok: true,
+    total: allResults.length,
+    sentCount,
+    failedCount: allResults.length - sentCount,
+    results: allResults,
+  };
+}
+
 export async function sendAutoApprovalLineNotification(record: SavedCaseRecord): Promise<{
   sent: boolean;
   skippedReason?: string;
@@ -291,3 +433,139 @@ export async function sendAutoApprovalLineNotification(record: SavedCaseRecord):
     };
   }
 }
+
+function readBlobAsDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
+      }
+    };
+    reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function renderBlobToScaledJpegDataUrl(
+  blob: Blob,
+  maxWidth: number,
+  quality: number
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('ไม่สามารถสร้างภาพตัวอย่างได้'));
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('ไม่สามารถประมวลผลรูปภาพเอกสารได้'));
+    };
+    img.src = url;
+  });
+}
+
+export async function prepareDocumentImagePayloads(blob: Blob): Promise<{
+  imageBase64: string;
+  previewBase64?: string;
+}> {
+  let imageBase64 = await readBlobAsDataUrl(blob);
+  // If PNG exceeds 4.5MB, convert main image to high-resolution JPEG so JSON upload stays crisp and fast
+  if (blob.size > 4.5 * 1024 * 1024) {
+    imageBase64 = await renderBlobToScaledJpegDataUrl(blob, 1560, 0.92);
+  }
+
+  // LINE Push API requires previewImageUrl <= 1MB
+  let previewBase64: string | undefined;
+  const approxMainBytes = Math.floor((imageBase64.length * 3) / 4);
+  if (approxMainBytes > 900 * 1024) {
+    previewBase64 = await renderBlobToScaledJpegDataUrl(blob, 960, 0.84);
+  }
+
+  return { imageBase64, previewBase64 };
+}
+
+export function buildDefaultDocumentNoteText(
+  docType: LineDocumentType,
+  details: LineNotifyDetails
+): string {
+  const name = details.customerName?.trim() || 'คุณลูกค้า';
+  const bike = details.bikeModel?.trim() || 'รถจักรยานยนต์';
+  if (docType === 'approval_cert') {
+    return `สวัสดีคุณ${name} ส่งเอกสารใบแจ้งผลการอนุมัติสินเชื่อ (เบื้องต้น) สำหรับรถ ${bike} ให้ครับ`;
+  }
+  if (docType === 'quotation') {
+    return `สวัสดีคุณ${name} ส่งใบเสนอราคาเช่าซื้อรถจักรยานยนต์ ${bike} ให้พิจารณาครับ`;
+  }
+  return `สวัสดีคุณ${name} ส่งเอกสารรายละเอียดแผนความคุ้มครองประกันภัยอุบัติเหตุ PA ให้ครับ`;
+}
+
+export async function sendLineOaDocumentImage(params: {
+  lineUserId: string;
+  docType: LineDocumentType;
+  imageBlob?: Blob | null;
+  customText?: string;
+  attachSummaryCard?: boolean;
+  sendSummaryOnly?: boolean;
+  details?: LineNotifyDetails;
+}): Promise<{ ok: boolean; error?: string }> {
+  const headers = await getAuthHeaders();
+
+  let imageBase64: string | undefined;
+  let previewBase64: string | undefined;
+
+  if (!params.sendSummaryOnly) {
+    if (!params.imageBlob) {
+      return { ok: false, error: 'ไม่พบไฟล์รูปภาพเอกสารสำหรับส่ง' };
+    }
+    const prepared = await prepareDocumentImagePayloads(params.imageBlob);
+    imageBase64 = prepared.imageBase64;
+    previewBase64 = prepared.previewBase64;
+  }
+
+  const res = await fetch('/api/line/send-document', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      lineUserId: params.lineUserId.trim(),
+      docType: params.docType,
+      imageBase64,
+      previewBase64,
+      customText: params.customText,
+      attachSummaryCard: params.attachSummaryCard,
+      sendSummaryOnly: params.sendSummaryOnly,
+      details: params.details,
+    }),
+  });
+
+  const data = (await res.json()) as { ok?: boolean; error?: string };
+  if (!res.ok || !data.ok) {
+    return {
+      ok: false,
+      error: data?.error || 'ส่งเอกสารเข้า LINE OA ไม่สำเร็จ',
+    };
+  }
+  return { ok: true };
+}
+

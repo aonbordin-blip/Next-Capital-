@@ -19,15 +19,23 @@ import {
   BadgePercent,
   CalendarClock,
   Award,
+  MessageCircle,
 } from 'lucide-react';
-import { CalculationResult, CaseApprovalStatus, VehicleDeliveryStatus } from '../types';
+import {
+  CalculationResult,
+  CaseApprovalStatus,
+  SavedCaseRecord,
+  VehicleDeliveryStatus,
+} from '../types';
 import { formatBaht, cleanPlanNameForLine, formatTermYearMonth } from '../data/proposals';
 import { findModelByCode } from '../data/motorcycleModels';
 import { NextCapitalLogo } from './NextCapitalLogo';
-import { downloadElementAsImage } from '../utils/exportImage';
+import { downloadElementAsImage, generateElementPngBlob } from '../utils/exportImage';
 import { calculateFirstPaymentDueDate } from '../utils/savedCasesStorage';
 import { triggerHaptic } from '../utils/haptics';
 import { useModalTransition } from '../hooks/useModalTransition';
+import { LineSendDocumentModal } from './LineSendDocumentModal';
+import { formatThaiDateLabelForLine, LineNotifyDetails } from '../utils/lineOaClient';
 
 export interface ProvisionalApprovalData {
   customerName?: string;
@@ -63,6 +71,9 @@ interface Props {
   data: ProvisionalApprovalData;
   onUpdateCustomer?: (name: string, phone: string) => void;
   onUpdateDealer?: (dealer: string) => void;
+  caseRecord?: SavedCaseRecord | null;
+  onCaseUpdated?: (updatedList: SavedCaseRecord[]) => void;
+  onNotify?: (msg: string) => void;
 }
 
 const THAI_MONTHS_NAMES = [
@@ -157,6 +168,9 @@ export const ProvisionalApprovalModal: React.FC<Props> = ({
   data,
   onUpdateCustomer,
   onUpdateDealer,
+  caseRecord = null,
+  onCaseUpdated,
+  onNotify,
 }) => {
   const [dealerName, setDealerName] = useState<string>(
     data.dealerName?.trim() || 'บริษัท เน็กซ์ แคปปิตอล จำกัด (มหาชน)'
@@ -209,6 +223,10 @@ export const ProvisionalApprovalModal: React.FC<Props> = ({
   const [copied, setCopied] = useState<boolean>(false);
   const [isGeneratingImage, setIsGeneratingImage] = useState<boolean>(false);
   const [imageSuccessMessage, setImageSuccessMessage] = useState<string | null>(null);
+  const [showLineSendModal, setShowLineSendModal] = useState<boolean>(false);
+  const [lineDocBlob, setLineDocBlob] = useState<Blob | null>(null);
+  const [isPreparingLineDoc, setIsPreparingLineDoc] = useState<boolean>(false);
+  const [lineDocError, setLineDocError] = useState<string>('');
 
   // Scaling & Responsive Viewport Refs
   const exportTemplateRef = useRef<HTMLDivElement>(null);
@@ -327,6 +345,49 @@ export const ProvisionalApprovalModal: React.FC<Props> = ({
   const handlePrint = () => {
     triggerHaptic('light');
     window.print();
+  };
+
+  const handleOpenLineSend = async () => {
+    if (!exportTemplateRef.current) return;
+    triggerHaptic('medium');
+    setLineDocBlob(null);
+    setLineDocError('');
+    setIsPreparingLineDoc(true);
+    setShowLineSendModal(true);
+    try {
+      const blob = await generateElementPngBlob(exportTemplateRef.current, 780, '#ffffff');
+      setLineDocBlob(blob);
+    } catch (err) {
+      setLineDocError(
+        err instanceof Error ? err.message : 'ไม่สามารถสร้างรูปภาพเอกสารสำหรับส่ง LINE OA ได้'
+      );
+    } finally {
+      setIsPreparingLineDoc(false);
+    }
+  };
+
+  const lineNotifyDetails: LineNotifyDetails = {
+    customerName: customerName || 'คุณลูกค้า',
+    bikeModel: modelName || 'รถจักรยานยนต์',
+    bikeModelCode: modelCodeState || undefined,
+    dealerName: dealerName || undefined,
+    vehiclePrice: Math.round(vehiclePrice),
+    downAmount: Math.round(downAmount),
+    downPercent,
+    vehicleFinanceAmount:
+      data.vehicleFinanceAmount ??
+      (vehiclePrice > 0 ? Math.max(0, Math.round(vehiclePrice - downAmount)) : Math.round(financeAmount)),
+    financeAmount: Math.round(financeAmount),
+    monthlyInstallment: Math.round(monthlyInstallment),
+    totalTerms: term,
+    insurancePlanName: displayInsurancePlan,
+    insuranceYears: insuranceYears || undefined,
+    insuranceTotalWithVat: data.insuranceTotalWithVat,
+    approvalDateText: formatThaiDateLabelForLine(approvalDate),
+    firstDueDateText: `${firstDueInfo.day} ${firstDueInfo.monthName} ${firstDueInfo.thaiYear}`,
+    proposalCode,
+    officerName: officerNameAndCode,
+    docNumber,
   };
 
   const handleCopyChatText = async () => {
@@ -1033,7 +1094,7 @@ ${
           </div>
 
           {/* Action Buttons in Toolbar */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
             {/* Copy Text Summary */}
             <button
               type="button"
@@ -1056,12 +1117,31 @@ ${
               <span className="hidden sm:inline">พิมพ์/PDF</span>
             </button>
 
+            {/* Send Document to LINE OA */}
+            <button
+              type="button"
+              onClick={() => void handleOpenLineSend()}
+              disabled={isGeneratingImage || isPreparingLineDoc}
+              className="px-3 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-sm shadow-emerald-600/25 transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+              title={
+                caseRecord?.lineUserId
+                  ? `ส่งใบอนุมัติเข้า LINE OA ให้คุณ ${caseRecord.lineDisplayName || customerName} (ผูก LINE OA แล้ว)`
+                  : 'ส่งรูปเอกสารใบอนุมัติเข้า LINE OA ของลูกค้า'
+              }
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>ส่ง LINE OA</span>
+              {caseRecord?.lineUserId && (
+                <span className="w-1.5 h-1.5 rounded-full bg-white shadow-xs" />
+              )}
+            </button>
+
             {/* Download Image Button */}
             <button
               type="button"
               onClick={handleDownloadImage}
               disabled={isGeneratingImage}
-              className="px-3 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-sm shadow-emerald-600/25 transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+              className="px-3 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-blue-700 via-indigo-600 to-blue-800 hover:opacity-95 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-sm shadow-blue-700/25 transition-all active:scale-95 cursor-pointer disabled:opacity-50"
               title="ดาวน์โหลดเป็นรูปภาพความละเอียดสูง (PNG 2x) ส่งต่อได้ทันที"
             >
               {isGeneratingImage ? (
@@ -1133,6 +1213,25 @@ ${
           </div>
         </div>
       </div>
+
+      <LineSendDocumentModal
+        isOpen={showLineSendModal}
+        onClose={() => setShowLineSendModal(false)}
+        docType="approval_cert"
+        docTitle="ใบแจ้งผลการอนุมัติสินเชื่อ (ชั่วคราว)"
+        docNumber={docNumber}
+        imageBlob={lineDocBlob}
+        isPreparingImage={isPreparingLineDoc}
+        prepareError={lineDocError}
+        caseRecord={caseRecord}
+        details={lineNotifyDetails}
+        onCaseUpdated={onCaseUpdated}
+        onSentSuccess={(msg) => {
+          setImageSuccessMessage(msg);
+          setTimeout(() => setImageSuccessMessage(null), 4000);
+          onNotify?.(msg);
+        }}
+      />
     </div>,
     document.body
   );
