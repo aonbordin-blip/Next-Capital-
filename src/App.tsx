@@ -4221,7 +4221,11 @@ export default function App() {
 
               {/* Installment Rounding Badge */}
               <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/70 dark:bg-cyan-950/70 backdrop-blur-md border border-cyan-200/80 dark:border-cyan-700/60 text-[10px] text-cyan-900 dark:text-cyan-200 font-semibold mb-1 shadow-2xs">
-                <span>ปัดเศษลงท้าย 0 หรือ 5 (ระบบ Next Capital)</span>
+                <span>
+                  {proposalKey === 'honda_yamaha'
+                    ? 'ปัดเศษจำนวนเต็มปกติ (ทศนิยม .50 ปัดขึ้น)'
+                    : 'ปัดเศษลงท้าย 0 หรือ 5 (ระบบ Next Capital)'}
+                </span>
                 {currentCalculation.rawMonthlyInstallment !== currentCalculation.monthlyInstallment && (
                   <span className="text-slate-400 font-normal">
                     (เดิม {currentCalculation.rawMonthlyInstallment.toFixed(2)} บ.)

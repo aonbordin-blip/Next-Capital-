@@ -789,6 +789,15 @@ export function roundNextCapitalInstallment(rawInstallment: number): number {
   return Math.ceil(rawInstallment / 5) * 5;
 }
 
+/**
+ * ปัดเศษค่างวดเป็นจำนวนเต็มปกติ (เช่น 3155.89 -> 3156, ทศนิยมตั้งแต่ .50 ปัดขึ้น, ต่ำกว่า .50 ปัดลง)
+ * ใช้สำหรับข้อเสนอรถรุ่นใหญ่ (Honda, Yamaha 250-399 CC.)
+ */
+export function roundStandardInstallment(rawInstallment: number): number {
+  if (rawInstallment <= 0) return 0;
+  return Math.round(Number(rawInstallment.toFixed(2)));
+}
+
 export function calculateLease(
   proposalKey: ProposalKey,
   price: number,
@@ -975,10 +984,16 @@ export function calculateLease(
   const rawMonthlyInstallment =
     validTerm > 0 ? Number((rawContractTotal / validTerm).toFixed(2)) : 0;
 
-  // ค่างวดต่อเดือนตามเกณฑ์ระบบ Next Capital (ปัดเศษลงท้าย 0 หรือ 5: เศษ 1-5 ปัดเป็น 5 เช่น 2,411 -> 2,415, เศษ > 5 ปัดขึ้นหลักสิบ เช่น 2,416 -> 2,420)
-  const monthlyInstallment = roundNextCapitalInstallment(rawMonthlyInstallment);
-  const roundingRuleNote =
-    'ปัดเศษค่างวดลงท้ายด้วย 0 หรือ 5 ตามระบบ Next Capital (เศษ ≤ 5 ปัดเป็น 5, เศษ > 5 ปัดขึ้นหลักสิบ)';
+  // ค่างวดต่อเดือน:
+  // - รถรุ่นใหญ่ (Honda, Yamaha 250-399 CC.): ปัดเศษเป็นจำนวนเต็มปกติ (ทศนิยมตั้งแต่ .50 ปัดขึ้น เช่น 3,155.89 -> 3,156)
+  // - รุ่นอื่นๆ ตามเกณฑ์ระบบ Next Capital (ปัดเศษลงท้าย 0 หรือ 5: เศษ 1-5 ปัดเป็น 5, เศษ > 5 ปัดขึ้นหลักสิบ)
+  const isStandardRoundingProposal = proposalKey === 'honda_yamaha';
+  const monthlyInstallment = isStandardRoundingProposal
+    ? roundStandardInstallment(rawMonthlyInstallment)
+    : roundNextCapitalInstallment(rawMonthlyInstallment);
+  const roundingRuleNote = isStandardRoundingProposal
+    ? 'ปัดเศษจำนวนเต็มปกติ (ตั้งแต่ .50 ปัดขึ้น)'
+    : 'ปัดเศษค่างวดลงท้ายด้วย 0 หรือ 5 ตามระบบ Next Capital (เศษ ≤ 5 ปัดเป็น 5, เศษ > 5 ปัดขึ้นหลักสิบ)';
 
   // ยอดรวมทั้งสัญญาตามค่างวดจริง
   const totalWithVat = monthlyInstallment * validTerm;
