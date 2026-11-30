@@ -28,6 +28,8 @@ import {
   ClipboardCopy,
   Barcode,
   ScanLine,
+  MessageCircle,
+  Send,
 } from 'lucide-react';
 import { SavedCaseRecord, InstallmentPaymentStatus } from '../types';
 import {
@@ -52,6 +54,8 @@ import { CardModalOverlay } from './CardModalOverlay';
 import { MarqueeText } from './MarqueeText';
 import { normalizeVehicleSerial, VehicleBarcodeTarget } from '../utils/vehicleNumberUtils';
 import { VehicleBarcodeScannerModal } from './VehicleBarcodeScannerModal';
+import { LineOaModal } from './LineOaModal';
+import { LineNotifyType } from '../utils/lineOaClient';
 
 interface Props {
   refreshTrigger: number;
@@ -316,6 +320,15 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
   const [formChassisNumber, setFormChassisNumber] = useState('');
   const [formScannerTarget, setFormScannerTarget] = useState<VehicleBarcodeTarget | null>(null);
   const [formError, setFormError] = useState('');
+  const [lineHubOpen, setLineHubOpen] = useState(false);
+  const [lineOaTarget, setLineOaTarget] = useState<{
+    recordId: string;
+    tab: 'link' | 'send';
+    messageType: LineNotifyType;
+    installmentNo?: number;
+    dueDateText?: string;
+    isOverdue?: boolean;
+  } | null>(null);
 
   useEffect(() => {
     setCases(getSavedCases());
@@ -650,6 +663,25 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
     setFormScannerTarget(null);
     setFormError('');
     setIsFormModalOpen(true);
+  };
+
+  const handleOpenLineForCustomer = (item: EnrichedCustomerItem) => {
+    triggerHaptic('light');
+    const slots = item.paymentHealth.evaluatedSlots;
+    const targetSlot =
+      slots.find((s) => s.visualState === 'overdue') ||
+      slots.find((s) => s.visualState === 'due_soon') ||
+      slots.find((s) => s.visualState !== 'paid') ||
+      slots[0];
+
+    setLineOaTarget({
+      recordId: item.record.id,
+      tab: item.record.lineUserId ? 'send' : 'link',
+      messageType: 'payment_reminder',
+      installmentNo: targetSlot?.installmentNo || 1,
+      dueDateText: targetSlot?.formattedFull || item.firstDueLabelLong,
+      isOverdue: targetSlot?.visualState === 'overdue',
+    });
   };
 
   const handleOpenEditModal = (item: EnrichedCustomerItem) => {
@@ -1244,6 +1276,19 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setLineHubOpen(true);
+              }}
+              className="px-2.5 py-1 rounded-xl border text-[10.5px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-800/70"
+              title="ศูนย์เชื่อมต่อ LINE OA / รายชื่อ Webhook ลูกค้า"
+            >
+              <MessageCircle className="w-3 h-3 text-[#06C755]" />
+              <span>LINE OA</span>
+            </button>
+
             {filteredList.length > 0 && (
               <button
                 type="button"
@@ -1564,6 +1609,27 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
 
                         {/* Quick Card Actions */}
                         <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenLineForCustomer(item)}
+                            className={`px-2 py-1.5 rounded-xl border text-[10px] font-bold transition-all cursor-pointer inline-flex items-center gap-1 ${
+                              record.lineUserId
+                                ? 'bg-[#06C755] hover:bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                                : 'bg-emerald-50/90 hover:bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-800/70'
+                            }`}
+                            title={
+                              record.lineUserId
+                                ? `ส่งแจ้งเตือนค่างวดเข้า LINE OA (${record.lineDisplayName || 'ลูกค้า'})`
+                                : 'ผูกบัญชี LINE OA เพื่อส่งแจ้งเตือน'
+                            }
+                          >
+                            {record.lineUserId ? (
+                              <Send className="w-3 h-3" />
+                            ) : (
+                              <MessageCircle className="w-3 h-3" />
+                            )}
+                            <span>{record.lineUserId ? 'แจ้งเตือน' : 'ผูก LINE'}</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleCopyCustomerSummary(item)}
@@ -1990,6 +2056,27 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
                               )}
                               <button
                                 type="button"
+                                onClick={() => handleOpenLineForCustomer(item)}
+                                className={`px-2 py-1 rounded-lg font-bold text-[10px] inline-flex items-center gap-1 cursor-pointer ${
+                                  record.lineUserId
+                                    ? 'bg-[#06C755] hover:bg-emerald-600 text-white'
+                                    : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-800/70'
+                                }`}
+                                title={
+                                  record.lineUserId
+                                    ? `ส่งแจ้งเตือนค่างวดเข้า LINE OA (${record.lineDisplayName || 'ลูกค้า'})`
+                                    : 'ผูกบัญชี LINE OA'
+                                }
+                              >
+                                {record.lineUserId ? (
+                                  <Send className="w-3 h-3" />
+                                ) : (
+                                  <MessageCircle className="w-3 h-3" />
+                                )}
+                                <span>LINE</span>
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => handleOpenEditModal(item)}
                                 className="p-1.5 rounded-lg bg-slate-100 hover:bg-amber-100 dark:bg-slate-800 dark:hover:bg-amber-900/50 text-slate-600 hover:text-amber-800 dark:text-slate-300 dark:hover:text-amber-300 cursor-pointer"
                                 title="แก้ไขข้อมูล"
@@ -2389,6 +2476,30 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
             setFormScannerTarget(null);
             onNotify('✓ ดึงเลขเครื่อง/เลขตัวถังจากการสแกนเรียบร้อย');
           }}
+        />
+      )}
+
+      {/* LINE OA Linking & Payment Reminder Modal */}
+      {(lineOaTarget || lineHubOpen) && (
+        <LineOaModal
+          isOpen={Boolean(lineOaTarget || lineHubOpen)}
+          onClose={() => {
+            setLineOaTarget(null);
+            setLineHubOpen(false);
+          }}
+          caseRecord={
+            lineOaTarget ? cases.find((c) => c.id === lineOaTarget.recordId) || null : null
+          }
+          initialTab={lineOaTarget?.tab || 'link'}
+          initialMessageType={lineOaTarget?.messageType || 'payment_reminder'}
+          initialInstallmentNo={lineOaTarget?.installmentNo}
+          initialDueDateText={lineOaTarget?.dueDateText}
+          initialIsOverdue={lineOaTarget?.isOverdue}
+          onCaseUpdated={(updatedList) => {
+            setCases(updatedList);
+            onDataChanged();
+          }}
+          onNotify={onNotify}
         />
       )}
     </div>

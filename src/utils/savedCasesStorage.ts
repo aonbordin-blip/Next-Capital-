@@ -445,6 +445,12 @@ export function saveCaseRecord(
     customerPhotoUrl: sanitizeCustomerPhotoDataUrl(data.customerPhotoUrl),
     installmentPayments: data.installmentPayments,
     approvalDoc: data.approvalDoc,
+    lineUserId: sanitizeLineUserId(data.lineUserId),
+    lineDisplayName: typeof data.lineDisplayName === 'string' && data.lineDisplayName.trim() ? data.lineDisplayName.trim().slice(0, 120) : undefined,
+    linePictureUrl: sanitizeLinePictureUrl(data.linePictureUrl),
+    lineLinkedAt: typeof data.lineLinkedAt === 'number' && data.lineLinkedAt > 0 ? data.lineLinkedAt : undefined,
+    lineLastNotifiedAt: typeof data.lineLastNotifiedAt === 'number' && data.lineLastNotifiedAt > 0 ? data.lineLastNotifiedAt : undefined,
+    lineLastNotifySummary: typeof data.lineLastNotifySummary === 'string' && data.lineLastNotifySummary.trim() ? data.lineLastNotifySummary.trim().slice(0, 200) : undefined,
     id: sanitizeCaseId(data.id),
     createdAt: now,
     updatedAt: now,
@@ -663,6 +669,95 @@ export function updateCaseCustomerPhoto(
           ...c,
           customerPhotoUrl: cleanPhoto,
           updatedAt: Date.now(),
+        }
+      : c
+  );
+  return finalizeUpdatedCase(updated, id);
+}
+
+export function sanitizeLineUserId(raw?: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return /^U[0-9a-fA-F]{32}$/.test(trimmed) ? trimmed : undefined;
+}
+
+export function sanitizeLinePictureUrl(raw?: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 500) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return undefined;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'profile.line-scdn.net' ||
+      host === 'sprofile.line-scdn.net' ||
+      host === 'obs.line-scdn.net' ||
+      host.endsWith('.line-scdn.net')
+    ) {
+      return parsed.toString();
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function updateCaseLineLink(
+  id: string,
+  link: {
+    lineUserId?: string;
+    lineDisplayName?: string;
+    linePictureUrl?: string;
+  } | null
+): SavedCaseRecord[] {
+  const cases = getSavedCases();
+  const now = Date.now();
+  const cleanUserId = link ? sanitizeLineUserId(link.lineUserId) : undefined;
+  const cleanName =
+    link && typeof link.lineDisplayName === 'string' && link.lineDisplayName.trim()
+      ? link.lineDisplayName.trim().slice(0, 120)
+      : undefined;
+  const cleanPic = link ? sanitizeLinePictureUrl(link.linePictureUrl) : undefined;
+
+  const updated = cases.map((c) => {
+    if (c.id !== id) return c;
+    if (!cleanUserId) {
+      return {
+        ...c,
+        lineUserId: undefined,
+        lineDisplayName: undefined,
+        linePictureUrl: undefined,
+        lineLinkedAt: undefined,
+        updatedAt: now,
+      };
+    }
+    return {
+      ...c,
+      lineUserId: cleanUserId,
+      lineDisplayName: cleanName || c.lineDisplayName || 'ลูกค้า LINE OA',
+      linePictureUrl: cleanPic || (c.lineUserId === cleanUserId ? c.linePictureUrl : undefined),
+      lineLinkedAt: now,
+      updatedAt: now,
+    };
+  });
+  return finalizeUpdatedCase(updated, id);
+}
+
+export function updateCaseLineNotified(
+  id: string,
+  summary: string
+): SavedCaseRecord[] {
+  const cases = getSavedCases();
+  const now = Date.now();
+  const cleanSummary = summary.trim().slice(0, 200);
+  const updated = cases.map((c) =>
+    c.id === id
+      ? {
+          ...c,
+          lineLastNotifiedAt: now,
+          lineLastNotifySummary: cleanSummary || undefined,
+          updatedAt: now,
         }
       : c
   );
@@ -966,6 +1061,22 @@ function normalizeImportedRecord(
       : {}),
     ...(installmentPayments ? { installmentPayments } : {}),
     ...(approvalDoc ? { approvalDoc } : {}),
+    ...(sanitizeLineUserId(raw.lineUserId) ? { lineUserId: sanitizeLineUserId(raw.lineUserId) } : {}),
+    ...(typeof raw.lineDisplayName === 'string' && raw.lineDisplayName.trim()
+      ? { lineDisplayName: raw.lineDisplayName.trim().slice(0, 120) }
+      : {}),
+    ...(sanitizeLinePictureUrl(raw.linePictureUrl)
+      ? { linePictureUrl: sanitizeLinePictureUrl(raw.linePictureUrl) }
+      : {}),
+    ...(raw.lineLinkedAt !== undefined
+      ? { lineLinkedAt: parseFlexTimestamp(raw.lineLinkedAt, updatedAt) }
+      : {}),
+    ...(raw.lineLastNotifiedAt !== undefined
+      ? { lineLastNotifiedAt: parseFlexTimestamp(raw.lineLastNotifiedAt, updatedAt) }
+      : {}),
+    ...(typeof raw.lineLastNotifySummary === 'string' && raw.lineLastNotifySummary.trim()
+      ? { lineLastNotifySummary: raw.lineLastNotifySummary.trim().slice(0, 200) }
+      : {}),
   };
 }
 

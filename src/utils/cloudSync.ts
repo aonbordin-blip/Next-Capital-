@@ -752,6 +752,24 @@ export function buildRtdbCasePayload(
       payload.approvalDoc = cleanDoc;
     }
   }
+  if (typeof record.lineUserId === 'string' && /^U[0-9a-fA-F]{32}$/.test(record.lineUserId.trim())) {
+    payload.lineUserId = record.lineUserId.trim();
+  }
+  if (typeof record.lineDisplayName === 'string' && record.lineDisplayName.trim()) {
+    payload.lineDisplayName = safeStr(record.lineDisplayName.trim(), 120);
+  }
+  if (typeof record.linePictureUrl === 'string' && record.linePictureUrl.trim().startsWith('https://')) {
+    payload.linePictureUrl = safeStr(record.linePictureUrl.trim(), 500);
+  }
+  if (typeof record.lineLinkedAt === 'number' && Number.isFinite(record.lineLinkedAt) && record.lineLinkedAt > 0) {
+    payload.lineLinkedAt = record.lineLinkedAt;
+  }
+  if (typeof record.lineLastNotifiedAt === 'number' && Number.isFinite(record.lineLastNotifiedAt) && record.lineLastNotifiedAt > 0) {
+    payload.lineLastNotifiedAt = record.lineLastNotifiedAt;
+  }
+  if (typeof record.lineLastNotifySummary === 'string' && record.lineLastNotifySummary.trim()) {
+    payload.lineLastNotifySummary = safeStr(record.lineLastNotifySummary.trim(), 200);
+  }
 
   return stripUndefinedDeep(payload);
 }
@@ -857,6 +875,24 @@ export function fromCloudCaseDoc(
     googleMapsLocation: typeof data.googleMapsLocation === 'string' ? data.googleMapsLocation : undefined,
     installmentPayments,
     approvalDoc: data.approvalDoc as SavedCaseRecord['approvalDoc'],
+    lineUserId:
+      typeof data.lineUserId === 'string' && /^U[0-9a-fA-F]{32}$/.test(data.lineUserId.trim())
+        ? data.lineUserId.trim()
+        : undefined,
+    lineDisplayName:
+      typeof data.lineDisplayName === 'string' && data.lineDisplayName.trim()
+        ? data.lineDisplayName.trim().slice(0, 120)
+        : undefined,
+    linePictureUrl:
+      typeof data.linePictureUrl === 'string' && data.linePictureUrl.trim().startsWith('https://')
+        ? data.linePictureUrl.trim().slice(0, 500)
+        : undefined,
+    lineLinkedAt: typeof data.lineLinkedAt === 'number' ? data.lineLinkedAt : undefined,
+    lineLastNotifiedAt: typeof data.lineLastNotifiedAt === 'number' ? data.lineLastNotifiedAt : undefined,
+    lineLastNotifySummary:
+      typeof data.lineLastNotifySummary === 'string' && data.lineLastNotifySummary.trim()
+        ? data.lineLastNotifySummary.trim().slice(0, 200)
+        : undefined,
   };
 }
 

@@ -224,6 +224,14 @@ export interface SavedCaseRecord {
 
   // Approval Document (เอกสารการอนุมัติ PDF)
   approvalDoc?: ApprovalDocInfo;
+
+  // LINE OA Integration (ผูกบัญชี LINE OA ลูกค้าเพื่อส่งแจ้งเตือน)
+  lineUserId?: string;
+  lineDisplayName?: string;
+  linePictureUrl?: string;
+  lineLinkedAt?: number;
+  lineLastNotifiedAt?: number;
+  lineLastNotifySummary?: string;
 }
 
 export interface ApprovalDocInfo {

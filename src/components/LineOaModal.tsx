@@ -1,0 +1,1113 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  X,
+  MessageCircle,
+  Send,
+  Link2,
+  Unlink,
+  RefreshCw,
+  Search,
+  Check,
+  Copy,
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  UserPlus,
+  Trash2,
+  Sparkles,
+  CalendarClock,
+  ShieldCheck,
+  LogIn,
+  RotateCcw,
+} from 'lucide-react';
+import { SavedCaseRecord } from '../types';
+import { useModalTransition } from '../hooks/useModalTransition';
+import { useFirebase } from '../contexts/FirebaseContext';
+import { triggerHaptic } from '../utils/haptics';
+import { formatBaht } from '../data/proposals';
+import {
+  getCustomerDisplayName,
+  getLocalTodayDateStr,
+  getNineInstallmentSchedule,
+  updateCaseLineLink,
+  updateCaseLineNotified,
+} from '../utils/savedCasesStorage';
+import {
+  buildDefaultLineMessageText,
+  buildLineNotifyDetailsFromCase,
+  deleteLineOaContact,
+  fetchLineOaContacts,
+  fetchLineOaStatus,
+  LineNotifyType,
+  LineOaContactRecord,
+  LineOaStatus,
+  lookupLineOaProfile,
+  sendLineOaMessage,
+} from '../utils/lineOaClient';
+
+interface Props {
+  isOpen: boolean;
+  onClose: () => void;
+  caseRecord: SavedCaseRecord | null;
+  initialTab?: 'link' | 'send';
+  initialMessageType?: LineNotifyType;
+  initialInstallmentNo?: number;
+  initialDueDateText?: string;
+  initialIsOverdue?: boolean;
+  onCaseUpdated: (updatedList: SavedCaseRecord[]) => void;
+  onNotify: (msg: string) => void;
+}
+
+function formatRelativeThaiTime(ts?: number): string {
+  if (!ts || !Number.isFinite(ts)) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return 'เมื่อสักครู่';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} นาทีที่แล้ว`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr} ชม. ที่แล้ว`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 30) return `${diffDay} วันที่แล้ว`;
+  const d = new Date(ts);
+  return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear() + 543}`;
+}
+
+function maskLineUserId(userId?: string): string {
+  if (!userId || userId.length < 10) return userId || '';
+  return `${userId.slice(0, 5)}••••${userId.slice(-4)}`;
+}
+
+export const LineOaModal: React.FC<Props> = ({
+  isOpen,
+  onClose,
+  caseRecord,
+  initialTab,
+  initialMessageType = 'payment_reminder',
+  initialInstallmentNo,
+  initialDueDateText,
+  initialIsOverdue = false,
+  onCaseUpdated,
+  onNotify,
+}) => {
+  const { shouldRender, isClosing, backdropAnimClass, sheetAnimClass } = useModalTransition(
+    isOpen,
+    onClose
+  );
+  const { user, isSigningIn, signInWithGoogle } = useFirebase();
+
+  const [activeTab, setActiveTab] = useState<'link' | 'send'>('link');
+  const [status, setStatus] = useState<LineOaStatus | null>(null);
+  const [isLoadingStatus, setIsLoadingStatus] = useState(false);
+
+  const [contacts, setContacts] = useState<LineOaContactRecord[]>([]);
+  const [isLoadingContacts, setIsLoadingContacts] = useState(false);
+  const [contactsError, setContactsError] = useState('');
+  const [contactSearch, setContactSearch] = useState('');
+
+  const [showSetupGuide, setShowSetupGuide] = useState(false);
+  const [copiedWebhook, setCopiedWebhook] = useState(false);
+
+  const [showManualLookup, setShowManualLookup] = useState(false);
+  const [manualUserId, setManualUserId] = useState('');
+  const [isLookingUpManual, setIsLookingUpManual] = useState(false);
+
+  // Message composer states
+  const [messageType, setMessageType] = useState<LineNotifyType>(initialMessageType);
+  const [installmentNo, setInstallmentNo] = useState<number>(initialInstallmentNo || 1);
+  const [dueDateText, setDueDateText] = useState<string>(initialDueDateText || '');
+  const [isOverdue, setIsOverdue] = useState<boolean>(initialIsOverdue);
+  const [sendAsFlex, setSendAsFlex] = useState<boolean>(true);
+  const [customText, setCustomText] = useState<string>('');
+  const [hasEditedCustomText, setHasEditedCustomText] = useState<boolean>(false);
+  const [isSending, setIsSending] = useState<boolean>(false);
+  const [sendError, setSendError] = useState<string>('');
+
+  const webhookUrl = useMemo(() => {
+    if (typeof window === 'undefined') return '/api/line/webhook';
+    return `${window.location.origin}/api/line/webhook`;
+  }, []);
+
+  const scheduleSlots = useMemo(() => {
+    if (!caseRecord) return [];
+    return getNineInstallmentSchedule(caseRecord);
+  }, [caseRecord]);
+
+  // Reset tab & composer when modal opens or target case changes
+  useEffect(() => {
+    if (!isOpen) return;
+    const defaultTab: 'link' | 'send' =
+      initialTab || (caseRecord?.lineUserId ? 'send' : 'link');
+    setActiveTab(caseRecord ? defaultTab : 'link');
+    setMessageType(initialMessageType);
+    setInstallmentNo(initialInstallmentNo || 1);
+    setIsOverdue(Boolean(initialIsOverdue));
+    setSendAsFlex(initialMessageType !== 'custom');
+    setHasEditedCustomText(false);
+    setSendError('');
+
+    if (caseRecord) {
+      const baseDetails = buildLineNotifyDetailsFromCase(caseRecord, {
+        installmentNo: initialInstallmentNo || 1,
+        dueDateText: initialDueDateText || undefined,
+        isOverdue: Boolean(initialIsOverdue),
+      });
+      setDueDateText(initialDueDateText || baseDetails.firstDueDateText || '');
+      setCustomText(buildDefaultLineMessageText(initialMessageType, baseDetails));
+    } else {
+      setDueDateText('');
+      setCustomText('');
+    }
+  }, [
+    isOpen,
+    caseRecord?.id,
+    initialTab,
+    initialMessageType,
+    initialInstallmentNo,
+    initialDueDateText,
+    initialIsOverdue,
+  ]);
+
+  // Load status and contacts on open
+  const loadServerData = async () => {
+    setIsLoadingStatus(true);
+    try {
+      const s = await fetchLineOaStatus();
+      setStatus(s);
+      if (!s.configured) {
+        setShowSetupGuide(true);
+      }
+    } catch {
+      setStatus(null);
+    } finally {
+      setIsLoadingStatus(false);
+    }
+
+    if (!user) {
+      setContacts([]);
+      setContactsError('');
+      return;
+    }
+
+    setIsLoadingContacts(true);
+    setContactsError('');
+    try {
+      const list = await fetchLineOaContacts();
+      setContacts(list);
+    } catch (err) {
+      setContactsError(
+        err instanceof Error ? err.message : 'ไม่สามารถโหลดรายชื่อผู้ติดต่อ LINE OA ได้'
+      );
+    } finally {
+      setIsLoadingContacts(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    void loadServerData();
+  }, [isOpen, user?.uid]);
+
+  // Update preview default text when user changes message type / installment unless manually edited
+  const currentDetails = useMemo(() => {
+    if (!caseRecord) return {};
+    return buildLineNotifyDetailsFromCase(caseRecord, {
+      installmentNo,
+      dueDateText: dueDateText.trim() || undefined,
+      isOverdue,
+    });
+  }, [caseRecord, installmentNo, dueDateText, isOverdue]);
+
+  useEffect(() => {
+    if (!caseRecord || hasEditedCustomText) return;
+    setCustomText(buildDefaultLineMessageText(messageType, currentDetails));
+  }, [caseRecord, messageType, currentDetails, hasEditedCustomText]);
+
+  const filteredContacts = useMemo(() => {
+    const q = contactSearch.trim().toLowerCase();
+    if (!q) return contacts;
+    return contacts.filter(
+      (c) =>
+        c.displayName.toLowerCase().includes(q) ||
+        c.userId.toLowerCase().includes(q) ||
+        (c.lastMessageText || '').toLowerCase().includes(q)
+    );
+  }, [contacts, contactSearch]);
+
+  const handleCopyWebhook = async () => {
+    try {
+      await navigator.clipboard?.writeText(webhookUrl);
+      triggerHaptic('success');
+      setCopiedWebhook(true);
+      onNotify('✓ คัดลอก Webhook URL แล้ว');
+      setTimeout(() => setCopiedWebhook(false), 2000);
+    } catch {
+      onNotify('ไม่สามารถคัดลอกได้ กรุณาคัดลอกจากช่องข้อความ');
+    }
+  };
+
+  const handleLinkContact = (contact: LineOaContactRecord) => {
+    if (!caseRecord) return;
+    triggerHaptic('success');
+    const updated = updateCaseLineLink(caseRecord.id, {
+      lineUserId: contact.userId,
+      lineDisplayName: contact.displayName,
+      linePictureUrl: contact.pictureUrl,
+    });
+    onCaseUpdated(updated);
+    onNotify(`✓ ผูก LINE "${contact.displayName}" กับเคสเรียบร้อย`);
+    setActiveTab('send');
+  };
+
+  const handleUnlinkCase = () => {
+    if (!caseRecord) return;
+    triggerHaptic('light');
+    const updated = updateCaseLineLink(caseRecord.id, null);
+    onCaseUpdated(updated);
+    onNotify('ยกเลิกการผูก LINE OA กับเคสนี้แล้ว');
+    setActiveTab('link');
+  };
+
+  const handleManualLookupAndAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = manualUserId.trim();
+    if (!cleaned) return;
+    setIsLookingUpManual(true);
+    setContactsError('');
+    try {
+      const contact = await lookupLineOaProfile(cleaned);
+      setContacts((prev) => [contact, ...prev.filter((c) => c.userId !== contact.userId)]);
+      setManualUserId('');
+      triggerHaptic('success');
+      if (caseRecord) {
+        handleLinkContact(contact);
+      } else {
+        onNotify(`✓ เพิ่มผู้ติดต่อ LINE "${contact.displayName}" เรียบร้อย`);
+      }
+    } catch (err) {
+      triggerHaptic('warning');
+      setContactsError(
+        err instanceof Error ? err.message : 'ไม่สามารถดึงโปรไฟล์ LINE User ID นี้ได้'
+      );
+    } finally {
+      setIsLookingUpManual(false);
+    }
+  };
+
+  const handleDeleteContact = async (userId: string, name: string) => {
+    try {
+      triggerHaptic('light');
+      const next = await deleteLineOaContact(userId);
+      setContacts(next);
+      onNotify(`ลบรายชื่อ "${name}" ออกจากรายการแคชแล้ว`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'ลบรายชื่อไม่สำเร็จ');
+    }
+  };
+
+  const handleSelectScheduleSlot = (slotNo: number) => {
+    const slot = scheduleSlots.find((s) => s.installmentNo === slotNo);
+    setInstallmentNo(slotNo);
+    if (slot) {
+      const todayIso = getLocalTodayDateStr();
+      const slotOverdue =
+        slot.status !== 'paid' && (slot.status === 'unpaid' || slot.isoDate < todayIso);
+      setDueDateText(slot.formattedFull);
+      setIsOverdue(slotOverdue);
+    }
+    setHasEditedCustomText(false);
+  };
+
+  const handleSendMessage = async () => {
+    if (!caseRecord?.lineUserId) {
+      setActiveTab('link');
+      return;
+    }
+    if (messageType === 'custom' && !customText.trim()) {
+      setSendError('กรุณาพิมพ์ข้อความที่ต้องการส่งเข้า LINE OA');
+      return;
+    }
+
+    setIsSending(true);
+    setSendError('');
+    try {
+      const res = await sendLineOaMessage({
+        lineUserId: caseRecord.lineUserId,
+        messageType,
+        customText: customText.trim() || undefined,
+        sendAsFlex: messageType === 'custom' ? false : sendAsFlex,
+        details: currentDetails,
+      });
+
+      if (!res.ok) {
+        triggerHaptic('warning');
+        setSendError(res.error || 'ไม่สามารถส่งข้อความเข้า LINE OA ได้');
+        return;
+      }
+
+      const summaryLabel =
+        messageType === 'payment_reminder'
+          ? `แจ้งเตือนค่างวดที่ ${installmentNo}`
+          : messageType === 'approval'
+          ? 'แจ้งผลอนุมัติ'
+          : messageType === 'delivery'
+          ? 'แจ้งนัดรับรถ / งวดแรก'
+          : 'ส่งข้อความทั่วไป';
+
+      const updated = updateCaseLineNotified(caseRecord.id, summaryLabel);
+      onCaseUpdated(updated);
+      triggerHaptic('success');
+      onNotify(
+        `✓ ส่ง${summaryLabel} เข้า LINE "${caseRecord.lineDisplayName || 'ลูกค้า'}" เรียบร้อย`
+      );
+      onClose();
+    } catch (err) {
+      triggerHaptic('warning');
+      setSendError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการส่งข้อความ LINE OA');
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  if (!shouldRender || typeof document === 'undefined') return null;
+
+  const customerDisplayName = caseRecord ? getCustomerDisplayName(caseRecord) : '';
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      data-modal-portal="true"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isClosing) {
+          onClose();
+        }
+      }}
+      className={`fixed inset-0 z-[75] flex items-center justify-center p-2 sm:p-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-slate-950/70 backdrop-blur-xs overflow-y-auto overscroll-contain ${backdropAnimClass}`}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`relative bg-white dark:bg-slate-900 rounded-3xl w-full max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] min-h-0 flex flex-col shadow-2xl overflow-hidden border border-emerald-200/80 dark:border-emerald-800/60 my-auto ${sheetAnimClass}`}
+      >
+        <div className="h-[3px] w-full bg-gradient-to-r from-[#06C755] via-emerald-500 to-teal-500 shrink-0" />
+
+        {/* Modal Header */}
+        <div className="px-4 py-3.5 sm:px-5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3 bg-gradient-to-r from-emerald-50/90 via-white to-teal-50/70 dark:from-emerald-950/40 dark:via-slate-900 dark:to-teal-950/30 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#06C755] to-emerald-600 text-white flex items-center justify-center shadow-md shadow-emerald-500/25 shrink-0">
+              <MessageCircle className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate">
+                  LINE OA Messaging
+                </h3>
+                {status && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                      status.configured
+                        ? 'bg-emerald-100/90 text-emerald-800 border-emerald-300 dark:bg-emerald-950/80 dark:text-emerald-300 dark:border-emerald-800'
+                        : 'bg-amber-100/90 text-amber-800 border-amber-300 dark:bg-amber-950/80 dark:text-amber-300 dark:border-amber-800'
+                    }`}
+                  >
+                    {status.configured ? 'พร้อมเชื่อมต่อ' : 'รอตั้งค่า Secrets'}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                {caseRecord
+                  ? `ลูกค้า: คุณ${customerDisplayName} · ${caseRecord.bikeModelName || caseRecord.bikeModelCode || 'รถจักรยานยนต์'}`
+                  : 'ศูนย์รับรายชื่อ Webhook & ตั้งค่า LINE Official Account'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+            aria-label="ปิดหน้าต่าง LINE OA"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4">
+          {/* Webhook & Secrets Setup Accordion */}
+          <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setShowSetupGuide((v) => !v);
+              }}
+              className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition-colors"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck
+                  className={`w-4 h-4 shrink-0 ${
+                    status?.configured
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-amber-600 dark:text-amber-400'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100 block truncate">
+                    ตั้งค่า Webhook URL & Secrets สำหรับ LINE OA
+                  </span>
+                  <span className="text-[10.5px] text-slate-500 dark:text-slate-400 block truncate">
+                    {isLoadingStatus
+                      ? 'กำลังตรวจสอบการเชื่อมต่อเซิร์ฟเวอร์...'
+                      : status?.configured
+                      ? 'ตั้งค่า Token & Secret เรียบร้อยแล้ว · แตะเพื่อดู Webhook URL'
+                      : 'ต้องใส่ LINE_CHANNEL_ACCESS_TOKEN และ LINE_CHANNEL_SECRET ใน Settings > Secrets'}
+                  </span>
+                </div>
+              </div>
+              {showSetupGuide ? (
+                <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+              )}
+            </button>
+
+            {showSetupGuide && (
+              <div className="px-3.5 pb-3.5 pt-1 space-y-2.5 border-t border-slate-200/70 dark:border-slate-700/70 text-[11.5px]">
+                <div className="space-y-1">
+                  <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 block">
+                    Webhook URL (นำไปวางใน LINE Developers Console)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <code className="flex-1 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[10.5px] text-sky-700 dark:text-sky-300 truncate select-all">
+                      {webhookUrl}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={handleCopyWebhook}
+                      className={`px-2.5 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer shrink-0 transition-all ${
+                        copiedWebhook
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-sky-600 hover:bg-sky-700 text-white'
+                      }`}
+                    >
+                      {copiedWebhook ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedWebhook ? 'คัดลอกแล้ว' : 'คัดลอก'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate">
+                      LINE_CHANNEL_ACCESS_TOKEN
+                    </span>
+                    <span
+                      className={`text-[10px] font-extrabold shrink-0 ${
+                        status?.hasToken
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {status?.hasToken ? '✓ ตั้งค่าแล้ว' : '✗ ยังไม่มี'}
+                    </span>
+                  </div>
+                  <div className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate">
+                      LINE_CHANNEL_SECRET
+                    </span>
+                    <span
+                      className={`text-[10px] font-extrabold shrink-0 ${
+                        status?.hasSecret
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {status?.hasSecret ? '✓ ตั้งค่าแล้ว' : '✗ ยังไม่มี'}
+                    </span>
+                  </div>
+                </div>
+
+                <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                  <li>
+                    เข้า <strong>LINE Developers Console &gt; Messaging API</strong> คัดลอก{' '}
+                    <strong>Channel secret</strong> และออก <strong>Channel access token</strong>
+                  </li>
+                  <li>
+                    นำทั้ง 2 ค่าไปเพิ่มใน <strong>Settings &gt; Secrets</strong> ของแอป (ไม่ต้องกรอกในหน้าเว็บเพื่อความปลอดภัย)
+                  </li>
+                  <li>
+                    นำ Webhook URL ด้านบนไปใส่ในช่อง Webhook URL ของ LINE แล้วกด <strong>Verify</strong> และเปิด <strong>Use webhook</strong>
+                  </li>
+                  <li>
+                    เมื่อลูกค้าแอดเพื่อนหรือทักแชทเข้ามาใน LINE OA รายชื่อจะเด้งเข้ามาให้เลือกผูกกับเคสทันที
+                  </li>
+                </ol>
+              </div>
+            )}
+          </div>
+
+          {/* Google Auth Gate */}
+          {!user && (
+            <div className="rounded-2xl border border-sky-200 dark:border-sky-800/70 bg-sky-50/80 dark:bg-sky-950/40 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+                <div className="text-xs space-y-0.5">
+                  <p className="font-extrabold text-slate-900 dark:text-white">
+                    กรุณาเข้าสู่ระบบ Google เพื่อดึงรายชื่อและส่งข้อความ LINE OA
+                  </p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                    ระบบจะยืนยันตัวตนเจ้าหน้าที่ก่อนเข้าถึงข้อมูลลูกค้าและสั่งส่งข้อความผ่าน LINE OA
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isSigningIn}
+                onClick={() => void signInWithGoogle()}
+                className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>{isSigningIn ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ Google'}</span>
+              </button>
+            </div>
+          )}
+
+          {/* Linked LINE Banner for Specific Case */}
+          {caseRecord && caseRecord.lineUserId && (
+            <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/75 dark:bg-emerald-950/35 p-3 flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-3 min-w-0">
+                {caseRecord.linePictureUrl ? (
+                  <img
+                    src={caseRecord.linePictureUrl}
+                    alt={caseRecord.lineDisplayName || 'LINE'}
+                    className="w-10 h-10 rounded-full object-cover border-2 border-[#06C755] shrink-0"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-full bg-[#06C755] text-white flex items-center justify-center font-black text-sm shrink-0">
+                    L
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs font-black text-slate-900 dark:text-white truncate">
+                      {caseRecord.lineDisplayName || 'ลูกค้า LINE OA'}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9.5px] font-bold">
+                      ผูกแล้ว
+                    </span>
+                  </div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 font-mono truncate">
+                    ID: {maskLineUserId(caseRecord.lineUserId)}
+                    {caseRecord.lineLastNotifiedAt
+                      ? ` · ส่งล่าสุด ${formatRelativeThaiTime(caseRecord.lineLastNotifiedAt)}`
+                      : ''}
+                  </div>
+                  {caseRecord.lineLastNotifySummary && (
+                    <div className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 truncate">
+                      ล่าสุด: {caseRecord.lineLastNotifySummary}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setActiveTab('link');
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold text-[11px] cursor-pointer"
+                >
+                  เปลี่ยนผู้ติดต่อ
+                </button>
+                <button
+                  type="button"
+                  onClick={handleUnlinkCase}
+                  className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/70 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                  title="ยกเลิกการผูก LINE OA กับเคสนี้"
+                >
+                  <Unlink className="w-3 h-3" />
+                  <span>ยกเลิกผูก</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Mode Tabs (only when editing a specific case) */}
+          {caseRecord && (
+            <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setActiveTab('link');
+                }}
+                className={`py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  activeTab === 'link'
+                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>เลือก/ผูกบัญชี LINE ({contacts.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setActiveTab('send');
+                }}
+                className={`py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  activeTab === 'send'
+                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>ส่งแจ้งเตือนเข้า LINE OA</span>
+              </button>
+            </div>
+          )}
+
+          {/* TAB 1: LINK / CONTACTS LIST */}
+          {(!caseRecord || activeTab === 'link') && (
+            <div className="space-y-3">
+              {/* Search & Refresh Row */}
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={contactSearch}
+                    onChange={(e) => setContactSearch(e.target.value)}
+                    placeholder="ค้นหาชื่อโปรไฟล์ LINE, ข้อความล่าสุด หรือ User ID..."
+                    className="w-full pl-9 pr-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={isLoadingContacts}
+                  onClick={() => {
+                    triggerHaptic('light');
+                    void loadServerData();
+                  }}
+                  className="px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingContacts ? 'animate-spin text-emerald-600' : ''}`} />
+                  <span>รีเฟรช</span>
+                </button>
+              </div>
+
+              {contactsError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{contactsError}</span>
+                </div>
+              )}
+
+              {/* Contact List */}
+              {!user ? (
+                <div className="p-6 text-center rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
+                  กรุณาเข้าสู่ระบบ Google ด้านบนเพื่อดูรายชื่อลูกค้าที่ทักเข้ามาใน LINE OA
+                </div>
+              ) : isLoadingContacts && contacts.length === 0 ? (
+                <div className="p-6 text-center rounded-2xl border border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                  กำลังโหลดรายชื่อผู้ติดต่อจาก Webhook...
+                </div>
+              ) : filteredContacts.length === 0 ? (
+                <div className="p-5 text-center rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 space-y-1.5">
+                  <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                    {contacts.length === 0
+                      ? 'ยังไม่มีรายชื่อลูกค้าที่ทักเข้ามาผ่าน Webhook'
+                      : 'ไม่พบรายชื่อที่ตรงกับคำค้นหา'}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    เมื่อตั้งค่า Webhook เสร็จแล้ว ให้ลูกค้าแอดเพื่อนหรือส่งข้อความเข้ามาที่ LINE OA รายชื่อจะแสดงที่นี่โดยอัตโนมัติ
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  {filteredContacts.map((c) => {
+                    const isLinkedToThis = caseRecord?.lineUserId === c.userId;
+                    return (
+                      <div
+                        key={c.userId}
+                        className={`p-2.5 rounded-2xl border flex items-center justify-between gap-2.5 transition-all ${
+                          isLinkedToThis
+                            ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700'
+                            : 'bg-white dark:bg-slate-800/70 border-slate-200/90 dark:border-slate-700/80 hover:border-emerald-300 dark:hover:border-emerald-700'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {c.pictureUrl ? (
+                            <img
+                              src={c.pictureUrl}
+                              alt={c.displayName}
+                              className="w-10 h-10 rounded-full object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-10 h-10 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center font-black text-sm shrink-0">
+                              {c.displayName.charAt(0) || 'L'}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                                {c.displayName}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold ${
+                                  c.isFollowing
+                                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300'
+                                    : 'bg-rose-100 text-rose-700 dark:bg-rose-900/60 dark:text-rose-300'
+                                }`}
+                              >
+                                {c.isFollowing ? 'ติดตามอยู่' : 'บล็อก/เลิกติดตาม'}
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                {formatRelativeThaiTime(c.lastInteractionAt)}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {c.lastMessageText || maskLineUserId(c.userId)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          {caseRecord && (
+                            <button
+                              type="button"
+                              onClick={() => handleLinkContact(c)}
+                              className={`px-2.5 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer transition-all ${
+                                isLinkedToThis
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-[#06C755] hover:bg-emerald-600 text-white shadow-2xs'
+                              }`}
+                            >
+                              {isLinkedToThis ? (
+                                <>
+                                  <Check className="w-3 h-3" />
+                                  <span>ผูกอยู่แล้ว</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Link2 className="w-3 h-3" />
+                                  <span>ผูกกับเคสนี้</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteContact(c.userId, c.displayName)}
+                            className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer transition-colors"
+                            title="ลบรายชื่อนี้ออกจากแคช"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Collapsible Manual User ID Input */}
+              <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowManualLookup((v) => !v)}
+                  className="w-full px-3 py-2 flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer hover:bg-slate-100/60 dark:hover:bg-slate-800/50"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <UserPlus className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                    <span>ผูกด้วย LINE User ID (U...) ด้วยตนเอง</span>
+                  </span>
+                  {showManualLookup ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+                {showManualLookup && (
+                  <form
+                    onSubmit={handleManualLookupAndAdd}
+                    className="p-3 pt-1 flex items-center gap-2 border-t border-slate-200/70 dark:border-slate-700/70"
+                  >
+                    <input
+                      type="text"
+                      value={manualUserId}
+                      onChange={(e) => setManualUserId(e.target.value)}
+                      placeholder="เช่น U1234567890abcdef1234567890abcdef"
+                      className="flex-1 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[11px] text-slate-900 dark:text-white outline-none focus:border-sky-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!user || isLookingUpManual || !manualUserId.trim()}
+                      className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white font-bold text-[11px] cursor-pointer shrink-0"
+                    >
+                      {isLookingUpManual ? 'กำลังดึง...' : caseRecord ? 'ดึงและผูกเคส' : 'ดึงโปรไฟล์'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: COMPOSE & SEND MESSAGE */}
+          {caseRecord && activeTab === 'send' && (
+            <div className="space-y-3.5">
+              {!caseRecord.lineUserId ? (
+                <div className="p-5 rounded-2xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/35 text-center space-y-2.5">
+                  <p className="text-xs font-extrabold text-amber-900 dark:text-amber-200">
+                    เคสนี้ยังไม่ได้ผูกบัญชี LINE OA ของลูกค้า
+                  </p>
+                  <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
+                    กรุณาเลือกผู้ติดต่อ LINE OA ของลูกค้าก่อน จึงจะสามารถส่งข้อความแจ้งเตือนได้
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('link')}
+                    className="px-4 py-2 rounded-xl bg-[#06C755] hover:bg-emerald-600 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    <span>ไปเลือกบัญชี LINE OA</span>
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {/* Message Type Selector */}
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">
+                      เลือกรูปแบบข้อความแจ้งเตือน
+                    </span>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      {(
+                        [
+                          { id: 'payment_reminder', label: 'แจ้งเตือนค่างวด' },
+                          { id: 'approval', label: 'แจ้งผลอนุมัติ' },
+                          { id: 'delivery', label: 'แจ้งนัดรับรถ/งวดแรก' },
+                          { id: 'custom', label: 'ข้อความทั่วไป' },
+                        ] as { id: LineNotifyType; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            setMessageType(opt.id);
+                            setSendAsFlex(opt.id !== 'custom');
+                            setHasEditedCustomText(false);
+                            setSendError('');
+                          }}
+                          className={`px-2.5 py-2 rounded-xl text-[11px] font-extrabold border transition-all cursor-pointer ${
+                            messageType === opt.id
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Payment Reminder Installment Selector */}
+                  {messageType === 'payment_reminder' && (
+                    <div className="p-3 rounded-2xl bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 space-y-2.5">
+                      {scheduleSlots.length > 0 && (
+                        <div className="space-y-1">
+                          <span className="text-[10.5px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                            <CalendarClock className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                            <span>เลือกงวดที่ต้องการแจ้งเตือน (งวด 1–9)</span>
+                          </span>
+                          <div className="flex flex-wrap gap-1">
+                            {(() => {
+                              const todayIso = getLocalTodayDateStr();
+                              return scheduleSlots.map((slot) => {
+                                const selected = installmentNo === slot.installmentNo;
+                                const slotOverdue =
+                                  slot.status !== 'paid' &&
+                                  (slot.status === 'unpaid' || slot.isoDate < todayIso);
+                                return (
+                                  <button
+                                    key={slot.installmentNo}
+                                    type="button"
+                                    onClick={() => handleSelectScheduleSlot(slot.installmentNo)}
+                                    className={`px-2 py-1 rounded-lg text-[10.5px] font-bold border transition-all cursor-pointer ${
+                                      selected
+                                        ? 'bg-sky-600 text-white border-sky-600'
+                                        : slot.status === 'paid'
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+                                        : slotOverdue
+                                        ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800'
+                                        : 'bg-white text-slate-700 border-slate-200 dark:bg-slate-900 dark:text-slate-200 dark:border-slate-700'
+                                    }`}
+                                  >
+                                    งวด {slot.installmentNo} ({slot.formattedShort})
+                                    {slot.status === 'paid' ? ' ✓' : slotOverdue ? ' !' : ''}
+                                  </button>
+                                );
+                              });
+                            })()}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div>
+                          <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                            งวดที่
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={caseRecord.term || 72}
+                            value={installmentNo}
+                            onChange={(e) => {
+                              setInstallmentNo(Math.max(1, Number(e.target.value) || 1));
+                              setHasEditedCustomText(false);
+                            }}
+                            className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-sky-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                            วันครบกำหนดชำระ
+                          </label>
+                          <input
+                            type="text"
+                            value={dueDateText}
+                            onChange={(e) => {
+                              setDueDateText(e.target.value);
+                              setHasEditedCustomText(false);
+                            }}
+                            placeholder="เช่น 2 ธ.ค. 2569"
+                            className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-sky-500"
+                          />
+                        </div>
+                        <div className="flex items-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsOverdue((v) => !v);
+                              setHasEditedCustomText(false);
+                            }}
+                            className={`w-full py-1.5 px-2.5 rounded-xl border text-[11px] font-extrabold cursor-pointer transition-all ${
+                              isOverdue
+                                ? 'bg-rose-600 text-white border-rose-600'
+                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            {isOverdue ? 'สถานะ: ค้างชำระ (!)' : 'สถานะ: แจ้งเตือนปกติ'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Flex Card Live Preview Summary */}
+                  {messageType !== 'custom' && (
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/60 text-xs">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span className="font-bold text-emerald-900 dark:text-emerald-200 truncate">
+                          {sendAsFlex
+                            ? `ส่งเป็น การ์ด LINE Flex Message (${formatBaht(caseRecord.snapshot?.monthlyInstallment || 0)}/ด.)`
+                            : 'ส่งเป็น ข้อความตัวอักษรธรรมดา'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSendAsFlex((v) => !v)}
+                        className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-700 text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300 cursor-pointer shrink-0"
+                      >
+                        {sendAsFlex ? 'เปลี่ยนเป็นข้อความล้วน' : 'ใช้การ์ด Flex'}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Message / Note Textarea */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                        {messageType === 'custom'
+                          ? 'ข้อความที่ต้องการส่งเข้า LINE OA'
+                          : sendAsFlex
+                          ? 'ข้อความหมายเหตุเพิ่มเติมในการ์ด LINE (แก้ไขได้)'
+                          : 'ข้อความที่ต้องการส่ง (แก้ไขได้)'}
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHasEditedCustomText(false);
+                          setCustomText(buildDefaultLineMessageText(messageType, currentDetails));
+                        }}
+                        className="text-[10.5px] font-bold text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>รีเซ็ตข้อความตัวอย่าง</span>
+                      </button>
+                    </div>
+                    <textarea
+                      rows={4}
+                      value={customText}
+                      onChange={(e) => {
+                        setHasEditedCustomText(true);
+                        setCustomText(e.target.value);
+                      }}
+                      placeholder="พิมพ์ข้อความแจ้งเตือนลูกค้า..."
+                      className="w-full p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-900 dark:text-white leading-relaxed outline-none focus:border-emerald-500"
+                    />
+                    <p className="text-[10px] text-slate-400 dark:text-slate-500">
+                      หมายเหตุ: เพื่อความปลอดภัยข้อมูลส่วนบุคคล ระบบจะไม่ส่งเลขบัตรประชาชน 13 หลักหรือที่อยู่ตามบัตรผ่านแชท
+                    </p>
+                  </div>
+
+                  {sendError && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{sendError}</span>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-4 py-3 sm:px-5 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 flex items-center justify-end gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold text-xs cursor-pointer"
+          >
+            ปิด
+          </button>
+          {caseRecord && activeTab === 'send' && caseRecord.lineUserId && (
+            <button
+              type="button"
+              disabled={!user || isSending || !status?.hasToken}
+              onClick={() => void handleSendMessage()}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#06C755] to-emerald-600 hover:from-emerald-600 hover:to-teal-600 disabled:opacity-50 text-white font-extrabold text-xs shadow-sm shadow-emerald-500/25 inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+            >
+              {isSending ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <span>กำลังส่ง LINE OA...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>ส่งเข้า LINE OA ทันที</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+};

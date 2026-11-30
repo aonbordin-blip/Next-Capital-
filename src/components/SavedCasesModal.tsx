@@ -63,6 +63,9 @@ import {
   Home,
   BadgeCheck,
   UserCheck,
+  MessageCircle,
+  Send,
+  Link2,
 } from 'lucide-react';
 import { SavedCaseRecord, CaseApprovalStatus, VehicleDeliveryStatus, ApprovalDocInfo } from '../types';
 import { formatBaht } from '../data/proposals';
@@ -105,6 +108,8 @@ import { ProvisionalApprovalModal, ProvisionalApprovalData } from './Provisional
 import { normalizeVehicleSerial, VehicleBarcodeTarget } from '../utils/vehicleNumberUtils';
 import { VehicleBarcodeScannerModal } from './VehicleBarcodeScannerModal';
 import { CustomerAvatar } from './CustomerAvatar';
+import { LineOaModal } from './LineOaModal';
+import { LineNotifyType, sendAutoApprovalLineNotification } from '../utils/lineOaClient';
 
 interface Props {
   isOpen: boolean;
@@ -350,6 +355,11 @@ export const SavedCasesModal: React.FC<Props> = ({
   const [barcodeScannerState, setBarcodeScannerState] = useState<{
     caseId: string;
     target: VehicleBarcodeTarget;
+  } | null>(null);
+  const [lineModalState, setLineModalState] = useState<{
+    caseId: string | null;
+    tab: 'link' | 'send';
+    messageType?: LineNotifyType;
   } | null>(null);
 
   // Load cases when modal opens
@@ -787,11 +797,28 @@ export const SavedCasesModal: React.FC<Props> = ({
     return groups;
   }, [filteredCases, selectedMonthKey]);
 
+  const triggerAutoApprovalLineAlert = (approvedRecord: SavedCaseRecord) => {
+    if (!approvedRecord.lineUserId) return;
+    void sendAutoApprovalLineNotification(approvedRecord).then((res) => {
+      if (res.sent && res.updatedList) {
+        setCases(res.updatedList);
+        showToast(
+          `✓ อนุมัติและส่งแจ้งเตือนเข้า LINE OA "${approvedRecord.lineDisplayName || 'ลูกค้า'}" แล้ว`
+        );
+      } else if (res.skippedReason === 'not_signed_in') {
+        showToast('✓ อนุมัติแล้ว (เข้าสู่ระบบ Google เพื่อส่งแจ้งเตือน LINE OA อัตโนมัติ)');
+      } else if (res.error) {
+        showToast(`✓ อนุมัติแล้ว แต่ส่ง LINE OA ไม่สำเร็จ: ${res.error}`);
+      }
+    });
+  };
+
   const handleSetApprovalStatus = (
     id: string,
     status: CaseApprovalStatus,
     deliveryStatus?: VehicleDeliveryStatus
   ) => {
+    const prevCase = cases.find((c) => c.id === id);
     triggerHaptic(status === 'approved' ? 'success' : 'light');
     const updated = updateCaseApprovalStatus(id, status, deliveryStatus);
     setCases(updated);
@@ -804,6 +831,11 @@ export const SavedCasesModal: React.FC<Props> = ({
         ? '⊘ เปลี่ยนสถานะเป็น "ยกเลิก"'
         : '⏱ เปลี่ยนสถานะเป็น "รอผล"';
     showToast(label);
+
+    if (status === 'approved' && prevCase?.approvalStatus !== 'approved' && prevCase?.lineUserId) {
+      const freshApproved = updated.find((c) => c.id === id) || prevCase;
+      triggerAutoApprovalLineAlert(freshApproved);
+    }
   };
 
   const handleSetDeliveryStatus = (id: string, deliveryStatus: VehicleDeliveryStatus) => {
@@ -827,11 +859,16 @@ export const SavedCasesModal: React.FC<Props> = ({
       return;
     }
     if (nextStatus === 'delivered') {
+      const prevCase = cases.find((c) => c.id === id);
       triggerHaptic('success');
       updateCaseApprovalStatus(id, 'approved', 'delivered');
       const updated = updateCaseDeliveryStatus(id, 'delivered');
       setCases(updated);
       showToast('✓ อัปเดตสถานะเป็น "รับรถแล้ว" เรียบร้อย');
+      if (prevCase?.approvalStatus !== 'approved' && prevCase?.lineUserId) {
+        const freshApproved = updated.find((c) => c.id === id) || prevCase;
+        triggerAutoApprovalLineAlert(freshApproved);
+      }
       return;
     }
     if (nextStatus === 'rejected') {
@@ -1268,6 +1305,20 @@ export const SavedCasesModal: React.FC<Props> = ({
                   <span className="hidden xs:inline">บันทึกเคสนี้</span>
                 </button>
               )}
+
+              {/* ศูนย์ LINE OA */}
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setLineModalState({ caseId: null, tab: 'link' });
+                }}
+                className="px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center gap-1 border border-emerald-200 dark:border-emerald-800/70 shadow-2xs cursor-pointer whitespace-nowrap active:scale-95 transition-all"
+                title="เชื่อมต่อ LINE OA / ดูรายชื่อ Webhook ลูกค้า"
+              >
+                <MessageCircle className="w-3.5 h-3.5 text-[#06C755]" />
+                <span className="hidden sm:inline text-[11px]">LINE OA</span>
+              </button>
 
               {/* ส่งออก Excel */}
               <button
@@ -3552,6 +3603,101 @@ export const SavedCasesModal: React.FC<Props> = ({
                     )}
                   </div>
                 )}
+
+                {/* LINE OA Customer Link & Notification Card */}
+                <div className="p-3 rounded-xl bg-gradient-to-br from-emerald-50/85 via-white to-teal-50/75 dark:from-emerald-950/40 dark:via-slate-900/80 dark:to-teal-950/30 border border-emerald-200/85 dark:border-emerald-800/60 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-[11px] font-extrabold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                      <MessageCircle className="w-3.5 h-3.5 text-[#06C755] shrink-0" />
+                      <span>เชื่อมต่อ LINE OA ลูกค้า</span>
+                    </span>
+                    {detailCase.lineUserId ? (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+                        ผูกบัญชีแล้ว · แจ้งเตือนอัตโนมัติเมื่ออนุมัติ
+                      </span>
+                    ) : (
+                      <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                        ยังไม่ได้ผูก LINE
+                      </span>
+                    )}
+                  </div>
+
+                  {detailCase.lineUserId ? (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-emerald-200/70 dark:border-emerald-800/50">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {detailCase.linePictureUrl ? (
+                          <img
+                            src={detailCase.linePictureUrl}
+                            alt={detailCase.lineDisplayName || 'LINE'}
+                            className="w-9 h-9 rounded-full object-cover border-2 border-[#06C755] shrink-0"
+                          />
+                        ) : (
+                          <div className="w-9 h-9 rounded-full bg-[#06C755] text-white flex items-center justify-center font-black text-xs shrink-0">
+                            L
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <span className="font-extrabold text-slate-900 dark:text-white text-xs block truncate">
+                            {detailCase.lineDisplayName || 'ลูกค้า LINE OA'}
+                          </span>
+                          <span className="text-[10.5px] text-slate-500 dark:text-slate-400 block truncate">
+                            {detailCase.lineLastNotifySummary
+                              ? `${detailCase.lineLastNotifySummary}${detailCase.lineLastNotifiedAt ? ` · ${formatThaiDateTime(detailCase.lineLastNotifiedAt)}` : ''}`
+                              : 'พร้อมส่งข้อความแจ้งเตือนค่างวด / แจ้งผลอนุมัติ'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            setLineModalState({
+                              caseId: detailCase.id,
+                              tab: 'send',
+                              messageType:
+                                detailCase.approvalStatus === 'approved'
+                                  ? 'payment_reminder'
+                                  : 'approval',
+                            });
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#06C755] hover:bg-emerald-600 text-white font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+                        >
+                          <Send className="w-3 h-3" />
+                          <span>ส่งข้อความ LINE</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            setLineModalState({ caseId: detailCase.id, tab: 'link' });
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Link2 className="w-3 h-3" />
+                          <span>เปลี่ยน</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-dashed border-emerald-300/80 dark:border-emerald-800/60">
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                        ผูกบัญชี LINE OA ของลูกค้าเพื่อส่งใบแจ้งเตือนค่างวด และแจ้งเตือนเข้า LINE ทันทีเมื่อกดปุ่ม <strong>อนุมัติ</strong>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          setLineModalState({ caseId: detailCase.id, tab: 'link' });
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-[#06C755] hover:bg-emerald-600 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 shadow-2xs"
+                      >
+                        <Link2 className="w-3.5 h-3.5" />
+                        <span>ผูกบัญชี LINE OA</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
               </section>
 
               {/* 4. MOTORCYCLE, DEALER & OFFICER CARD */}
@@ -4043,6 +4189,23 @@ export const SavedCasesModal: React.FC<Props> = ({
             />
           );
         })()}
+
+        {/* LINE OA Linking & Messaging Modal */}
+        {lineModalState && (
+          <LineOaModal
+            isOpen={Boolean(lineModalState)}
+            onClose={() => setLineModalState(null)}
+            caseRecord={
+              lineModalState.caseId
+                ? cases.find((c) => c.id === lineModalState.caseId) || null
+                : null
+            }
+            initialTab={lineModalState.tab}
+            initialMessageType={lineModalState.messageType || 'payment_reminder'}
+            onCaseUpdated={(updatedList) => setCases(updatedList)}
+            onNotify={(msg) => showToast(msg)}
+          />
+        )}
       </div>
     </div>,
     document.body

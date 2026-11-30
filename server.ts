@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { registerLineWebhookRoute, registerLineApiRoutes } from './server/lineOa.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
@@ -506,7 +507,13 @@ function refineThaiIdGeometry(parsed: RawScanResult): {
 async function startServer() {
   const app = express();
 
+  // LINE Webhook MUST be registered before global express.json() so HMAC-SHA256
+  // verification reads exact untouched raw request bytes.
+  registerLineWebhookRoute(app);
+
   app.use(express.json({ limit: '10mb' }));
+
+  registerLineApiRoutes(app);
 
   app.post('/api/scan-id-card', async (req, res) => {
     const reqStart = Date.now();

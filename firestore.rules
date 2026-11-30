@@ -200,6 +200,12 @@ service cloud.firestore {
           'googleMapsLocation',
           'installmentPayments',
           'approvalDoc',
+          'lineUserId',
+          'lineDisplayName',
+          'linePictureUrl',
+          'lineLinkedAt',
+          'lineLastNotifiedAt',
+          'lineLastNotifySummary',
           'recordCreatedAt',
           'recordUpdatedAt',
           'createdAt',
@@ -265,7 +271,13 @@ service cloud.firestore {
         && (!('paymentDueDay' in data) || (data.paymentDueDay is number && data.paymentDueDay >= 1 && data.paymentDueDay <= 31))
         && (!('googleMapsLocation' in data) || (data.googleMapsLocation is string && data.googleMapsLocation.size() <= 1500))
         && (!('installmentPayments' in data) || (data.installmentPayments is map && data.installmentPayments.size() <= 120))
-        && (!('approvalDoc' in data) || isValidApprovalDoc(data.approvalDoc));
+        && (!('approvalDoc' in data) || isValidApprovalDoc(data.approvalDoc))
+        && (!('lineUserId' in data) || (data.lineUserId is string && data.lineUserId.size() <= 64))
+        && (!('lineDisplayName' in data) || (data.lineDisplayName is string && data.lineDisplayName.size() <= 120))
+        && (!('linePictureUrl' in data) || (data.linePictureUrl is string && data.linePictureUrl.size() <= 500))
+        && (!('lineLinkedAt' in data) || data.lineLinkedAt is number)
+        && (!('lineLastNotifiedAt' in data) || data.lineLastNotifiedAt is number)
+        && (!('lineLastNotifySummary' in data) || (data.lineLastNotifySummary is string && data.lineLastNotifySummary.size() <= 200));
     }
 
     // Action-Based Update Helpers for SavedCase
@@ -302,6 +314,12 @@ service cloud.firestore {
         'googleMapsLocation',
         'installmentPayments',
         'approvalDoc',
+        'lineUserId',
+        'lineDisplayName',
+        'linePictureUrl',
+        'lineLinkedAt',
+        'lineLastNotifiedAt',
+        'lineLastNotifySummary',
         'snapshot',
         'recordUpdatedAt',
         'updatedAt'
@@ -359,6 +377,12 @@ service cloud.firestore {
         'googleMapsLocation',
         'installmentPayments',
         'approvalDoc',
+        'lineUserId',
+        'lineDisplayName',
+        'linePictureUrl',
+        'lineLinkedAt',
+        'lineLastNotifiedAt',
+        'lineLastNotifySummary',
         'recordCreatedAt',
         'recordUpdatedAt',
         'updatedAt'
