@@ -33,12 +33,8 @@ type NormalizedBox = {
 interface RawScanResult {
   isThaiNationalId?: boolean;
   idNumber?: string;
-  titleTh?: string;
-  firstNameTh?: string;
-  lastNameTh?: string;
   fullNameTh?: string;
   dateOfBirthIso?: string;
-  dateOfBirthTh?: string;
   expiryDateIso?: string;
   isLifetime?: boolean;
   addressTh?: string;
@@ -49,20 +45,27 @@ interface RawScanResult {
   unreadableReason?: string;
 }
 
+let cachedGeminiClient: { apiKey: string; client: GoogleGenAI } | null = null;
+
 function getGeminiClient(): GoogleGenAI {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured on the server');
   }
-  return new GoogleGenAI({
+  if (cachedGeminiClient && cachedGeminiClient.apiKey === apiKey) {
+    return cachedGeminiClient.client;
+  }
+  const client = new GoogleGenAI({
     apiKey,
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
       },
-      timeout: 25000,
+      timeout: 22000,
     },
   });
+  cachedGeminiClient = { apiKey, client };
+  return client;
 }
 
 function cleanThaiIdDigits(raw?: string): string {
@@ -129,20 +132,18 @@ function isTransientError(error: unknown): boolean {
 }
 
 const ID_SCAN_SYSTEM_INSTRUCTION = [
-  'You are a high-speed, high-accuracy Thai National ID Card (บัตรประจำตัวประชาชน) OCR and portrait-box locator.',
-  'Images may be tilted, rotated (0/90/180/270 deg), photographed on a table, photocopied ("สำเนาถูกต้อง"), or ThaiD digital ID screenshots.',
-  'Always read all fields accurately and locate the cardholder portrait photo precisely.',
+  'Fast Thai National ID Card OCR & portrait locator (supports tilted/rotated cards, photocopies, ThaiD screenshots).',
   'Rules:',
-  '- idNumber: 13 digits only (no hyphens/spaces). Check confusing digits carefully (0/8, 1/7, 5/6, 3/8).',
-  '- fullNameTh: Thai honorific + first name + last name (e.g. "นายสมชาย ใจดี").',
-  '- dateOfBirthIso: Convert Buddhist Era year on card (e.g. 2535 -> 2535 - 543 = 1992) to YYYY-MM-DD. If only month/year or year is shown, use 01 for missing day/month.',
-  '- expiryDateIso & isLifetime: If "ตลอดชีพ" set isLifetime=true and expiryDateIso="". Otherwise convert BE date to YYYY-MM-DD.',
-  '- addressTh: Single-line clean Thai address as printed on card (do not invent postal code).',
-  '- cardOrientationDeg: Return 0, 90, 180, or 270 indicating the clockwise rotation in degrees needed to make the Thai ID card upright (text reading normally left-to-right).',
-  '- cardBox: Normalized 0-1000 coordinates { ymin, xmin, ymax, xmax } in the EXACT input image orientation tightly framing the entire Thai ID card rectangle (excluding surrounding background/table).',
-  '- faceBox: Normalized 0-1000 coordinates { ymin, xmin, ymax, xmax } in the EXACT input image orientation framing ONLY the cardholder\'s solid main portrait photograph rectangle on the bottom-right side of the card (the rectangular photo zone containing the head, shoulders, and the 170/160/150/140 height scale lines). NEVER pick the small faint/transparent ghost watermark face in the middle of the card. Keep coordinates strictly inside the portrait zone (do not include text to the left like "Date of Expiry", do not include numbers below the portrait, and if a colored highlight rectangle is drawn around the portrait, keep coordinates cleanly inside the colored border line).',
-  '- headBox: Normalized 0-1000 coordinates { ymin, xmin, ymax, xmax } in the EXACT input image orientation tightly framing just the cardholder\'s head/hair (top of hair to chin, ear to ear) inside faceBox.',
-  '- Set isThaiNationalId=false ONLY when the image is clearly not a Thai ID card / photocopy / ThaiD ID and no name or ID digits can be read.',
+  '- idNumber: 13 digits only (check 0/8, 1/7, 5/6, 3/8).',
+  '- fullNameTh: Thai title + first name + last name (e.g. "นายสมชาย ใจดี").',
+  '- dateOfBirthIso: Convert BE year (BE - 543) to YYYY-MM-DD (use 01 if day/month missing).',
+  '- expiryDateIso & isLifetime: If "ตลอดชีพ" -> isLifetime=true, expiryDateIso="". Else YYYY-MM-DD.',
+  '- addressTh: Single-line clean Thai address as printed.',
+  '- cardOrientationDeg: 0, 90, 180, or 270 clockwise degrees to orient the card upright.',
+  '- cardBox: 0-1000 {ymin,xmin,ymax,xmax} framing the whole ID card rectangle in input orientation.',
+  '- faceBox: 0-1000 {ymin,xmin,ymax,xmax} framing ONLY the bottom-right solid portrait photo (with 170/160/150/140 height scale), NEVER the center ghost watermark face. Stay inside the photo border.',
+  '- headBox: 0-1000 {ymin,xmin,ymax,xmax} tight head/hair box inside faceBox.',
+  '- isThaiNationalId=false ONLY when clearly not a Thai ID / photocopy / ThaiD and unreadable.',
 ].join('\n');
 
 const BOUNDING_BOX_SCHEMA = {
@@ -159,72 +160,18 @@ const BOUNDING_BOX_SCHEMA = {
 const ID_SCAN_RESPONSE_SCHEMA = {
   type: Type.OBJECT,
   properties: {
-    isThaiNationalId: {
-      type: Type.BOOLEAN,
-      description: 'True if the image shows a Thai National ID card, photocopy, or ThaiD ID.',
-    },
-    idNumber: {
-      type: Type.STRING,
-      description: '13-digit Thai National ID number (digits only, no hyphens).',
-    },
-    titleTh: {
-      type: Type.STRING,
-      description: 'Thai honorific prefix such as นาย, นาง, นางสาว.',
-    },
-    firstNameTh: {
-      type: Type.STRING,
-      description: 'Thai first name.',
-    },
-    lastNameTh: {
-      type: Type.STRING,
-      description: 'Thai last name.',
-    },
-    fullNameTh: {
-      type: Type.STRING,
-      description: 'Full Thai name including prefix and surname cleanly spaced.',
-    },
-    dateOfBirthIso: {
-      type: Type.STRING,
-      description: 'Gregorian birth date in YYYY-MM-DD format converted from Buddhist Era.',
-    },
-    dateOfBirthTh: {
-      type: Type.STRING,
-      description: 'Thai date of birth string as printed on the card.',
-    },
-    expiryDateIso: {
-      type: Type.STRING,
-      description: 'Gregorian card expiry date in YYYY-MM-DD format, or empty if lifetime.',
-    },
-    isLifetime: {
-      type: Type.BOOLEAN,
-      description: 'True if card expiry says ตลอดชีพ / lifetime.',
-    },
-    addressTh: {
-      type: Type.STRING,
-      description: 'Full Thai address printed on the card.',
-    },
-    cardOrientationDeg: {
-      type: Type.INTEGER,
-      description: 'Clockwise rotation degrees (0, 90, 180, or 270) needed to orient the card upright.',
-    },
-    cardBox: {
-      ...BOUNDING_BOX_SCHEMA,
-      description: 'Normalized 0-1000 bounding box of the entire Thai ID card rectangle in input orientation.',
-    },
-    faceBox: {
-      ...BOUNDING_BOX_SCHEMA,
-      description:
-        'Normalized 0-1000 bounding box of the main cardholder portrait rectangle (bottom-right with 170/160/150/140 height scale) in input orientation.',
-    },
-    headBox: {
-      ...BOUNDING_BOX_SCHEMA,
-      description:
-        'Normalized 0-1000 tight bounding box of the cardholder head/hair inside faceBox in input orientation.',
-    },
-    unreadableReason: {
-      type: Type.STRING,
-      description: 'Short Thai explanation if unreadable or not a Thai ID card.',
-    },
+    isThaiNationalId: { type: Type.BOOLEAN },
+    idNumber: { type: Type.STRING, description: '13 digits only' },
+    fullNameTh: { type: Type.STRING, description: 'Thai title + first + last name' },
+    dateOfBirthIso: { type: Type.STRING, description: 'YYYY-MM-DD (Gregorian)' },
+    expiryDateIso: { type: Type.STRING, description: 'YYYY-MM-DD or empty if lifetime' },
+    isLifetime: { type: Type.BOOLEAN },
+    addressTh: { type: Type.STRING },
+    cardOrientationDeg: { type: Type.INTEGER, description: '0, 90, 180, or 270' },
+    cardBox: BOUNDING_BOX_SCHEMA,
+    faceBox: BOUNDING_BOX_SCHEMA,
+    headBox: BOUNDING_BOX_SCHEMA,
+    unreadableReason: { type: Type.STRING, description: 'Short Thai reason only if unreadable' },
   },
   required: [
     'isThaiNationalId',
@@ -559,9 +506,12 @@ async function startServer() {
 
       const ai = getGeminiClient();
 
-      const callModel = () =>
+      const invokeIdScanModel = (
+        model: 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen',
+        thinkingLevel: ThinkingLevel
+      ) =>
         ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
+          model,
           contents: {
             parts: [
               {
@@ -571,42 +521,73 @@ async function startServer() {
                 },
               },
               {
-                text: 'อ่านข้อมูลบัตรประชาชนไทยในภาพนี้ พร้อมระบุ cardOrientationDeg, cardBox, faceBox (กรอบรูปถ่ายบุคคลมุมขวาล่างที่มีสเกลวัดส่วนสูง 170/160/150/140) และ headBox แล้วส่งกลับเป็น JSON ตามสคีมา',
+                text: 'อ่านข้อมูลบัตรประชาชนไทยและตำแหน่ง cardOrientationDeg, cardBox, faceBox (รูปถ่ายมุมขวาล่าง), headBox เป็น JSON',
               },
             ],
           },
           config: {
             systemInstruction: ID_SCAN_SYSTEM_INSTRUCTION,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            thinkingConfig: { thinkingLevel },
             responseMimeType: 'application/json',
             responseSchema: ID_SCAN_RESPONSE_SCHEMA,
           },
         });
 
-      let response;
+      const parseScanResult = (rawText: string): RawScanResult | null => {
+        if (!rawText) return null;
+        try {
+          return JSON.parse(extractJsonText(rawText)) as RawScanResult;
+        } catch {
+          return null;
+        }
+      };
+
+      let usedModel: 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen' = 'gemini-3.1-flash-lite';
+      let parsed: RawScanResult | null = null;
+
       try {
-        response = await callModel();
+        const fastResponse = await invokeIdScanModel(
+          'gemini-3.1-flash-lite',
+          ThinkingLevel.MINIMAL
+        );
+        parsed = parseScanResult((fastResponse.text || '').trim());
       } catch (firstErr) {
-        if (!isTransientError(firstErr) || Date.now() - reqStart > 12000) {
+        if (!isTransientError(firstErr) || Date.now() - reqStart > 10000) {
           throw firstErr;
         }
-        await new Promise((r) => setTimeout(r, 350));
-        response = await callModel();
+        usedModel = 'gemini-4-hydrogen';
+        const fallbackResponse = await invokeIdScanModel(
+          'gemini-4-hydrogen',
+          ThinkingLevel.LOW
+        );
+        parsed = parseScanResult((fallbackResponse.text || '').trim());
       }
 
-      const rawText = (response.text || '').trim();
-      if (!rawText) {
-        res.status(502).json({
-          ok: false,
-          error: 'ระบบวิเคราะห์ภาพไม่ได้ส่งผลลัพธ์กลับมา กรุณาลองใหม่อีกครั้ง',
-        });
-        return;
+      // Only escalate to gemini-4-hydrogen when flash-lite returned invalid JSON or unreadable Thai ID data
+      if (
+        usedModel === 'gemini-3.1-flash-lite' &&
+        Date.now() - reqStart < 10000 &&
+        (!parsed ||
+          (parsed.isThaiNationalId !== false &&
+            cleanThaiIdDigits(parsed.idNumber).length < 10 &&
+            !normalizeWhitespace(parsed.fullNameTh, 200)))
+      ) {
+        try {
+          usedModel = 'gemini-4-hydrogen';
+          const accurateResponse = await invokeIdScanModel(
+            'gemini-4-hydrogen',
+            ThinkingLevel.LOW
+          );
+          const accurateParsed = parseScanResult((accurateResponse.text || '').trim());
+          if (accurateParsed) {
+            parsed = accurateParsed;
+          }
+        } catch {
+          // Keep original flash-lite response if fallback errors out
+        }
       }
 
-      let parsed: RawScanResult;
-      try {
-        parsed = JSON.parse(extractJsonText(rawText)) as RawScanResult;
-      } catch {
+      if (!parsed) {
         res.status(502).json({
           ok: false,
           error: 'ไม่สามารถอ่านรูปแบบผลลัพธ์จากระบบวิเคราะห์ภาพได้ กรุณาลองใหม่อีกครั้ง',
@@ -615,21 +596,14 @@ async function startServer() {
       }
 
       const idNumber = cleanThaiIdDigits(parsed.idNumber);
-      const composedFallbackName = [
-        normalizeWhitespace(parsed.titleTh, 40),
-        normalizeWhitespace(parsed.firstNameTh, 100),
-        normalizeWhitespace(parsed.lastNameTh, 100),
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .trim();
-
-      const fullNameTh =
-        normalizeWhitespace(parsed.fullNameTh, 200) || composedFallbackName;
-      const dateOfBirthTh = normalizeWhitespace(parsed.dateOfBirthTh, 80);
+      const fullNameTh = normalizeWhitespace(parsed.fullNameTh, 200);
       const dateOfBirthIso =
-        isValidIsoDate(parsed.dateOfBirthIso) || parseThaiDateFallback(dateOfBirthTh);
-      const expiryDateIso = parsed.isLifetime ? '' : isValidIsoDate(parsed.expiryDateIso);
+        isValidIsoDate(parsed.dateOfBirthIso) ||
+        parseThaiDateFallback(parsed.dateOfBirthIso);
+      const expiryDateIso = parsed.isLifetime
+        ? ''
+        : isValidIsoDate(parsed.expiryDateIso) ||
+          parseThaiDateFallback(parsed.expiryDateIso);
       const addressTh = normalizeWhitespace(parsed.addressTh, 500);
 
       // Only reject if neither classified as Thai ID NOR extracted useful ID/name fields
@@ -659,19 +633,15 @@ async function startServer() {
       const geometry = refineThaiIdGeometry(parsed);
 
       console.log(
-        `[scan-id-card] OK in ${Date.now() - reqStart}ms (${Math.round(approxBytes / 1024)}KB, rot=${geometry.cardOrientationDeg}${geometry.faceBox ? ', faceBox' : ''}${geometry.headBox ? ', headBox' : ''})`
+        `[scan-id-card] OK in ${Date.now() - reqStart}ms via ${usedModel} (${Math.round(approxBytes / 1024)}KB, rot=${geometry.cardOrientationDeg}${geometry.faceBox ? ', faceBox' : ''}${geometry.headBox ? ', headBox' : ''})`
       );
 
       res.json({
         ok: true,
         data: {
           idNumber,
-          titleTh: normalizeWhitespace(parsed.titleTh, 40),
-          firstNameTh: normalizeWhitespace(parsed.firstNameTh, 100),
-          lastNameTh: normalizeWhitespace(parsed.lastNameTh, 100),
           fullNameTh,
           dateOfBirthIso,
-          dateOfBirthTh,
           expiryDateIso,
           isLifetime: Boolean(parsed.isLifetime),
           addressTh,
