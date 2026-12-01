@@ -22,6 +22,12 @@ import {
   ArrowRight,
   ZoomIn,
   ZoomOut,
+  Cpu,
+  Usb,
+  Download,
+  ClipboardPaste,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { useModalTransition } from '../hooks/useModalTransition';
 import { triggerHaptic } from '../utils/haptics';
@@ -37,6 +43,14 @@ import {
   normalizeThaiIdDigits,
   validateThaiNationalId,
 } from '../utils/thaiIdUtils';
+import {
+  SMART_CARD_AGENT_PRESETS,
+  SMART_CARD_STORAGE_KEY,
+  SmartCardReadResult,
+  downloadWindowsSmartCardBridgeScript,
+  parseSmartCardRawText,
+  readFromLocalSmartCardAgent,
+} from '../utils/smartCardReader';
 
 export interface AppliedThaiIdData {
   fullName: string;
@@ -54,7 +68,7 @@ interface Props {
   existingCustomerName?: string;
 }
 
-type ScannerStep = 'pick' | 'scanning' | 'review' | 'error';
+type ScannerStep = 'pick' | 'reader' | 'scanning' | 'review' | 'error';
 
 export const IdCardScannerModal: React.FC<Props> = ({
   isOpen,
@@ -67,6 +81,22 @@ export const IdCardScannerModal: React.FC<Props> = ({
   const [scanElapsedSec, setScanElapsedSec] = useState<number>(0);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>('');
+  const [dataSourceLabel, setDataSourceLabel] = useState<string>('');
+
+  // Smart Card Reader (TDA3310C2 / SCR3310 v2.0) state
+  const [agentEndpoint, setAgentEndpoint] = useState<string>(() => {
+    try {
+      return localStorage.getItem(SMART_CARD_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [isReadingCard, setIsReadingCard] = useState<boolean>(false);
+  const [readerError, setReaderError] = useState<string>('');
+  const [showBridgeSetupHelp, setShowBridgeSetupHelp] = useState<boolean>(false);
+  const [showSmartPaste, setShowSmartPaste] = useState<boolean>(false);
+  const [pasteInput, setPasteInput] = useState<string>('');
+  const [bridgeDownloadedToast, setBridgeDownloadedToast] = useState<boolean>(false);
 
   // Editable review state
   const [fullName, setFullName] = useState<string>('');
@@ -105,6 +135,11 @@ export const IdCardScannerModal: React.FC<Props> = ({
       setScanElapsedSec(0);
       setPreviewUrl(null);
       setErrorMessage('');
+      setDataSourceLabel('');
+      setIsReadingCard(false);
+      setReaderError('');
+      setPasteInput('');
+      setBridgeDownloadedToast(false);
       setFullName('');
       setIdDigits('');
       setBirthDateIso('');
@@ -224,6 +259,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
       setCropZoom(1);
       setFacePhotoUrl(croppedFace || '');
       setIncludeFacePhoto(Boolean(croppedFace));
+      setDataSourceLabel('สแกนข้อมูลเรียบร้อย — โปรดตรวจทานก่อนบันทึก');
 
       triggerHaptic('success');
       setStep('review');
@@ -413,8 +449,92 @@ export const IdCardScannerModal: React.FC<Props> = ({
     }
   };
 
+  const applySmartCardResultToReview = (res: SmartCardReadResult) => {
+    const cleanedDigits = normalizeThaiIdDigits(res.idNumber);
+    const computedAge = calculateAgeFromIsoDate(res.dateOfBirthIso);
+
+    setPreviewUrl(null);
+    setAutoFaceBox(null);
+    setAutoHeadBox(null);
+    setActiveFaceBox(null);
+    setIsManualCrop(false);
+    setShowCropAdjuster(false);
+    setCropZoom(1);
+    setFullName(res.fullNameTh || '');
+    setIdDigits(cleanedDigits);
+    setBirthDateIso(res.dateOfBirthIso || '');
+    setAgeInput(computedAge !== null ? String(computedAge) : '');
+    setAddress(res.addressTh || '');
+    setExpiryDateIso(res.expiryDateIso || '');
+    setIsLifetimeCard(Boolean(res.isLifetime));
+    setFacePhotoUrl(res.photoDataUrl || '');
+    setIncludeFacePhoto(Boolean(res.photoDataUrl));
+    setDataSourceLabel(
+      res.readerName
+        ? `อ่านจากชิปบัตร (${res.readerName}) — โปรดตรวจทาน`
+        : `${res.sourceLabel} — โปรดตรวจทาน`
+    );
+    setReaderError('');
+    triggerHaptic('success');
+    setStep('review');
+  };
+
+  const handleReadSmartCardAgent = async (overrideUrl?: string) => {
+    const endpointToUse = (overrideUrl !== undefined ? overrideUrl : agentEndpoint).trim();
+    try {
+      localStorage.setItem(SMART_CARD_STORAGE_KEY, endpointToUse);
+    } catch {
+      // ignore storage quota errors
+    }
+
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setIsReadingCard(true);
+    setReaderError('');
+    triggerHaptic('medium');
+
+    try {
+      const result = await readFromLocalSmartCardAgent(endpointToUse, controller.signal);
+      if (controller.signal.aborted) return;
+      applySmartCardResultToReview(result);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      triggerHaptic('warning');
+      setReaderError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'ไม่สามารถอ่านข้อมูลจากเครื่องอ่านบัตรได้'
+      );
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsReadingCard(false);
+      }
+    }
+  };
+
+  const handleSmartPasteParse = async () => {
+    if (!pasteInput.trim()) {
+      setReaderError('กรุณาวางข้อความหรือ JSON ที่คัดลอกมาจากแอปอ่านบัตรก่อน');
+      return;
+    }
+    triggerHaptic('light');
+    setReaderError('');
+    const parsed = await parseSmartCardRawText(pasteInput);
+    if (!parsed) {
+      triggerHaptic('warning');
+      setReaderError(
+        'ไม่พบเลขบัตร 13 หลักหรือชื่อ-นามสกุลในข้อความที่วาง กรุณาตรวจสอบข้อความที่คัดลอกอีกครั้ง'
+      );
+      return;
+    }
+    applySmartCardResultToReview(parsed);
+  };
+
   const handleOpenManualFallback = () => {
     triggerHaptic('light');
+    setDataSourceLabel('กรอกข้อมูลบัตรด้วยตนเอง');
     if (
       !fullName &&
       existingCustomerName &&
@@ -529,9 +649,9 @@ export const IdCardScannerModal: React.FC<Props> = ({
 
         {/* Body */}
         <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5 overscroll-contain">
-          {/* STEP 1: PICK CAMERA OR GALLERY */}
+          {/* STEP 1: PICK CAMERA, GALLERY, OR SMART CARD READER */}
           {step === 'pick' && (
-            <div className="space-y-3.5 animate-fade-in">
+            <div className="space-y-3 animate-fade-in">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
@@ -539,9 +659,9 @@ export const IdCardScannerModal: React.FC<Props> = ({
                     triggerHaptic('selection');
                     cameraInputRef.current?.click();
                   }}
-                  className="group p-4 rounded-2xl bg-gradient-to-br from-emerald-50 via-teal-50/70 to-white dark:from-emerald-950/60 dark:via-teal-950/40 dark:to-slate-900 border border-emerald-200 dark:border-emerald-800/70 hover:border-emerald-400 dark:hover:border-emerald-500 text-left transition-all cursor-pointer active:scale-[0.98] shadow-xs"
+                  className="group p-3.5 rounded-2xl bg-gradient-to-br from-emerald-50 via-teal-50/70 to-white dark:from-emerald-950/60 dark:via-teal-950/40 dark:to-slate-900 border border-emerald-200 dark:border-emerald-800/70 hover:border-emerald-400 dark:hover:border-emerald-500 text-left transition-all cursor-pointer active:scale-[0.98] shadow-xs"
                 >
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shadow-emerald-500/25 mb-3 group-hover:scale-105 transition-transform">
+                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shadow-emerald-500/25 mb-2.5 group-hover:scale-105 transition-transform">
                     <Camera className="w-5 h-5" />
                   </div>
                   <div className="font-black text-sm text-slate-900 dark:text-slate-100">
@@ -558,9 +678,9 @@ export const IdCardScannerModal: React.FC<Props> = ({
                     triggerHaptic('selection');
                     galleryInputRef.current?.click();
                   }}
-                  className="group p-4 rounded-2xl bg-gradient-to-br from-sky-50 via-cyan-50/70 to-white dark:from-sky-950/60 dark:via-cyan-950/40 dark:to-slate-900 border border-sky-200 dark:border-sky-800/70 hover:border-sky-400 dark:hover:border-sky-500 text-left transition-all cursor-pointer active:scale-[0.98] shadow-xs"
+                  className="group p-3.5 rounded-2xl bg-gradient-to-br from-sky-50 via-cyan-50/70 to-white dark:from-sky-950/60 dark:via-cyan-950/40 dark:to-slate-900 border border-sky-200 dark:border-sky-800/70 hover:border-sky-400 dark:hover:border-sky-500 text-left transition-all cursor-pointer active:scale-[0.98] shadow-xs"
                 >
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white flex items-center justify-center shadow-sm shadow-sky-500/25 mb-3 group-hover:scale-105 transition-transform">
+                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white flex items-center justify-center shadow-sm shadow-sky-500/25 mb-2.5 group-hover:scale-105 transition-transform">
                     <ImagePlus className="w-5 h-5" />
                   </div>
                   <div className="font-black text-sm text-slate-900 dark:text-slate-100">
@@ -572,6 +692,34 @@ export const IdCardScannerModal: React.FC<Props> = ({
                 </button>
               </div>
 
+              {/* Option 3: Smart Card Reader (TDA3310C2 / SCR3310 v2.0) */}
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setReaderError('');
+                  setStep('reader');
+                }}
+                className="w-full group p-3.5 rounded-2xl bg-gradient-to-r from-indigo-50 via-blue-50/70 to-white dark:from-indigo-950/60 dark:via-slate-900 dark:to-slate-900 border border-indigo-200 dark:border-indigo-800/70 hover:border-indigo-400 dark:hover:border-indigo-500 text-left transition-all cursor-pointer active:scale-[0.99] shadow-xs flex items-center gap-3.5"
+              >
+                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-500 to-blue-600 text-white flex items-center justify-center shadow-sm shadow-indigo-500/25 shrink-0 group-hover:scale-105 transition-transform">
+                  <Cpu className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-black text-sm text-slate-900 dark:text-slate-100">
+                      อ่านจากเครื่องอ่านบัตร (Smart Card)
+                    </span>
+                    <span className="text-[9.5px] font-extrabold px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-900/80 text-indigo-700 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-700">
+                      TDA3310C2 / SCR3310
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                    ดึงข้อมูลและรูปถ่ายหน้าตรงจากชิปบัตรประชาชนผ่านเครื่องอ่าน USB-C (ผ่านตัวกลาง Local Agent หรือวางข้อความ)
+                  </p>
+                </div>
+              </button>
+
               {/* Photo Tips */}
               <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 space-y-1.5 text-[11px] text-slate-600 dark:text-slate-300">
                 <div className="font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
@@ -581,7 +729,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
                 <ul className="space-y-1 pl-4 list-disc text-slate-500 dark:text-slate-400 leading-relaxed">
                   <li>วางบัตรบนพื้นเรียบ ให้เห็นครบทั้ง 4 มุมของบัตรประชาชน</li>
                   <li>ถ่ายในที่แสงสว่างเพียงพอ หลีกเลี่ยงแสงแฟลชหรือเงาสะท้อนทับตัวเลข</li>
-                  <li>หากนิ้วบังข้อความบางส่วน ระบบอาจอ่านที่อยู่หรือวันเกิดได้ไม่ครบ</li>
+                  <li>หากมีเครื่องอ่านบัตรเสียบชิป แนะนำกดเมนูเครื่องอ่านบัตรด้านบน</li>
                 </ul>
               </div>
 
@@ -591,6 +739,242 @@ export const IdCardScannerModal: React.FC<Props> = ({
                 <span className="leading-relaxed">
                   <strong>ความปลอดภัยข้อมูลส่วนบุคคล:</strong> รูปบัตรเต็มใบใช้ประมวลผลข้อความชั่วคราวเท่านั้น (ตัดเก็บเฉพาะรูปใบหน้าโปรไฟล์ขนาดย่อไว้ในข้อมูลเคส และไม่แสดงข้อมูลบัตร/รูปในใบเสนอราคาหรือข้อความ LINE)
                 </span>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 1B: SMART CARD READER (TDA3310C2 / SCR3310 v2.0) */}
+          {step === 'reader' && (
+            <div className="space-y-3 animate-fade-in">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setStep('pick');
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>กลับไปเลือกวิธีสแกน</span>
+                </button>
+                <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 flex items-center gap-1">
+                  <Usb className="w-3 h-3" />
+                  <span>TDA3310C2 · SCR3310 v2.0</span>
+                </span>
+              </div>
+
+              {/* Local Agent Connection Card */}
+              <div className="p-3.5 rounded-2xl bg-gradient-to-br from-indigo-50/90 via-blue-50/50 to-white dark:from-indigo-950/40 dark:via-slate-900 dark:to-slate-900 border border-indigo-200 dark:border-indigo-800/70 space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <Cpu className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-slate-900 dark:text-slate-100">
+                      ดึงข้อมูลจากชิปบัตรประชาชน (Local Bridge / Agent)
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed mt-0.5">
+                      เสียบบัตรประชาชนเข้าเครื่องอ่าน แล้วกดดึงข้อมูล (เบราว์เซอร์เชื่อมต่อเครื่องอ่าน CCID ผ่านตัวกลางบน <span className="font-mono font-bold">127.0.0.1</span>)
+                    </p>
+                  </div>
+                </div>
+
+                {/* Preset Pills */}
+                <div className="space-y-1.5">
+                  <label className="block text-[10.5px] font-bold text-slate-700 dark:text-slate-300">
+                    ที่อยู่ตัวกลางเครื่องอ่านบัตร (WebSocket / HTTP Localhost)
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SMART_CARD_AGENT_PRESETS.map((preset) => {
+                      const isActive = agentEndpoint.trim() === preset.url;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            setAgentEndpoint(preset.url);
+                            try {
+                              localStorage.setItem(SMART_CARD_STORAGE_KEY, preset.url);
+                            } catch {
+                              // ignore
+                            }
+                          }}
+                          title={preset.description}
+                          className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border transition-all cursor-pointer ${
+                            isActive
+                              ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                              : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-300'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    type="text"
+                    value={agentEndpoint}
+                    onChange={(e) => setAgentEndpoint(e.target.value)}
+                    placeholder="ว่างไว้ = ค้นหาอัตโนมัติ (หรือระบุเช่น ws://127.0.0.1:8182)"
+                    className="w-full rounded-xl px-3 py-2 text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isReadingCard}
+                  onClick={() => void handleReadSmartCardAgent()}
+                  className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 via-blue-600 to-indigo-700 hover:from-indigo-700 hover:to-blue-700 text-white font-black text-xs flex items-center justify-center gap-2 shadow-md shadow-indigo-600/25 cursor-pointer active:scale-[0.98] transition-all disabled:opacity-60"
+                >
+                  {isReadingCard ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>กำลังเชื่อมต่อเครื่องอ่านบัตรและอ่านชิป...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Cpu className="w-4 h-4" />
+                      <span>ดึงข้อมูลจากเครื่องอ่านบัตรตอนนี้</span>
+                    </>
+                  )}
+                </button>
+
+                {readerError && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 text-[11px] text-rose-800 dark:text-rose-200 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                    <span className="leading-relaxed">{readerError}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Smart Paste Fallback (from any Android / PC Reader App) */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900/70 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setShowSmartPaste((v) => !v);
+                  }}
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
+                >
+                  <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+                    <ClipboardPaste className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <span>วางข้อความที่คัดลอกมาจากแอปอ่านบัตร</span>
+                  </span>
+                  {showSmartPaste ? (
+                    <ChevronUp className="w-4 h-4 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-400" />
+                  )}
+                </button>
+
+                {showSmartPaste && (
+                  <div className="px-3.5 pb-3.5 pt-1 space-y-2 border-t border-slate-100 dark:border-slate-800 animate-fade-in">
+                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                      หากใช้แอปอ่านบัตรบน Android/PC แล้วกดคัดลอกข้อมูล ให้นำมาวางที่นี่เพื่อแยกชื่อ เลข 13 หลัก วันเกิด และที่อยู่อัตโนมัติ
+                    </p>
+                    <textarea
+                      rows={3}
+                      value={pasteInput}
+                      onChange={(e) => setPasteInput(e.target.value)}
+                      placeholder="วางข้อความหรือ JSON จากแอปอ่านบัตรที่นี่..."
+                      className="w-full rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:border-emerald-500 focus:outline-none leading-relaxed"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const clip = await navigator.clipboard.readText();
+                            if (clip) {
+                              setPasteInput(clip);
+                              const parsed = await parseSmartCardRawText(clip);
+                              if (parsed) {
+                                applySmartCardResultToReview(parsed);
+                              }
+                            }
+                          } catch {
+                            setReaderError('เบราว์เซอร์ไม่อนุญาตให้อ่านคลิปบอร์ดอัตโนมัติ กรุณากดค้างเพื่อวางในช่องแทน');
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        วางจากคลิปบอร์ด
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleSmartPasteParse()}
+                        className="flex-1 py-1.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer"
+                      >
+                        แยกข้อมูลใส่แบบฟอร์ม
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Setup Guide for Android Tablet & Windows PC */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-800/50 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setShowBridgeSetupHelp((v) => !v);
+                  }}
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-100/70 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
+                >
+                  <span className="text-[11.5px] font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                    <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                    <span>วิธีตั้งค่าเครื่องอ่าน R&D TDA3310C2 / SCR3310 ครั้งแรก</span>
+                  </span>
+                  {showBridgeSetupHelp ? (
+                    <ChevronUp className="w-4 h-4 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-400" />
+                  )}
+                </button>
+
+                {showBridgeSetupHelp && (
+                  <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-200/70 dark:border-slate-700/70 space-y-2.5 text-[11px] text-slate-600 dark:text-slate-300 animate-fade-in">
+                    <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 space-y-1">
+                      <div className="font-extrabold text-slate-900 dark:text-slate-100">
+                        1. กรณีใช้งานบนแท็บเล็ต / มือถือ Android (USB-C)
+                      </div>
+                      <p className="leading-relaxed text-slate-500 dark:text-slate-400">
+                        Google Chrome บน Android บล็อกการเข้าถึงชิป Smart Card (Class 0x0B) จากหน้าเว็บโดยตรง จึงต้องเปิดแอปตัวกลางบนเครื่อง เช่น <strong>R&D IDW Agent</strong> (จากชุด SDK ของรุ่น TDA3310C2) แล้วเปิดเว็บไซต์นี้ตรงใน Chrome (ไม่ผ่านหน้าต่างฝัง) พร้อมระบุพอร์ต WebSocket ด้านบน หรือใช้ปุ่มวางข้อความจากแอปอ่านบัตรแทน
+                      </p>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 space-y-2">
+                      <div className="font-extrabold text-slate-900 dark:text-slate-100">
+                        2. กรณีเสียบใช้งานบนคอมพิวเตอร์ Windows 10 / 11
+                      </div>
+                      <p className="leading-relaxed text-slate-500 dark:text-slate-400">
+                        เสียบเครื่องอ่าน SCR3310 / TDA3310C2 แล้วดาวน์โหลดสคริปต์ตัวกลางด้านล่าง จากนั้นคลิกขวาเลือก <strong>Run with PowerShell</strong> (ไม่ต้องติดตั้งโปรแกรมเสริม) แล้วกดปุ่มดึงข้อมูลด้านบนได้ทันที
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('success');
+                          downloadWindowsSmartCardBridgeScript();
+                          setBridgeDownloadedToast(true);
+                          window.setTimeout(() => setBridgeDownloadedToast(false), 3500);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/70 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-700 font-bold text-[11px] cursor-pointer transition-colors"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>ดาวน์โหลด Windows Bridge (.ps1)</span>
+                      </button>
+                      {bridgeDownloadedToast && (
+                        <div className="text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">
+                          ✓ ดาวน์โหลด NextCapital-ThaiID-Bridge.ps1 แล้ว
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -664,14 +1048,28 @@ export const IdCardScannerModal: React.FC<Props> = ({
                 </button>
               </div>
 
-              <button
-                type="button"
-                onClick={handleOpenManualFallback}
-                className="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>กรอกข้อมูลบัตรด้วยตนเอง</span>
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setReaderError('');
+                    setStep('reader');
+                  }}
+                  className="py-2 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Cpu className="w-3.5 h-3.5" />
+                  <span>ใช้เครื่องอ่านบัตร</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenManualFallback}
+                  className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>กรอกข้อมูลเอง</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -710,7 +1108,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <span>สแกนข้อมูลเรียบร้อย — โปรดตรวจทานก่อนบันทึก</span>
+                        <span>{dataSourceLabel || 'สแกนข้อมูลเรียบร้อย — โปรดตรวจทานก่อนบันทึก'}</span>
                       </div>
                       {thaiExpiryDisplay && (
                         <div
