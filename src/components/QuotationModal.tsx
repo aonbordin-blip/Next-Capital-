@@ -138,6 +138,7 @@ export const QuotationModal: React.FC<Props> = ({
   const [isGeneratingImage, setIsGeneratingImage] = useState<boolean>(false);
   const [imageSuccessMessage, setImageSuccessMessage] = useState<string | null>(null);
   const [showLineSendModal, setShowLineSendModal] = useState<boolean>(false);
+  const [lineSendMode, setLineSendMode] = useState<'image_and_flex' | 'flex_only'>('image_and_flex');
   const [lineDocBlob, setLineDocBlob] = useState<Blob | null>(null);
   const [isPreparingLineDoc, setIsPreparingLineDoc] = useState<boolean>(false);
   const [lineDocError, setLineDocError] = useState<string>('');
@@ -210,8 +211,17 @@ export const QuotationModal: React.FC<Props> = ({
     }
   };
 
+  const handleOpenLineFlex = () => {
+    setLineSendMode('flex_only');
+    setLineDocBlob(null);
+    setLineDocError('');
+    setIsPreparingLineDoc(false);
+    setShowLineSendModal(true);
+  };
+
   const handleOpenLineSend = async () => {
     if (!exportTemplateRef.current) return;
+    setLineSendMode('image_and_flex');
     setLineDocBlob(null);
     setLineDocError('');
     setIsPreparingLineDoc(true);
@@ -230,6 +240,7 @@ export const QuotationModal: React.FC<Props> = ({
 
   const lineNotifyDetails: LineNotifyDetails = {
     customerName: customerName || 'คุณลูกค้า',
+    customerPhone: customerPhone.trim() || undefined,
     bikeModel: modelName || 'รถจักรยานยนต์',
     bikeModelCode: modelCodeState || undefined,
     dealerName: dealerName || undefined,
@@ -239,14 +250,26 @@ export const QuotationModal: React.FC<Props> = ({
     vehicleFinanceAmount: Math.round(
       result.vehicleFinanceAmount ?? Math.max(0, (result.vehiclePrice || 0) - (result.downAmount || 0))
     ),
-    financeAmount: Math.round(result.financeAmount || 0),
+    financeAmount: result.financeAmount || 0,
     insurancePlanName: cleanPlanNameForLine(result.insurancePlanName),
-    insuranceTotalWithVat: Math.round(result.insuranceTotalWithVat || 0),
+    insuranceBasePremium: Math.round(result.insuranceBasePremium || 0),
+    insuranceVat: result.insuranceVat || 0,
+    insuranceTotalWithVat: result.insuranceTotalWithVat || 0,
+    monthlyInterest: result.monthlyInterest || 0,
+    totalInterest: result.totalInterest || 0,
+    totalBeforeVat: result.totalBeforeVat || 0,
+    vatAmount: result.vatAmount || 0,
+    totalWithVat: result.totalWithVat || 0,
+    registrationFee: Math.round(result.registrationFee || 0),
+    theftInsuranceFee: Math.round(result.theftInsuranceFee || 0),
+    totalDriveAwayCost: Math.round(result.totalDriveAwayCost || 0),
+    rateDisplayText: result.rateDisplayText,
     monthlyInstallment: Math.round(result.monthlyInstallment || 0),
     totalTerms: result.term,
     proposalCode: result.proposalCode,
     officerName: officerNameAndCode,
     docNumber,
+    docDateText: quotationDate,
   };
 
   const handleCopyChatText = async () => {
@@ -1302,12 +1325,12 @@ ${
               </button>
             </div>
 
-            {/* ฟังก์ชั่นส่ง LINE และดาวน์โหลด จัดเรียงให้เป็นระเบียบเท่ากันทุกปุ่ม */}
-            <div className="grid grid-cols-3 gap-1.5 sm:flex sm:items-center sm:justify-center sm:gap-2.5 mt-3 pt-2.5 border-t border-slate-200/70 w-full">
+            {/* ฟังก์ชั่นส่ง LINE Flex, ส่งรูป LINE OA และดาวน์โหลด จัดเรียงให้เป็นระเบียบเท่ากันทุกปุ่ม */}
+            <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-center gap-1.5 sm:gap-2 mt-3 pt-2.5 border-t border-slate-200/70 w-full">
               <button
                 type="button"
                 onClick={handleCopyChatText}
-                className="min-w-0 h-9 sm:h-auto flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 sm:py-2 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-[11px] sm:text-xs font-semibold shadow-2xs transition-all cursor-pointer active:scale-95 overflow-hidden"
+                className="min-w-0 h-9 sm:h-auto flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 sm:py-2 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-[11px] sm:text-xs font-semibold shadow-2xs transition-all cursor-pointer active:scale-95 overflow-hidden"
                 title="คัดลอกข้อความรายละเอียดใบเสนอราคา"
               >
                 {copied ? (
@@ -1325,17 +1348,13 @@ ${
 
               <button
                 type="button"
-                onClick={() => void handleOpenLineSend()}
-                disabled={isGeneratingImage || isPreparingLineDoc}
-                className="min-w-0 h-9 sm:h-auto flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-4 sm:py-2 rounded-xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 text-white text-[11px] sm:text-xs font-extrabold shadow-sm shadow-emerald-600/25 cursor-pointer disabled:opacity-50 active:scale-95 transition-all overflow-hidden"
-                title={
-                  caseRecord?.lineUserId
-                    ? `ส่งใบเสนอราคาเข้า LINE OA ให้คุณ ${caseRecord.lineDisplayName || customerName}`
-                    : 'ส่งรูปใบเสนอราคาเข้า LINE OA ของลูกค้า'
-                }
+                onClick={handleOpenLineFlex}
+                disabled={isGeneratingImage}
+                className="min-w-0 h-9 sm:h-auto flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 sm:py-2 rounded-xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 text-white text-[11px] sm:text-xs font-extrabold shadow-sm shadow-emerald-600/25 cursor-pointer disabled:opacity-50 active:scale-95 transition-all overflow-hidden"
+                title="ส่งการ์ดข้อความ LINE Flex ใบเสนอราคา (ข้อมูลครบเหมือนเอกสารเสนอราคา) ให้ลูกค้า"
               >
-                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                <MarqueeText fitContent>ส่ง LINE OA</MarqueeText>
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <MarqueeText fitContent>ส่ง LINE Flex</MarqueeText>
                 {caseRecord?.lineUserId && (
                   <span className="w-1.5 h-1.5 rounded-full bg-white shadow-xs shrink-0" />
                 )}
@@ -1343,9 +1362,24 @@ ${
 
               <button
                 type="button"
+                onClick={() => void handleOpenLineSend()}
+                disabled={isGeneratingImage || isPreparingLineDoc}
+                className="min-w-0 h-9 sm:h-auto flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 sm:py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] sm:text-xs font-bold shadow-2xs cursor-pointer disabled:opacity-50 active:scale-95 transition-all overflow-hidden"
+                title={
+                  caseRecord?.lineUserId
+                    ? `ส่งรูปภาพใบเสนอราคาเข้า LINE OA ให้คุณ ${caseRecord.lineDisplayName || customerName}`
+                    : 'ส่งรูปภาพใบเสนอราคาเข้า LINE OA ของลูกค้า'
+                }
+              >
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                <MarqueeText fitContent>ส่งรูป LINE OA</MarqueeText>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleDownloadImage}
                 disabled={isGeneratingImage}
-                className="min-w-0 h-9 sm:h-auto flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-4.5 sm:py-2 rounded-xl bg-gradient-to-r from-blue-700 via-indigo-600 to-blue-800 hover:opacity-95 text-white text-[11px] sm:text-xs font-bold shadow-md shadow-blue-700/20 cursor-pointer disabled:opacity-50 active:scale-95 transition-all overflow-hidden"
+                className="min-w-0 h-9 sm:h-auto flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-4 sm:py-2 rounded-xl bg-gradient-to-r from-blue-700 via-indigo-600 to-blue-800 hover:opacity-95 text-white text-[11px] sm:text-xs font-bold shadow-md shadow-blue-700/20 cursor-pointer disabled:opacity-50 active:scale-95 transition-all overflow-hidden"
               >
                 {isGeneratingImage ? (
                   <>
@@ -1533,28 +1567,37 @@ ${
             </MarqueeText>
 
             {/* ปุ่มด้านล่างจัดเรียงให้เป็นระเบียบเท่ากันทุกปุ่ม */}
-            <div className="grid grid-cols-3 gap-1.5 sm:flex sm:items-center sm:justify-center sm:gap-2.5 w-full sm:w-auto">
+            <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-center gap-1.5 sm:gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={onClose}
-                className="min-w-0 h-9 sm:h-auto px-2 sm:px-4 sm:py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors flex items-center justify-center overflow-hidden"
+                className="min-w-0 h-9 sm:h-auto px-2 sm:px-3.5 sm:py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors flex items-center justify-center overflow-hidden"
               >
                 <MarqueeText fitContent>ปิดหน้าต่าง</MarqueeText>
               </button>
               <button
                 type="button"
+                onClick={handleOpenLineFlex}
+                disabled={isGeneratingImage}
+                className="min-w-0 h-9 sm:h-auto flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 sm:py-2 rounded-xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 text-white text-[11px] sm:text-xs font-extrabold shadow-sm shadow-emerald-600/25 cursor-pointer disabled:opacity-50 transition-all active:scale-95 overflow-hidden"
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <MarqueeText fitContent>ส่ง LINE Flex</MarqueeText>
+              </button>
+              <button
+                type="button"
                 onClick={() => void handleOpenLineSend()}
                 disabled={isGeneratingImage || isPreparingLineDoc}
-                className="min-w-0 h-9 sm:h-auto flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-4 sm:py-2 rounded-xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 text-white text-[11px] sm:text-xs font-extrabold shadow-sm shadow-emerald-600/25 cursor-pointer disabled:opacity-50 transition-all active:scale-95 overflow-hidden"
+                className="min-w-0 h-9 sm:h-auto flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 sm:py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] sm:text-xs font-bold shadow-2xs cursor-pointer disabled:opacity-50 transition-all active:scale-95 overflow-hidden"
               >
                 <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                <MarqueeText fitContent>ส่ง LINE OA</MarqueeText>
+                <MarqueeText fitContent>ส่งรูป LINE OA</MarqueeText>
               </button>
               <button
                 type="button"
                 onClick={handleDownloadImage}
                 disabled={isGeneratingImage}
-                className="min-w-0 h-9 sm:h-auto flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-4.5 sm:py-2 rounded-xl bg-gradient-to-r from-blue-700 via-indigo-600 to-blue-800 hover:opacity-95 text-white text-[11px] sm:text-xs font-bold shadow-md shadow-blue-700/20 cursor-pointer disabled:opacity-50 transition-all active:scale-95 overflow-hidden"
+                className="min-w-0 h-9 sm:h-auto flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-4 sm:py-2 rounded-xl bg-gradient-to-r from-blue-700 via-indigo-600 to-blue-800 hover:opacity-95 text-white text-[11px] sm:text-xs font-bold shadow-md shadow-blue-700/20 cursor-pointer disabled:opacity-50 transition-all active:scale-95 overflow-hidden"
               >
                 {isGeneratingImage ? (
                   <>
@@ -1582,6 +1625,7 @@ ${
         imageBlob={lineDocBlob}
         isPreparingImage={isPreparingLineDoc}
         prepareError={lineDocError}
+        initialMode={lineSendMode}
         caseRecord={caseRecord}
         details={lineNotifyDetails}
         onCaseUpdated={onCaseUpdated}

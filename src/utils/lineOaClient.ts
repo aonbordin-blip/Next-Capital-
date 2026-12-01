@@ -38,6 +38,7 @@ export interface LineOaContactRecord {
 
 export interface LineNotifyDetails {
   customerName?: string;
+  customerPhone?: string;
   bikeModel?: string;
   bikeModelCode?: string;
   dealerName?: string;
@@ -51,7 +52,16 @@ export interface LineNotifyDetails {
   vehicleFinanceAmount?: number;
   financeAmount?: number;
   insurancePlanName?: string;
+  insuranceBasePremium?: number;
+  insuranceVat?: number;
   insuranceTotalWithVat?: number;
+  monthlyInterest?: number;
+  totalInterest?: number;
+  totalBeforeVat?: number;
+  vatAmount?: number;
+  totalWithVat?: number;
+  registrationFee?: number;
+  theftInsuranceFee?: number;
   totalDriveAwayCost?: number;
   rateDisplayText?: string;
   proposalCode?: string;
@@ -62,6 +72,7 @@ export interface LineNotifyDetails {
   officerName?: string;
   officerPhone?: string;
   docNumber?: string;
+  docDateText?: string;
   insuranceYears?: number;
 }
 
@@ -195,6 +206,7 @@ export function buildLineNotifyDetailsFromCase(
 
   return {
     customerName,
+    customerPhone: record.customerPhone?.trim() || undefined,
     bikeModel,
     bikeModelCode: resolvedCode,
     dealerName: record.dealerName?.trim() || undefined,
@@ -207,7 +219,12 @@ export function buildLineNotifyDetailsFromCase(
     financeAmount: Math.round(record.snapshot?.financeAmount || 0),
     insurancePlanName,
     insuranceTotalWithVat,
+    totalInterest: record.snapshot?.totalInterest,
+    totalWithVat: record.snapshot?.totalWithVat,
+    rateDisplayText: record.snapshot?.rateDisplayText,
     proposalCode: record.snapshot?.proposalCode || undefined,
+    registrationFee: record.includeDeliveryFees ? record.registrationFee : undefined,
+    theftInsuranceFee: record.includeDeliveryFees ? record.theftInsuranceFee : undefined,
     totalDriveAwayCost: record.includeDeliveryFees
       ? Math.round(record.snapshot?.totalDriveAwayCost || 0)
       : undefined,

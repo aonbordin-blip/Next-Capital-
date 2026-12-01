@@ -40,6 +40,7 @@ export type LineDocumentType = 'approval_cert' | 'quotation' | 'insurance';
 
 export interface LineNotifyDetails {
   customerName?: string;
+  customerPhone?: string;
   bikeModel?: string;
   bikeModelCode?: string;
   dealerName?: string;
@@ -53,7 +54,16 @@ export interface LineNotifyDetails {
   vehicleFinanceAmount?: number;
   financeAmount?: number;
   insurancePlanName?: string;
+  insuranceBasePremium?: number;
+  insuranceVat?: number;
   insuranceTotalWithVat?: number;
+  monthlyInterest?: number;
+  totalInterest?: number;
+  totalBeforeVat?: number;
+  vatAmount?: number;
+  totalWithVat?: number;
+  registrationFee?: number;
+  theftInsuranceFee?: number;
   totalDriveAwayCost?: number;
   rateDisplayText?: string;
   proposalCode?: string;
@@ -64,6 +74,7 @@ export interface LineNotifyDetails {
   officerName?: string;
   officerPhone?: string;
   docNumber?: string;
+  docDateText?: string;
   insuranceYears?: number;
 }
 
@@ -123,6 +134,15 @@ function formatBahtNumber(val?: unknown): string {
   const num = Number(val);
   if (!Number.isFinite(num) || num <= 0) return '0';
   return Math.round(num).toLocaleString('th-TH');
+}
+
+function formatBahtDecimal(val?: unknown): string {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return '0.00';
+  return num.toLocaleString('th-TH', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 }
 
 // ============================================================================
@@ -498,7 +518,19 @@ async function fetchLineUserProfile(
   }
 }
 
-function buildLineFlexRow(label: string, value: string, valueColor = '#0F172A', bold = false) {
+function buildLineFlexRow(
+  label: string,
+  value: string,
+  valueColor = '#0F172A',
+  bold = false,
+  opts?: {
+    labelFlex?: number;
+    valueFlex?: number;
+    labelColor?: string;
+    size?: 'xxs' | 'xs';
+  }
+) {
+  const size = opts?.size || 'xs';
   return {
     type: 'box',
     layout: 'baseline',
@@ -507,18 +539,18 @@ function buildLineFlexRow(label: string, value: string, valueColor = '#0F172A', 
       {
         type: 'text',
         text: label,
-        color: '#64748B',
-        size: 'xs',
-        flex: 4,
+        color: opts?.labelColor || '#64748B',
+        size,
+        flex: opts?.labelFlex ?? 4,
         wrap: true,
       },
       {
         type: 'text',
         text: value || '-',
         color: valueColor,
-        size: 'xs',
+        size,
         weight: bold ? 'bold' : 'regular',
-        flex: 6,
+        flex: opts?.valueFlex ?? 6,
         wrap: true,
         align: 'end',
       },
@@ -1116,39 +1148,457 @@ function buildDocumentFlexMessage(params: {
       rows.push(buildLineFlexRow('ชำระงวดแรก', firstDueDateText, '#0369A1', true));
     }
   } else if (docType === 'quotation') {
-    headerBg = '#1D4ED8';
-    headerEyebrow = 'NEXT CAPITAL · ใบเสนอราคาเช่าซื้อ';
-    headerTitle = bikeModel;
-    footerBg = '#EFF6FF';
-    footerColor = '#1E40AF';
-    altText = `📄 ส่งใบเสนอราคาเช่าซื้อ คุณ${customerName} (${bikeModel}) ค่างวด ${monthlyStr} บาท/เดือน`;
+    const years = Math.floor(totalTerms / 12);
+    const remMonths = totalTerms % 12;
+    const termDurationLabel =
+      years > 0 && remMonths > 0
+        ? `${years} ปี ${remMonths} เดือน`
+        : years > 0
+        ? `${years} ปี`
+        : `${totalTerms} เดือน`;
 
-    rows.push(buildLineFlexRow('ลูกค้า', `คุณ${customerName}`, '#0F172A', true));
-    if (docNumber) rows.push(buildLineFlexRow('เลขที่ใบเสนอราคา', docNumber, '#1D4ED8', true));
-    if (bikeModelCode) rows.push(buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true));
-    if (dealerName) rows.push(buildLineFlexRow('ร้านตัวแทน', dealerName, '#334155'));
-    if (vehiclePriceNum > 0) {
-      rows.push(buildLineFlexRow('ราคารถเงินสด', `${formatBahtNumber(vehiclePriceNum)} บาท`, '#1E293B'));
-    }
-    rows.push(buildLineFlexRow(`เงินดาวน์${downPctText}`, `${formatBahtNumber(downNum)} บาท`, '#0F172A', true));
-    if (netFinanceNum > 0) {
-      rows.push(buildLineFlexRow('ยอดจัดไฟแนนซ์', `${formatBahtNumber(netFinanceNum)} บาท`, '#0369A1', true));
-    }
-    rows.push(
+    const customerPhone = cleanSingleLine(details.customerPhone, 40);
+    const docDateText = cleanSingleLine(details.docDateText, 80);
+    const proposalCode = cleanSingleLine(details.proposalCode, 40);
+    const rateDisplayText = cleanSingleLine(details.rateDisplayText, 80);
+    const rateMatch = rateDisplayText.match(/^([^\(\[]+?)\s*([\(\[].*)$/);
+    const ratePrimaryText = rateMatch ? rateMatch[1].trim() : rateDisplayText;
+    const rateNoteText = rateMatch ? rateMatch[2].trim() : '';
+    const compactPaPlan = (insurancePlanName && insurancePlanName !== 'ไม่รับประกันภัย'
+      ? insurancePlanName
+          .replace(/\(\s*คุ้มครอง\s*(\d+\s*ปี)\s*\)/g, '($1)')
+          .replace(/\s+/g, ' ')
+          .trim()
+      : '');
+    const totalFinanceNum = Number(details.financeAmount || netFinanceNum || 0);
+    const insuranceBaseNum = Number(details.insuranceBasePremium || 0);
+    const insuranceVatNum = Number(details.insuranceVat || 0);
+    const monthlyInterestNum = Number(details.monthlyInterest || 0);
+    const totalInterestNum = Number(details.totalInterest || 0);
+    const totalBeforeVatNum = Number(details.totalBeforeVat || 0);
+    const vatAmountNum = Number(details.vatAmount || 0);
+    const totalWithVatNum = Number(details.totalWithVat || 0);
+    const registrationFeeNum = Number(details.registrationFee || 0);
+    const theftInsuranceNum = Number(details.theftInsuranceFee || 0);
+    const driveAwayNum = Number(details.totalDriveAwayCost || 0);
+
+    const quotationAltText = `📄 ใบเสนอราคาเช่าซื้อ คุณ${customerName} (${bikeModel}${bikeModelCode ? ` · ${bikeModelCode}` : ''}) ค่างวด ${monthlyStr} บาท/เดือน × ${totalTerms} งวด`;
+
+    const quotationBreakdownRows: Array<Record<string, unknown>> = [
+      {
+        type: 'box',
+        layout: 'baseline',
+        spacing: 'sm',
+        contents: [
+          { type: 'text', text: 'รายการ', size: 'xxs', weight: 'bold', color: '#475569', flex: 7 },
+          {
+            type: 'text',
+            text: 'จำนวนเงิน (บาท)',
+            size: 'xxs',
+            weight: 'bold',
+            color: '#475569',
+            flex: 5,
+            align: 'end',
+          },
+        ],
+      },
+      { type: 'separator', color: '#E2E8F0' },
       buildLineFlexRow(
-        'ข้อมูลประกัน',
-        insuranceNum > 0
-          ? insurancePlanName || 'ประกันภัย PA'
-          : insurancePlanName || 'ไม่รับประกันภัย',
-        insuranceNum > 0 ? '#0F766E' : '#64748B',
-        insuranceNum > 0
-      )
-    );
-    if (Number(details.monthlyInstallment || 0) > 0) {
-      rows.push(
-        buildLineFlexRow('ค่างวดต่อเดือน', `${monthlyStr} บาท (${totalTerms} งวด)`, '#047857', true)
+        '1. ราคารถตัวเปล่า',
+        `${formatBahtNumber(vehiclePriceNum)} บ.`,
+        '#0F172A',
+        true,
+        { labelFlex: 7, valueFlex: 5, labelColor: '#334155' }
+      ),
+      buildLineFlexRow(
+        `2. เงินดาวน์${downPctText}`,
+        `- ${formatBahtNumber(downNum)} บ.`,
+        '#047857',
+        true,
+        { labelFlex: 7, valueFlex: 5, labelColor: '#334155' }
+      ),
+      buildLineFlexRow(
+        '3. ยอดจัดเฉพาะตัวรถ',
+        `${formatBahtNumber(netFinanceNum)} บ.`,
+        '#0F172A',
+        true,
+        { labelFlex: 7, valueFlex: 5, labelColor: '#1E293B' }
+      ),
+    ];
+
+    if (insuranceNum > 0) {
+      const paLabel = compactPaPlan
+        ? `• ประกัน PA ${compactPaPlan}`
+        : '• เบี้ยประกัน PA';
+      if (insuranceBaseNum > 0) {
+        quotationBreakdownRows.push(
+          buildLineFlexRow(
+            paLabel,
+            `+${formatBahtNumber(insuranceBaseNum)} บ.`,
+            '#1D4ED8',
+            false,
+            { labelFlex: 7, valueFlex: 5, labelColor: '#1D4ED8', size: 'xxs' }
+          )
+        );
+      }
+      if (insuranceVatNum > 0) {
+        quotationBreakdownRows.push(
+          buildLineFlexRow(
+            '• VAT 7% ประกันภัย',
+            `+${formatBahtDecimal(insuranceVatNum)} บ.`,
+            '#1D4ED8',
+            false,
+            { labelFlex: 7, valueFlex: 5, labelColor: '#1D4ED8', size: 'xxs' }
+          )
+        );
+      }
+      quotationBreakdownRows.push(
+        buildLineFlexRow(
+          insuranceBaseNum > 0
+            ? '+ เบี้ยประกันรวม VAT 7%'
+            : `+ ประกัน PA ${compactPaPlan || ''}`.trim(),
+          `+${formatBahtDecimal(insuranceNum)} บ.`,
+          '#1D4ED8',
+          true,
+          { labelFlex: 7, valueFlex: 5, labelColor: '#1D4ED8', size: 'xxs' }
+        )
+      );
+    } else {
+      quotationBreakdownRows.push(
+        buildLineFlexRow('• ประกันภัย PA', 'ไม่รับประกันภัย', '#64748B', false, {
+          labelFlex: 6,
+          valueFlex: 5,
+          size: 'xxs',
+        })
       );
     }
+
+    quotationBreakdownRows.push(
+      buildLineFlexRow(
+        '4. ยอดจัดไฟแนนซ์รวม',
+        `${formatBahtDecimal(totalFinanceNum)} บ.`,
+        '#1E40AF',
+        true,
+        { labelFlex: 7, valueFlex: 5, labelColor: '#1E40AF' }
+      )
+    );
+
+    if (ratePrimaryText) {
+      quotationBreakdownRows.push(
+        buildLineFlexRow('5. อัตราดอกเบี้ย', ratePrimaryText, '#1D4ED8', true, {
+          labelFlex: 6,
+          valueFlex: 6,
+          labelColor: '#334155',
+        })
+      );
+      if (rateNoteText) {
+        quotationBreakdownRows.push({
+          type: 'text',
+          text: rateNoteText,
+          size: 'xxs',
+          color: '#64748B',
+          align: 'end',
+          wrap: true,
+        });
+      }
+    }
+    if (monthlyInterestNum > 0) {
+      quotationBreakdownRows.push(
+        buildLineFlexRow(
+          '6. ดอกเบี้ยรายเดือน',
+          `${formatBahtDecimal(monthlyInterestNum)} บ.`,
+          '#0F172A',
+          false,
+          { labelFlex: 7, valueFlex: 5, labelColor: '#334155' }
+        )
+      );
+    }
+    if (totalInterestNum > 0) {
+      quotationBreakdownRows.push(
+        buildLineFlexRow(
+          `7. ดอกเบี้ยรวม (${totalTerms} งวด)`,
+          `${formatBahtDecimal(totalInterestNum)} บ.`,
+          '#0F172A',
+          false,
+          { labelFlex: 7, valueFlex: 5, labelColor: '#334155' }
+        )
+      );
+    }
+    if (totalWithVatNum > 0) {
+      quotationBreakdownRows.push(
+        buildLineFlexRow(
+          '8. ยอดรวมทั้งสัญญา',
+          `${formatBahtDecimal(totalWithVatNum)} บ.`,
+          '#0F172A',
+          true,
+          { labelFlex: 7, valueFlex: 5, labelColor: '#1E293B' }
+        )
+      );
+      if (totalBeforeVatNum > 0) {
+        quotationBreakdownRows.push(
+          buildLineFlexRow(
+            '• ยอดรวมก่อน VAT',
+            `${formatBahtDecimal(totalBeforeVatNum)} บ.`,
+            '#64748B',
+            false,
+            { labelFlex: 7, valueFlex: 5, size: 'xxs' }
+          )
+        );
+      }
+      if (vatAmountNum > 0) {
+        quotationBreakdownRows.push(
+          buildLineFlexRow(
+            '• ภาษีมูลค่าเพิ่ม 7%',
+            `${formatBahtDecimal(vatAmountNum)} บ.`,
+            '#64748B',
+            false,
+            { labelFlex: 7, valueFlex: 5, size: 'xxs' }
+          )
+        );
+      }
+    }
+
+    quotationBreakdownRows.push({ type: 'separator', color: '#BFDBFE', margin: 'xs' });
+    quotationBreakdownRows.push(
+      buildLineFlexRow(
+        'ค่างวด/เดือน (รวม VAT 7%)',
+        `${monthlyStr} บ./เดือน`,
+        '#1D4ED8',
+        true,
+        { labelFlex: 7, valueFlex: 5, labelColor: '#1E40AF' }
+      )
+    );
+
+    const quotationBodyContents: Array<Record<string, unknown>> = [
+      {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#EFF6FF',
+        cornerRadius: '14px',
+        paddingAll: '12px',
+        borderWidth: '1px',
+        borderColor: '#BFDBFE',
+        contents: [
+          {
+            type: 'text',
+            text: 'ค่างวดผ่อนชำระต่อเดือน (รวม VAT 7%)',
+            size: 'xxs',
+            color: '#1D4ED8',
+            weight: 'bold',
+            align: 'center',
+          },
+          {
+            type: 'text',
+            text: `฿${monthlyStr} / เดือน`,
+            size: 'xxl',
+            color: '#1E3A8A',
+            weight: 'bold',
+            align: 'center',
+            margin: 'xs',
+          },
+          {
+            type: 'text',
+            text: `ระยะเวลาผ่อน ${totalTerms} งวด (${termDurationLabel})`,
+            size: 'xs',
+            color: '#2563EB',
+            weight: 'bold',
+            align: 'center',
+            margin: 'xs',
+          },
+        ],
+      },
+      {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#F8FAFC',
+        cornerRadius: '12px',
+        paddingAll: '10px',
+        borderWidth: '1px',
+        borderColor: '#E2E8F0',
+        spacing: 'xs',
+        margin: 'md',
+        contents: [
+          buildLineFlexRow('ลูกค้า', `คุณ${customerName}`, '#0F172A', true, {
+            labelFlex: 4,
+            valueFlex: 7,
+          }),
+          ...(customerPhone
+            ? [buildLineFlexRow('เบอร์โทร', customerPhone, '#334155', false, { labelFlex: 4, valueFlex: 7 })]
+            : []),
+          buildLineFlexRow('รุ่นรถ', bikeModel, '#1D4ED8', true, { labelFlex: 4, valueFlex: 7 }),
+          ...(bikeModelCode
+            ? [buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true, { labelFlex: 4, valueFlex: 7 })]
+            : []),
+          ...(proposalCode
+            ? [buildLineFlexRow('รหัสข้อเสนอ', proposalCode, '#0F172A', true, { labelFlex: 4, valueFlex: 7 })]
+            : []),
+          ...(dealerName
+            ? [buildLineFlexRow('ร้านตัวแทน', dealerName, '#334155', false, { labelFlex: 4, valueFlex: 7 })]
+            : []),
+        ],
+      },
+      {
+        type: 'box',
+        layout: 'vertical',
+        spacing: 'xs',
+        margin: 'md',
+        contents: quotationBreakdownRows,
+      },
+    ];
+
+    if (registrationFeeNum > 0 || theftInsuranceNum > 0) {
+      quotationBodyContents.push({
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#F8FAFC',
+        cornerRadius: '12px',
+        paddingAll: '10px',
+        borderWidth: '1px',
+        borderColor: '#CBD5E1',
+        spacing: 'xs',
+        margin: 'md',
+        contents: [
+          {
+            type: 'text',
+            text: 'สรุปเงินเตรียมพร้อมออกรถ (วันรับรถ)',
+            size: 'xs',
+            weight: 'bold',
+            color: '#1E293B',
+          },
+          buildLineFlexRow('• เงินดาวน์', `${formatBahtNumber(downNum)} บาท`, '#334155', false, {
+            labelFlex: 7,
+            valueFlex: 5,
+            size: 'xxs',
+          }),
+          ...(registrationFeeNum > 0
+            ? [
+                buildLineFlexRow(
+                  '• ค่าจดทะเบียน + พ.ร.บ.',
+                  `${formatBahtNumber(registrationFeeNum)} บาท`,
+                  '#334155',
+                  false,
+                  { labelFlex: 7, valueFlex: 5, size: 'xxs' }
+                ),
+              ]
+            : []),
+          ...(theftInsuranceNum > 0
+            ? [
+                buildLineFlexRow(
+                  '• ประกันรถหาย',
+                  `${formatBahtNumber(theftInsuranceNum)} บาท`,
+                  '#334155',
+                  false,
+                  { labelFlex: 7, valueFlex: 5, size: 'xxs' }
+                ),
+              ]
+            : []),
+          { type: 'separator', color: '#E2E8F0', margin: 'xs' },
+          buildLineFlexRow(
+            'รวมเงินวันออกรถสุทธิ',
+            `${formatBahtNumber(driveAwayNum)} บาท`,
+            '#1D4ED8',
+            true,
+            { labelFlex: 7, valueFlex: 5, labelColor: '#1E40AF' }
+          ),
+        ],
+      });
+    }
+
+    if (customText) {
+      quotationBodyContents.push({ type: 'separator', margin: 'md' });
+      quotationBodyContents.push({
+        type: 'text',
+        text: customText.slice(0, 1200),
+        size: 'xs',
+        color: '#334155',
+        wrap: true,
+        margin: 'md',
+      });
+    }
+
+    const quotationOfficerText = officerName
+      ? `ผู้เสนอราคา: ${officerName}${officerPhone ? ` (${officerPhone})` : ''}`
+      : 'บมจ. เน็กซ์ แคปปิตอล (Next Capital)';
+
+    return {
+      type: 'flex',
+      altText: quotationAltText.slice(0, 390),
+      contents: {
+        type: 'bubble',
+        size: 'mega',
+        header: {
+          type: 'box',
+          layout: 'vertical',
+          backgroundColor: '#1D4ED8',
+          paddingAll: '16px',
+          contents: [
+            {
+              type: 'text',
+              text: 'Next Capital',
+              color: '#DBEAFE',
+              size: 'xxs',
+              weight: 'bold',
+              wrap: true,
+            },
+            {
+              type: 'text',
+              text: 'ใบเสนอราคาเช่าซื้อรถจักรยานยนต์',
+              color: '#FFFFFF',
+              size: 'md',
+              weight: 'bold',
+              margin: 'xs',
+              wrap: true,
+            },
+            ...(docNumber || docDateText
+              ? [
+                  {
+                    type: 'text',
+                    text: `${docNumber ? `เลขที่ ${docNumber}` : ''}${
+                      docNumber && docDateText ? ' · ' : ''
+                    }${docDateText || ''}`,
+                    color: '#BFDBFE',
+                    size: 'xxs',
+                    margin: 'xs',
+                    wrap: true,
+                  },
+                ]
+              : []),
+          ],
+        },
+        body: {
+          type: 'box',
+          layout: 'vertical',
+          paddingAll: '14px',
+          contents: quotationBodyContents,
+        },
+        footer: {
+          type: 'box',
+          layout: 'vertical',
+          paddingAll: '12px',
+          backgroundColor: '#EFF6FF',
+          spacing: 'xs',
+          contents: [
+            {
+              type: 'text',
+              text: quotationOfficerText,
+              size: 'xxs',
+              weight: 'bold',
+              color: '#1E40AF',
+              align: 'center',
+              wrap: true,
+            },
+            {
+              type: 'text',
+              text: '* ยอดจริงอาจเปลี่ยนแปลงตามผลการอนุมัติสินเชื่อ Next Capital',
+              size: 'xxs',
+              color: '#475569',
+              align: 'center',
+              wrap: true,
+            },
+          ],
+        },
+      },
+    };
   } else {
     headerBg = '#4338CA';
     headerEyebrow = 'NEXT CAPITAL × LOCKTON · ประกันภัย PA';

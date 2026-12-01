@@ -106,12 +106,14 @@ import { InsuranceDocModal } from './components/InsuranceDocModal';
 import { EirInfoModal } from './components/EirInfoModal';
 import { SavedCasesModal } from './components/SavedCasesModal';
 import { LineOaModal } from './components/LineOaModal';
+import { LineSendDocumentModal } from './components/LineSendDocumentModal';
 import { LineNotifyDetails } from './utils/lineOaClient';
 import {
   getSavedCases,
   saveCaseRecord,
   formatThaiShortDateWithTime,
   formatThaiFullDocumentDate,
+  resolveCaseDocumentDateAndTime,
 } from './utils/savedCasesStorage';
 import { InstallAppBanner } from './components/InstallAppBanner';
 import { BikeModelCodeInput } from './components/BikeModelCodeInput';
@@ -735,6 +737,7 @@ export default function App() {
   });
   const [showSharePreview, setShowSharePreview] = useState<boolean>(false);
   const [showLineQuoteModal, setShowLineQuoteModal] = useState<boolean>(false);
+  const [showQuotationFlexModal, setShowQuotationFlexModal] = useState<boolean>(false);
 
   const handleShareStyleChange = (style: 'card' | 'compare' | 'compact') => {
     triggerHaptic('light');
@@ -4617,6 +4620,35 @@ export default function App() {
               </button>
             </div>
 
+            {/* Direct Quotation LINE Flex Button (Matching Quotation Document 1:1) */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('medium');
+                setShowQuotationFlexModal(true);
+              }}
+              className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 active:scale-[0.99] text-white font-extrabold text-xs sm:text-sm flex items-center justify-between gap-2.5 shadow-md shadow-emerald-600/20 cursor-pointer border border-white/25 transition-all"
+              title="ส่งข้อความ LINE Flex แจ้งใบเสนอราคา (ข้อมูลครบเหมือนเอกสารเสนอราคา) ให้ลูกค้า"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                  <MessageCircle className="w-4.5 h-4.5 text-white" />
+                </div>
+                <div className="text-left min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="truncate">ส่งข้อความ LINE Flex แจ้งใบเสนอราคาให้ลูกค้า</span>
+                    <span className="px-2 py-0.5 rounded-md bg-white/20 text-[10px] font-black tracking-wide shrink-0">
+                      LINE Flex
+                    </span>
+                  </div>
+                  <p className="text-[10.5px] text-emerald-50/90 font-normal truncate mt-0.5">
+                    แสดงรายละเอียดครบเหมือนเอกสารใบเสนอราคา (ราคารถ, ดาวน์, ยอดจัด, ดอกเบี้ย, ค่างวด)
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-white shrink-0" />
+            </button>
+
             {/* Page 4 Tool & Report Cards: 2 Boxes Per Row (opens as popup modal on click) */}
             <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 items-stretch">
               {/* DV Case Approval Box */}
@@ -5166,6 +5198,7 @@ export default function App() {
 
         const quotePayload: LineNotifyDetails = {
           customerName: customerName.trim() || undefined,
+          customerPhone: customerPhone.trim() || undefined,
           bikeModel: bikeLabel,
           bikeModelCode: resolvedCode || undefined,
           dealerName: dealerName.trim() || undefined,
@@ -5175,18 +5208,28 @@ export default function App() {
           downAmount: Math.round(currentCalculation.downAmount),
           downPercent: currentCalculation.downPercent,
           vehicleFinanceAmount: Math.round(currentCalculation.vehicleFinanceAmount),
-          financeAmount: Math.round(currentCalculation.financeAmount),
+          financeAmount: currentCalculation.financeAmount,
           insurancePlanName:
             currentCalculation.insuranceTotalWithVat > 0
               ? cleanPlanNameForLine(currentCalculation.insurancePlanName)
               : 'ไม่รับประกันภัย',
+          insuranceBasePremium: Math.round(currentCalculation.insuranceBasePremium || 0),
+          insuranceVat: currentCalculation.insuranceVat || 0,
           insuranceTotalWithVat:
             currentCalculation.insuranceTotalWithVat > 0
-              ? Math.round(currentCalculation.insuranceTotalWithVat)
+              ? currentCalculation.insuranceTotalWithVat
               : undefined,
+          monthlyInterest: currentCalculation.monthlyInterest || 0,
+          totalInterest: currentCalculation.totalInterest || 0,
+          totalBeforeVat: currentCalculation.totalBeforeVat || 0,
+          vatAmount: currentCalculation.vatAmount || 0,
+          totalWithVat: currentCalculation.totalWithVat || 0,
+          registrationFee: includeDeliveryFees ? Math.round(currentCalculation.registrationFee || 0) : 0,
+          theftInsuranceFee: includeDeliveryFees ? Math.round(currentCalculation.theftInsuranceFee || 0) : 0,
           totalDriveAwayCost: includeDeliveryFees
             ? Math.round(currentCalculation.totalDriveAwayCost)
             : undefined,
+          rateDisplayText: currentCalculation.rateDisplayText,
           proposalCode: currentCalculation.proposalCode,
           officerName: officerName.trim() || undefined,
         };
@@ -5204,6 +5247,76 @@ export default function App() {
               setCasesRevision((v) => v + 1);
             }}
             onNotify={(msg) => triggerToast(msg)}
+          />
+        );
+      })()}
+
+      {/* Direct Quotation LINE Flex Modal (Matching Quotation Document 1:1) */}
+      {showQuotationFlexModal && (() => {
+        const resolvedCode = (bikeModelCode || selectedBike?.code || '').trim();
+        const bikeLabel = selectedBike
+          ? selectedBike.name
+          : resolvedBikeModelName
+          ? resolvedBikeModelName
+          : resolvedCode
+          ? `รุ่นรหัส ${resolvedCode}`
+          : 'รถจักรยานยนต์';
+        const docMeta = resolveCaseDocumentDateAndTime(activeCaseRecord);
+        const docNumber = `QT-${docMeta.ddmmyyyyBE}-${docMeta.hhmm}`;
+        const quotationFlexDetails: LineNotifyDetails = {
+          customerName: customerName.trim() || 'คุณลูกค้า',
+          customerPhone: customerPhone.trim() || undefined,
+          bikeModel: bikeLabel,
+          bikeModelCode: resolvedCode || undefined,
+          dealerName: dealerName.trim() || undefined,
+          vehiclePrice: Math.round(currentCalculation.vehiclePrice || currentCalculation.baseVehiclePrice),
+          downAmount: Math.round(currentCalculation.downAmount),
+          downPercent: currentCalculation.downPercent,
+          vehicleFinanceAmount: Math.round(currentCalculation.vehicleFinanceAmount),
+          financeAmount: currentCalculation.financeAmount,
+          insurancePlanName:
+            currentCalculation.insuranceTotalWithVat > 0
+              ? cleanPlanNameForLine(currentCalculation.insurancePlanName)
+              : 'ไม่รับประกันภัย',
+          insuranceBasePremium: Math.round(currentCalculation.insuranceBasePremium || 0),
+          insuranceVat: currentCalculation.insuranceVat || 0,
+          insuranceTotalWithVat: currentCalculation.insuranceTotalWithVat || 0,
+          monthlyInterest: currentCalculation.monthlyInterest || 0,
+          totalInterest: currentCalculation.totalInterest || 0,
+          totalBeforeVat: currentCalculation.totalBeforeVat || 0,
+          vatAmount: currentCalculation.vatAmount || 0,
+          totalWithVat: currentCalculation.totalWithVat || 0,
+          registrationFee: includeDeliveryFees ? Math.round(currentCalculation.registrationFee || 0) : 0,
+          theftInsuranceFee: includeDeliveryFees ? Math.round(currentCalculation.theftInsuranceFee || 0) : 0,
+          totalDriveAwayCost: includeDeliveryFees
+            ? Math.round(currentCalculation.totalDriveAwayCost)
+            : Math.round(currentCalculation.downAmount),
+          rateDisplayText: currentCalculation.rateDisplayText,
+          monthlyInstallment: Math.round(currentCalculation.monthlyInstallment),
+          totalTerms: currentCalculation.term,
+          proposalCode: currentCalculation.proposalCode,
+          officerName: officerDisplay,
+          docNumber,
+          docDateText: docMeta.formattedDateLong,
+        };
+
+        return (
+          <LineSendDocumentModal
+            isOpen={showQuotationFlexModal}
+            onClose={() => setShowQuotationFlexModal(false)}
+            docType="quotation"
+            docTitle="ใบเสนอราคาเช่าซื้อรถจักรยานยนต์"
+            docNumber={docNumber}
+            imageBlob={null}
+            isPreparingImage={false}
+            initialMode="flex_only"
+            caseRecord={activeCaseRecord}
+            details={quotationFlexDetails}
+            onCaseUpdated={() => {
+              setSavedCasesCount(getSavedCases().length);
+              setCasesRevision((v) => v + 1);
+            }}
+            onSentSuccess={(msg) => triggerToast(msg)}
           />
         );
       })()}

@@ -42,6 +42,7 @@ interface Props {
   imageBlob: Blob | null;
   isPreparingImage: boolean;
   prepareError?: string;
+  initialMode?: 'image_and_flex' | 'flex_only';
   caseRecord?: SavedCaseRecord | null;
   details: LineNotifyDetails;
   onCaseUpdated?: (updatedList: SavedCaseRecord[]) => void;
@@ -71,6 +72,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
   imageBlob,
   isPreparingImage,
   prepareError = '',
+  initialMode = 'image_and_flex',
   caseRecord = null,
   details,
   onCaseUpdated,
@@ -95,8 +97,10 @@ export const LineSendDocumentModal: React.FC<Props> = ({
   const [isLookingUpManual, setIsLookingUpManual] = useState(false);
   const [linkToCase, setLinkToCase] = useState(true);
 
+  const [sendMode, setSendMode] = useState<'image_and_flex' | 'flex_only'>(initialMode);
   const [attachSummaryCard, setAttachSummaryCard] = useState(true);
   const [customNote, setCustomNote] = useState('');
+  const [hasEditedNote, setHasEditedNote] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [sendError, setSendError] = useState('');
   const [previewUrl, setPreviewUrl] = useState<string>('');
@@ -129,10 +133,14 @@ export const LineSendDocumentModal: React.FC<Props> = ({
     setManualUserId('');
     setSearchQuery('');
     setLinkToCase(true);
+    setSendMode(initialMode);
     setAttachSummaryCard(true);
+    setHasEditedNote(false);
     setSendError('');
-    setCustomNote(buildDefaultDocumentNoteText(docType, details));
-  }, [isOpen, caseRecord?.id, caseRecord?.lineUserId, docType]);
+    setCustomNote(
+      initialMode === 'flex_only' ? '' : buildDefaultDocumentNoteText(docType, details)
+    );
+  }, [isOpen, caseRecord?.id, caseRecord?.lineUserId, docType, initialMode]);
 
   // Fetch status
   useEffect(() => {
@@ -367,40 +375,417 @@ export const LineSendDocumentModal: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Document Thumbnail Preview */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs">
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <FileImage className="w-4 h-4 text-emerald-600" />
-                <span>ตัวอย่างรูปเอกสารที่จะส่งให้ลูกค้า</span>
-              </span>
-              {imageBlob && (
-                <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  PNG • {formatDocSizeKb(imageBlob)}
-                </span>
-              )}
-            </div>
-
-            {isPreparingImage ? (
-              <div className="h-36 rounded-xl bg-slate-100 border border-dashed border-slate-300 flex flex-col items-center justify-center gap-2 text-xs text-slate-600">
-                <Loader2 className="w-5 h-5 text-emerald-600 animate-spin" />
-                <span className="font-semibold">กำลังสร้างรูปภาพเอกสารความละเอียดสูง...</span>
-              </div>
-            ) : prepareError ? (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{prepareError}</span>
-              </div>
-            ) : previewUrl ? (
-              <div className="rounded-xl bg-slate-100 border border-slate-200 p-2 flex justify-center max-h-52 overflow-hidden">
-                <img
-                  src={previewUrl}
-                  alt={docTitle}
-                  className="max-h-48 w-auto object-contain rounded-lg shadow-xs border border-slate-200 bg-white"
-                />
-              </div>
-            ) : null}
+          {/* Send Mode Selector (Flex Card vs Image + Flex) */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-200/75 border border-slate-200">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setSendMode('flex_only');
+                if (!hasEditedNote) setCustomNote('');
+              }}
+              className={`py-2 px-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                sendMode === 'flex_only'
+                  ? 'bg-gradient-to-r from-[#06C755] to-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">ส่งการ์ด LINE Flex</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setSendMode('image_and_flex');
+                if (!hasEditedNote) setCustomNote(buildDefaultDocumentNoteText(docType, details));
+              }}
+              className={`py-2 px-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                sendMode === 'image_and_flex'
+                  ? 'bg-white text-emerald-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileImage className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">ส่งรูปเอกสาร + การ์ด</span>
+            </button>
           </div>
+
+          {/* Preview Area: Live LINE Flex Card Preview OR Document PNG Thumbnail */}
+          {sendMode === 'flex_only' ? (
+            docType === 'quotation' ? (
+              (() => {
+                const customerNameVal = details.customerName?.trim() || 'คุณลูกค้า';
+                const customerPhoneVal = details.customerPhone?.trim() || '';
+                const bikeModelVal = details.bikeModel?.trim() || 'รถจักรยานยนต์';
+                const bikeModelCodeVal = details.bikeModelCode?.trim() || '';
+                const dealerVal = details.dealerName?.trim() || '';
+                const docDateVal = details.docDateText?.trim() || '';
+                const proposalCodeVal = details.proposalCode?.trim() || '';
+                const rateDisplayVal = details.rateDisplayText?.trim() || '';
+                const rateMatch = rateDisplayVal.match(/^([^\(\[]+?)\s*([\(\[].*)$/);
+                const ratePrimaryVal = rateMatch ? rateMatch[1].trim() : rateDisplayVal;
+                const rateNoteVal = rateMatch ? rateMatch[2].trim() : '';
+                const rawPlan = details.insurancePlanName?.trim() || '';
+                const compactPaPlan =
+                  rawPlan && rawPlan !== 'ไม่รับประกันภัย'
+                    ? rawPlan
+                        .replace(/\(\s*คุ้มครอง\s*(\d+\s*ปี)\s*\)/g, '($1)')
+                        .replace(/\s+/g, ' ')
+                        .trim()
+                    : '';
+                const officerVal = details.officerName?.trim() || '';
+                const totalTermsVal = Math.max(1, Math.round(details.totalTerms || 36));
+                const years = Math.floor(totalTermsVal / 12);
+                const remMonths = totalTermsVal % 12;
+                const termDurationLabel =
+                  years > 0 && remMonths > 0
+                    ? `${years} ปี ${remMonths} เดือน`
+                    : years > 0
+                    ? `${years} ปี`
+                    : `${totalTermsVal} เดือน`;
+
+                const fmtInt = (n?: number) => Math.round(Number(n || 0)).toLocaleString('th-TH');
+                const fmtDec = (n?: number) =>
+                  Number(n || 0).toLocaleString('th-TH', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  });
+
+                const vehiclePriceNum = Number(details.vehiclePrice || 0);
+                const downNum = Number(details.downAmount || 0);
+                const vehicleFinanceNum = Number(
+                  details.vehicleFinanceAmount ?? Math.max(0, vehiclePriceNum - downNum)
+                );
+                const totalFinanceNum = Number(details.financeAmount || vehicleFinanceNum || 0);
+                const insBaseNum = Number(details.insuranceBasePremium || 0);
+                const insVatNum = Number(details.insuranceVat || 0);
+                const insTotalNum = Number(details.insuranceTotalWithVat || 0);
+                const monthlyIntNum = Number(details.monthlyInterest || 0);
+                const totalIntNum = Number(details.totalInterest || 0);
+                const totalBeforeVatNum = Number(details.totalBeforeVat || 0);
+                const vatAmountNum = Number(details.vatAmount || 0);
+                const totalWithVatNum = Number(details.totalWithVat || 0);
+                const regFeeNum = Number(details.registrationFee || 0);
+                const theftFeeNum = Number(details.theftInsuranceFee || 0);
+                const driveAwayNum = Number(details.totalDriveAwayCost || 0);
+                const downPctStr =
+                  typeof details.downPercent === 'number' && Number.isFinite(details.downPercent)
+                    ? ` (${details.downPercent.toFixed(1)}%)`
+                    : '';
+                const trimmedNote = customNote.trim();
+
+                return (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between px-0.5">
+                      <span className="text-[11px] font-extrabold text-blue-700 flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>ตัวอย่างการ์ด LINE Flex ใบเสนอราคา (ตรงกับที่ลูกค้าได้รับ)</span>
+                      </span>
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-sm bg-white text-xs">
+                      {/* Flex Header */}
+                      <div className="p-4 bg-[#1D4ED8] text-white">
+                        <div className="text-[10px] font-bold text-[#DBEAFE]">
+                          Next Capital
+                        </div>
+                        <div className="text-[15px] font-bold text-white mt-1 leading-snug">
+                          ใบเสนอราคาเช่าซื้อรถจักรยานยนต์
+                        </div>
+                        {(docNumber || docDateVal) && (
+                          <div className="text-[10.5px] text-[#BFDBFE] mt-1">
+                            {docNumber ? `เลขที่ ${docNumber}` : ''}
+                            {docNumber && docDateVal ? ' · ' : ''}
+                            {docDateVal}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Flex Body */}
+                      <div className="p-3.5 bg-white space-y-3 text-xs tabular-nums">
+                        {/* Monthly Highlight */}
+                        <div className="rounded-[14px] p-3 text-center border border-[#BFDBFE] bg-[#EFF6FF]">
+                          <span className="text-[10px] font-bold text-[#1D4ED8] block">
+                            ค่างวดผ่อนชำระต่อเดือน (รวม VAT 7%)
+                          </span>
+                          <span className="text-[22px] font-bold text-[#1E3A8A] block mt-0.5 leading-tight">
+                            ฿{fmtInt(details.monthlyInstallment)} / เดือน
+                          </span>
+                          <span className="text-[11.5px] font-bold text-[#2563EB] block mt-0.5">
+                            ระยะเวลาผ่อน {totalTermsVal} งวด ({termDurationLabel})
+                          </span>
+                        </div>
+
+                        {/* Customer & Vehicle Card */}
+                        <div className="rounded-xl p-2.5 bg-[#F8FAFC] border border-[#E2E8F0] space-y-1.5">
+                          <div className="flex items-baseline justify-between gap-3">
+                            <span className="text-[#64748B] shrink-0">ลูกค้า</span>
+                            <span className="font-bold text-[#0F172A] text-right">
+                              คุณ{customerNameVal}
+                            </span>
+                          </div>
+                          {customerPhoneVal && (
+                            <div className="flex items-baseline justify-between gap-3">
+                              <span className="text-[#64748B] shrink-0">เบอร์โทร</span>
+                              <span className="text-[#334155] text-right">{customerPhoneVal}</span>
+                            </div>
+                          )}
+                          <div className="flex items-baseline justify-between gap-3">
+                            <span className="text-[#64748B] shrink-0">รุ่นรถ</span>
+                            <span className="font-bold text-[#1D4ED8] text-right">{bikeModelVal}</span>
+                          </div>
+                          {bikeModelCodeVal && (
+                            <div className="flex items-baseline justify-between gap-3">
+                              <span className="text-[#64748B] shrink-0">รหัสรุ่น</span>
+                              <span className="font-bold text-[#0F172A] text-right">
+                                {bikeModelCodeVal}
+                              </span>
+                            </div>
+                          )}
+                          {proposalCodeVal && (
+                            <div className="flex items-baseline justify-between gap-3">
+                              <span className="text-[#64748B] shrink-0">รหัสข้อเสนอ</span>
+                              <span className="font-bold text-[#0F172A] text-right">
+                                {proposalCodeVal}
+                              </span>
+                            </div>
+                          )}
+                          {dealerVal && (
+                            <div className="flex items-baseline justify-between gap-3">
+                              <span className="text-[#64748B] shrink-0">ร้านตัวแทน</span>
+                              <span className="text-[#334155] text-right">{dealerVal}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Breakdown Table */}
+                        <div className="space-y-1.5">
+                          <div className="flex items-baseline justify-between gap-3 pb-1 border-b border-slate-200 text-[10.5px] font-bold text-[#475569]">
+                            <span>รายการ</span>
+                            <span>จำนวนเงิน (บาท)</span>
+                          </div>
+                          <div className="flex items-baseline justify-between gap-3">
+                            <span className="text-[#334155]">1. ราคารถตัวเปล่า</span>
+                            <span className="font-bold text-[#0F172A] text-right shrink-0">
+                              {fmtInt(vehiclePriceNum)} บ.
+                            </span>
+                          </div>
+                          <div className="flex items-baseline justify-between gap-3">
+                            <span className="text-[#334155]">2. เงินดาวน์{downPctStr}</span>
+                            <span className="font-bold text-[#047857] text-right shrink-0">
+                              - {fmtInt(downNum)} บ.
+                            </span>
+                          </div>
+                          <div className="flex items-baseline justify-between gap-3">
+                            <span className="text-[#1E293B]">3. ยอดจัดเฉพาะตัวรถ</span>
+                            <span className="font-bold text-[#0F172A] text-right shrink-0">
+                              {fmtInt(vehicleFinanceNum)} บ.
+                            </span>
+                          </div>
+
+                          {insTotalNum > 0 ? (
+                            <>
+                              {insBaseNum > 0 && (
+                                <div className="flex items-baseline justify-between gap-2 text-[11px] text-[#1D4ED8]">
+                                  <span>
+                                    {compactPaPlan
+                                      ? `• ประกัน PA ${compactPaPlan}`
+                                      : '• เบี้ยประกัน PA'}
+                                  </span>
+                                  <span className="text-right shrink-0">+{fmtInt(insBaseNum)} บ.</span>
+                                </div>
+                              )}
+                              {insVatNum > 0 && (
+                                <div className="flex items-baseline justify-between gap-2 text-[11px] text-[#1D4ED8]">
+                                  <span>• VAT 7% ประกันภัย</span>
+                                  <span className="text-right shrink-0">+{fmtDec(insVatNum)} บ.</span>
+                                </div>
+                              )}
+                              <div className="flex items-baseline justify-between gap-2 text-[11px] font-bold text-[#1D4ED8]">
+                                <span>
+                                  {insBaseNum > 0
+                                    ? '+ เบี้ยประกันรวม VAT 7%'
+                                    : `+ ประกัน PA ${compactPaPlan || ''}`.trim()}
+                                </span>
+                                <span className="text-right shrink-0">+{fmtDec(insTotalNum)} บ.</span>
+                              </div>
+                            </>
+                          ) : (
+                            <div className="flex items-baseline justify-between gap-2 text-[11px] text-[#64748B]">
+                              <span>• ประกันภัย PA</span>
+                              <span className="text-right shrink-0">ไม่รับประกันภัย</span>
+                            </div>
+                          )}
+
+                          <div className="flex items-baseline justify-between gap-3">
+                            <span className="font-semibold text-[#1E40AF]">4. ยอดจัดไฟแนนซ์รวม</span>
+                            <span className="font-bold text-[#1E40AF] text-right shrink-0">
+                              {fmtDec(totalFinanceNum)} บ.
+                            </span>
+                          </div>
+                          {ratePrimaryVal && (
+                            <div className="space-y-0.5">
+                              <div className="flex items-baseline justify-between gap-3">
+                                <span className="text-[#334155]">5. อัตราดอกเบี้ย</span>
+                                <span className="font-bold text-[#1D4ED8] text-right shrink-0">
+                                  {ratePrimaryVal}
+                                </span>
+                              </div>
+                              {rateNoteVal && (
+                                <div className="text-[10.5px] text-[#64748B] text-right">
+                                  {rateNoteVal}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                          {monthlyIntNum > 0 && (
+                            <div className="flex items-baseline justify-between gap-3">
+                              <span className="text-[#334155]">6. ดอกเบี้ยรายเดือน</span>
+                              <span className="text-[#0F172A] text-right shrink-0">
+                                {fmtDec(monthlyIntNum)} บ.
+                              </span>
+                            </div>
+                          )}
+                          {totalIntNum > 0 && (
+                            <div className="flex items-baseline justify-between gap-3">
+                              <span className="text-[#334155]">
+                                7. ดอกเบี้ยรวม ({totalTermsVal} งวด)
+                              </span>
+                              <span className="text-[#0F172A] text-right shrink-0">
+                                {fmtDec(totalIntNum)} บ.
+                              </span>
+                            </div>
+                          )}
+                          {totalWithVatNum > 0 && (
+                            <>
+                              <div className="flex items-baseline justify-between gap-3">
+                                <span className="text-[#1E293B]">8. ยอดรวมทั้งสัญญา</span>
+                                <span className="font-bold text-[#0F172A] text-right shrink-0">
+                                  {fmtDec(totalWithVatNum)} บ.
+                                </span>
+                              </div>
+                              {totalBeforeVatNum > 0 && (
+                                <div className="flex items-baseline justify-between gap-3 text-[10.5px] text-[#64748B]">
+                                  <span>• ยอดรวมก่อน VAT</span>
+                                  <span className="text-right shrink-0">
+                                    {fmtDec(totalBeforeVatNum)} บ.
+                                  </span>
+                                </div>
+                              )}
+                              {vatAmountNum > 0 && (
+                                <div className="flex items-baseline justify-between gap-3 text-[10.5px] text-[#64748B]">
+                                  <span>• ภาษีมูลค่าเพิ่ม 7%</span>
+                                  <span className="text-right shrink-0">
+                                    {fmtDec(vatAmountNum)} บ.
+                                  </span>
+                                </div>
+                              )}
+                            </>
+                          )}
+                          <div className="pt-1.5 mt-1 border-t border-[#BFDBFE] flex items-baseline justify-between gap-3 font-bold text-[#1D4ED8]">
+                            <span>ค่างวด/เดือน (รวม VAT 7%)</span>
+                            <span className="text-right shrink-0">
+                              {fmtInt(details.monthlyInstallment)} บ./เดือน
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Drive-away Summary */}
+                        {(regFeeNum > 0 || theftFeeNum > 0) && (
+                          <div className="rounded-xl p-2.5 bg-[#F8FAFC] border border-[#CBD5E1] space-y-1 text-[11px]">
+                            <div className="font-bold text-[#1E293B]">
+                              สรุปเงินเตรียมพร้อมออกรถ (วันรับรถ)
+                            </div>
+                            <div className="flex items-baseline justify-between text-[#334155]">
+                              <span>• เงินดาวน์</span>
+                              <span>{fmtInt(downNum)} บาท</span>
+                            </div>
+                            {regFeeNum > 0 && (
+                              <div className="flex items-baseline justify-between text-[#334155]">
+                                <span>• ค่าจดทะเบียน + พ.ร.บ.</span>
+                                <span>{fmtInt(regFeeNum)} บาท</span>
+                              </div>
+                            )}
+                            {theftFeeNum > 0 && (
+                              <div className="flex items-baseline justify-between text-[#334155]">
+                                <span>• ประกันรถหาย</span>
+                                <span>{fmtInt(theftFeeNum)} บาท</span>
+                              </div>
+                            )}
+                            <div className="pt-1 border-t border-slate-200 flex items-baseline justify-between font-bold text-[#1D4ED8]">
+                              <span>รวมเงินวันออกรถสุทธิ</span>
+                              <span>{fmtInt(driveAwayNum)} บาท</span>
+                            </div>
+                          </div>
+                        )}
+
+                        {trimmedNote && (
+                          <div className="pt-2 border-t border-slate-200 text-xs text-[#334155] leading-relaxed whitespace-pre-wrap">
+                            {trimmedNote}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Flex Footer */}
+                      <div className="px-3 py-2.5 text-center bg-[#EFF6FF] space-y-0.5">
+                        <div className="text-[10.5px] font-bold text-[#1E40AF]">
+                          {officerVal
+                            ? `ผู้เสนอราคา: ${officerVal}`
+                            : 'บมจ. เน็กซ์ แคปปิตอล (Next Capital)'}
+                        </div>
+                        <div className="text-[10px] text-[#475569]">
+                          * ยอดจริงอาจเปลี่ยนแปลงตามผลการอนุมัติสินเชื่อ Next Capital
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()
+            ) : (
+              <div className="bg-white rounded-2xl border border-slate-200 p-3.5 text-xs text-slate-600 flex items-center gap-2.5">
+                <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>
+                  พร้อมส่งการ์ดสรุปข้อมูล <strong className="text-slate-900">{docTitle}</strong>{' '}
+                  รูปแบบ LINE Flex Message ให้ลูกค้าทันที
+                </span>
+              </div>
+            )
+          ) : (
+            <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <FileImage className="w-4 h-4 text-emerald-600" />
+                  <span>ตัวอย่างรูปเอกสารที่จะส่งให้ลูกค้า</span>
+                </span>
+                {imageBlob && (
+                  <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    PNG • {formatDocSizeKb(imageBlob)}
+                  </span>
+                )}
+              </div>
+
+              {isPreparingImage ? (
+                <div className="h-36 rounded-xl bg-slate-100 border border-dashed border-slate-300 flex flex-col items-center justify-center gap-2 text-xs text-slate-600">
+                  <Loader2 className="w-5 h-5 text-emerald-600 animate-spin" />
+                  <span className="font-semibold">กำลังสร้างรูปภาพเอกสารความละเอียดสูง...</span>
+                </div>
+              ) : prepareError ? (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{prepareError}</span>
+                </div>
+              ) : previewUrl ? (
+                <div className="rounded-xl bg-slate-100 border border-slate-200 p-2 flex justify-center max-h-52 overflow-hidden">
+                  <img
+                    src={previewUrl}
+                    alt={docTitle}
+                    className="max-h-48 w-auto object-contain rounded-lg shadow-xs border border-slate-200 bg-white"
+                  />
+                </div>
+              ) : null}
+            </div>
+          )}
 
           {/* Recipient Section */}
           <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-2xs space-y-3">
@@ -598,28 +983,39 @@ export const LineSendDocumentModal: React.FC<Props> = ({
 
           {/* Options & Custom Note */}
           <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-2xs space-y-2.5">
-            <label className="flex items-center justify-between gap-2 cursor-pointer select-none">
-              <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-emerald-600" />
-                <span>แนบการ์ดสรุปข้อมูลสวยๆ (LINE Flex) คู่กับรูปเอกสาร</span>
-              </span>
-              <input
-                type="checkbox"
-                checked={attachSummaryCard}
-                onChange={(e) => setAttachSummaryCard(e.target.checked)}
-                className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-              />
-            </label>
+            {sendMode === 'image_and_flex' && (
+              <label className="flex items-center justify-between gap-2 cursor-pointer select-none">
+                <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-emerald-600" />
+                  <span>แนบการ์ดสรุปข้อมูลสวยๆ (LINE Flex) คู่กับรูปเอกสาร</span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={attachSummaryCard}
+                  onChange={(e) => setAttachSummaryCard(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                />
+              </label>
+            )}
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                ข้อความแจ้งลูกค้าเพิ่มเติม (แก้ไขได้ตามต้องการ):
+                {sendMode === 'flex_only'
+                  ? 'หมายเหตุเพิ่มเติมท้ายการ์ด LINE Flex (เว้นว่างได้):'
+                  : 'ข้อความแจ้งลูกค้าเพิ่มเติม (แก้ไขได้ตามต้องการ):'}
               </label>
               <textarea
                 rows={2}
                 value={customNote}
-                onChange={(e) => setCustomNote(e.target.value)}
-                placeholder="พิมพ์ข้อความแจ้งลูกค้าเพิ่มเติม..."
+                onChange={(e) => {
+                  setHasEditedNote(true);
+                  setCustomNote(e.target.value);
+                }}
+                placeholder={
+                  sendMode === 'flex_only'
+                    ? 'พิมพ์หมายเหตุเพิ่มเติมถึงลูกค้า (ถ้ามี)...'
+                    : 'พิมพ์ข้อความแจ้งลูกค้าเพิ่มเติม...'
+                }
                 className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500 focus:bg-white resize-none"
               />
             </div>
@@ -632,7 +1028,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                 <span>{sendError}</span>
               </div>
-              {effectiveRecipientId && (
+              {effectiveRecipientId && sendMode === 'image_and_flex' && (
                 <div className="flex justify-end">
                   <button
                     type="button"
@@ -661,20 +1057,24 @@ export const LineSendDocumentModal: React.FC<Props> = ({
 
           <button
             type="button"
-            onClick={() => void executeSend(false)}
+            onClick={() => void executeSend(sendMode === 'flex_only')}
             disabled={
               isSending ||
-              isPreparingImage ||
-              !imageBlob ||
+              (sendMode === 'image_and_flex' && (isPreparingImage || !imageBlob)) ||
               !user ||
               !effectiveRecipientId
             }
-            className="flex-1 sm:flex-initial px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-md shadow-emerald-600/25 cursor-pointer disabled:opacity-50 transition-all active:scale-95"
+            className="flex-1 sm:flex-initial px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-md shadow-emerald-600/25 cursor-pointer disabled:opacity-50 transition-all active:scale-95"
           >
             {isSending ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>กำลังส่งเข้า LINE OA...</span>
+              </>
+            ) : sendMode === 'flex_only' ? (
+              <>
+                <Sparkles className="w-4 h-4" />
+                <span>ส่งการ์ด LINE Flex ทันที</span>
               </>
             ) : (
               <>
