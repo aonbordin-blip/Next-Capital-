@@ -1204,7 +1204,7 @@ function buildDocumentFlexMessage(params: {
       },
       { type: 'separator', color: '#E2E8F0' },
       buildLineFlexRow(
-        '1. ราคารถตัวเปล่า',
+        '1. ราคาตัวรถ',
         `${formatBahtNumber(vehiclePriceNum)} บ.`,
         '#0F172A',
         true,

@@ -566,7 +566,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
                             <span>จำนวนเงิน (บาท)</span>
                           </div>
                           <div className="flex items-baseline justify-between gap-3">
-                            <span className="text-[#334155]">1. ราคารถตัวเปล่า</span>
+                            <span className="text-[#334155]">1. ราคาตัวรถ</span>
                             <span className="font-bold text-[#0F172A] text-right shrink-0">
                               {fmtInt(vehiclePriceNum)} บ.
                             </span>

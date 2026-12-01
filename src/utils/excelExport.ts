@@ -446,7 +446,7 @@ export function exportAmortizationToExcel(result: CalculationResult): string {
   const summaryAoA: (string | number)[][] = [
     ['รายการ', 'รายละเอียด / จำนวน'],
     ['ข้อเสนอ (Proposal)', `${result.proposalName} (${result.proposalCode})`],
-    ['ราคารถตัวเปล่า (บาท)', Math.round(result.baseVehiclePrice)],
+    ['ราคาตัวรถ (บาท)', Math.round(result.baseVehiclePrice)],
     ['เงินดาวน์ (บาท)', Math.round(result.downAmount)],
     ['ยอดจัดไฟแนนซ์รวม (บาท)', Number(result.financeAmount.toFixed(2))],
     ['อัตราดอกเบี้ย', result.rateDisplayText],

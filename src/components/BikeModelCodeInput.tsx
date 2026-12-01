@@ -484,7 +484,7 @@ export const BikeModelCodeInput: React.FC<Props> = ({
                   <div>
                     <label className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 mb-1">
                       <DollarSign className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                      <span>ราคารถตัวเปล่า / ราคา Max Tax (บาท) *</span>
+                      <span>ราคาตัวรถ / ราคา Max Tax (บาท) *</span>
                     </label>
                     <div className="relative">
                       <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-slate-400 dark:text-slate-500 text-sm">

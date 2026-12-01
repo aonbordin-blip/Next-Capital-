@@ -667,7 +667,7 @@ ${
                 lineHeight: '1.4',
               }}
             >
-              1. ราคารถตัวเปล่า (Base Vehicle Price)
+              1. ราคาตัวรถ (Base Vehicle Price)
             </td>
             <td
               style={{

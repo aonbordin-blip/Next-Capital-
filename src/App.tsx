@@ -3335,7 +3335,7 @@ export default function App() {
                 <div>
                   <div className="flex justify-between items-center mb-1">
                     <label className="text-[11px] text-slate-600 dark:text-slate-300 font-semibold">
-                      ราคารถตัวเปล่า (บาท) *
+                      ราคาตัวรถ (บาท) *
                     </label>
                     {currentCalculation.insuranceTotalWithVat > 0 && (
                       <span className="text-[10px] font-bold text-blue-700 dark:text-sky-300 bg-blue-50 dark:bg-sky-950/70 px-2 py-0.5 rounded-full border border-blue-200 dark:border-sky-700/60">
