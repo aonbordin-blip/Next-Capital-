@@ -2859,6 +2859,35 @@ export const SavedCasesModal: React.FC<Props> = ({
                     </button>
                   </div>
 
+                  {/* Rejected Workflow: Manual LINE OA Notification Only (No Auto-Send) */}
+                  {detailCase.approvalStatus === 'rejected' && (
+                    <div className="p-3 rounded-xl bg-rose-50/75 dark:bg-rose-950/35 border border-rose-200/80 dark:border-rose-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-fade-in">
+                      <div className="space-y-0.5 min-w-0">
+                        <span className="text-xs font-black text-rose-900 dark:text-rose-200 block">
+                          แจ้งผลไม่ผ่านอนุมัติผ่าน LINE OA (ส่งด้วยตนเอง)
+                        </span>
+                        <span className="text-[10.5px] text-rose-700/85 dark:text-rose-300/85 block">
+                          ระบบจะไม่ส่งข้อความอัตโนมัติ คุณสามารถเลือกเหตุผลและคำแนะนำสุภาพก่อนกดส่งเองได้
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          setLineModalState({
+                            caseId: detailCase.id,
+                            tab: detailCase.lineUserId ? 'send' : 'link',
+                            messageType: 'rejection',
+                          });
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs shrink-0 active:scale-95 transition-all"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>ส่งแจ้งผลไม่ผ่าน + เหตุผล</span>
+                      </button>
+                    </div>
+                  )}
+
                   {/* Approved Workflow: Delivery, Dates, Due Date, Engine/Chassis, Certificate */}
                   {detailCase.approvalStatus === 'approved' && (
                     <div className="space-y-3 pt-3 border-t border-slate-200/70 dark:border-slate-800 animate-fade-in">
@@ -3643,6 +3672,8 @@ export const SavedCasesModal: React.FC<Props> = ({
                           <span className="text-[10.5px] text-slate-500 dark:text-slate-400 block truncate">
                             {detailCase.lineLastNotifySummary
                               ? `${detailCase.lineLastNotifySummary}${detailCase.lineLastNotifiedAt ? ` · ${formatThaiDateTime(detailCase.lineLastNotifiedAt)}` : ''}`
+                              : detailCase.approvalStatus === 'rejected'
+                              ? 'พร้อมส่งแจ้งผลไม่ผ่านพร้อมเหตุผลสุภาพ (ส่งด้วยตนเอง)'
                               : 'พร้อมส่งข้อความแจ้งเตือนค่างวด / แจ้งผลอนุมัติ'}
                           </span>
                         </div>
@@ -3658,6 +3689,8 @@ export const SavedCasesModal: React.FC<Props> = ({
                               messageType:
                                 detailCase.approvalStatus === 'approved'
                                   ? 'payment_reminder'
+                                  : detailCase.approvalStatus === 'rejected'
+                                  ? 'rejection'
                                   : 'approval',
                             });
                           }}

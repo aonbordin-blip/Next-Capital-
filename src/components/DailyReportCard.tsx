@@ -55,7 +55,13 @@ const QUICK_FINANCE_PRESETS = [
 
 const DEALER_PRESETS = [
   'ป.ยานยนต์(สนญ.)',
-  'ป.ยานยนต์',
+  'ป.ยานยนต์ (อัสสัม)',
+  'ป.ยานยนต์ (เก้ากิโล)',
+  'ป.ยานยนต์ (วังหิน)',
+  'ป.ยานยนต์ (ชากค้า)',
+  'ป.ยานยนต์ (ไร่กล้วย)',
+  'ป.ยานยนต์ (อ่าวอุดม)',
+  'SS เครือสหพัฒน์',
   'แสงชัย',
   'เตชะพาณิชย์',
   'สหพานิช',
@@ -402,7 +408,7 @@ export const DailyReportCard: React.FC<Props> = ({
 
             <div className="flex items-center gap-1 flex-wrap">
               <span className="text-[10px] text-indigo-700 font-medium">เพิ่มด่วน:</span>
-              {DEALER_PRESETS.slice(0, 4).map((p) => (
+              {DEALER_PRESETS.slice(0, 8).map((p) => (
                 <button
                   key={p}
                   type="button"

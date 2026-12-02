@@ -45,6 +45,7 @@ import {
   LineOaContactRecord,
   LineOaStatus,
   lookupLineOaProfile,
+  REJECTION_REASON_PRESETS,
   resolveCaseBikeModelCode,
   sendLineOaMessage,
 } from '../utils/lineOaClient';
@@ -126,6 +127,7 @@ export const LineOaModal: React.FC<Props> = ({
   const [dueDateText, setDueDateText] = useState<string>(initialDueDateText || '');
   const [modelCodeOverride, setModelCodeOverride] = useState<string>('');
   const [isOverdue, setIsOverdue] = useState<boolean>(initialIsOverdue);
+  const [rejectionReason, setRejectionReason] = useState<string>('');
   const [sendAsFlex, setSendAsFlex] = useState<boolean>(true);
   const [customText, setCustomText] = useState<string>('');
   const [hasEditedCustomText, setHasEditedCustomText] = useState<boolean>(false);
@@ -159,6 +161,9 @@ export const LineOaModal: React.FC<Props> = ({
     setMessageType(initialMessageType);
     setInstallmentNo(initialInstallmentNo || 1);
     setIsOverdue(Boolean(initialIsOverdue));
+    const defaultRejReason =
+      initialMessageType === 'rejection' ? REJECTION_REASON_PRESETS[0].text : '';
+    setRejectionReason(defaultRejReason);
     setSendAsFlex(initialMessageType !== 'custom');
     setHasEditedCustomText(false);
     setSendError('');
@@ -166,8 +171,11 @@ export const LineOaModal: React.FC<Props> = ({
     const useFlexDefault = initialMessageType !== 'custom';
     if (quoteDetails) {
       const merged = caseRecord
-        ? buildLineNotifyDetailsFromCase(caseRecord, quoteDetails)
-        : quoteDetails;
+        ? buildLineNotifyDetailsFromCase(caseRecord, {
+            ...quoteDetails,
+            rejectionReason: defaultRejReason || undefined,
+          })
+        : { ...quoteDetails, rejectionReason: defaultRejReason || undefined };
       setModelCodeOverride(merged.bikeModelCode?.trim() || '');
       setDueDateText(initialDueDateText || merged.firstDueDateText || '');
       setCustomText(useFlexDefault ? '' : buildDefaultLineMessageText(initialMessageType, merged));
@@ -176,6 +184,7 @@ export const LineOaModal: React.FC<Props> = ({
         installmentNo: initialInstallmentNo || 1,
         dueDateText: initialDueDateText || undefined,
         isOverdue: Boolean(initialIsOverdue),
+        rejectionReason: defaultRejReason || undefined,
       });
       setModelCodeOverride(baseDetails.bikeModelCode?.trim() || resolveCaseBikeModelCode(caseRecord) || '');
       setDueDateText(initialDueDateText || baseDetails.firstDueDateText || '');
@@ -241,12 +250,14 @@ export const LineOaModal: React.FC<Props> = ({
   // Update preview default text when user changes message type / installment unless manually edited
   const currentDetails = useMemo<LineNotifyDetails>(() => {
     const trimmedCode = modelCodeOverride.trim() || undefined;
+    const trimmedReason = rejectionReason.trim() || undefined;
     if (quoteDetails) {
       const base = caseRecord
         ? buildLineNotifyDetailsFromCase(caseRecord, {
             installmentNo,
             dueDateText: dueDateText.trim() || undefined,
             isOverdue,
+            rejectionReason: trimmedReason,
             ...quoteDetails,
             bikeModelCode: trimmedCode,
           })
@@ -254,6 +265,7 @@ export const LineOaModal: React.FC<Props> = ({
             installmentNo,
             dueDateText: dueDateText.trim() || undefined,
             isOverdue,
+            rejectionReason: trimmedReason,
             ...quoteDetails,
             bikeModelCode: trimmedCode,
           };
@@ -264,9 +276,10 @@ export const LineOaModal: React.FC<Props> = ({
       installmentNo,
       dueDateText: dueDateText.trim() || undefined,
       isOverdue,
+      rejectionReason: trimmedReason,
       bikeModelCode: trimmedCode,
     });
-  }, [caseRecord, quoteDetails, installmentNo, dueDateText, isOverdue, modelCodeOverride]);
+  }, [caseRecord, quoteDetails, installmentNo, dueDateText, isOverdue, modelCodeOverride, rejectionReason]);
 
   useEffect(() => {
     if (!hasSendContext || hasEditedCustomText) return;
@@ -422,6 +435,8 @@ export const LineOaModal: React.FC<Props> = ({
           ? `แจ้งเตือนค่างวดที่ ${installmentNo}`
           : messageType === 'approval'
           ? 'แจ้งผลอนุมัติ'
+          : messageType === 'rejection'
+          ? 'แจ้งผลไม่ผ่านอนุมัติ'
           : messageType === 'delivery'
           ? 'แจ้งนัดรับรถ / งวดแรก'
           : 'ส่งข้อความทั่วไป';
@@ -973,6 +988,7 @@ export const LineOaModal: React.FC<Props> = ({
                               { id: 'installment_quote', label: 'สรุปค่างวด' },
                               { id: 'payment_reminder', label: 'แจ้งเตือนค่างวด' },
                               { id: 'approval', label: 'แจ้งผลอนุมัติ' },
+                              { id: 'rejection', label: 'แจ้งผลไม่ผ่าน' },
                               { id: 'delivery', label: 'แจ้งนัดรับรถ/งวดแรก' },
                               { id: 'custom', label: 'ข้อความทั่วไป' },
                             ]) as { id: LineNotifyType; label: string }[]
@@ -983,13 +999,18 @@ export const LineOaModal: React.FC<Props> = ({
                           onClick={() => {
                             triggerHaptic('light');
                             setMessageType(opt.id);
+                            if (opt.id === 'rejection' && !rejectionReason.trim()) {
+                              setRejectionReason(REJECTION_REASON_PRESETS[0].text);
+                            }
                             setSendAsFlex(opt.id !== 'custom');
                             setHasEditedCustomText(false);
                             setSendError('');
                           }}
                           className={`px-2.5 py-2 rounded-xl text-[11px] font-extrabold border transition-all cursor-pointer ${
                             messageType === opt.id
-                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                              ? opt.id === 'rejection'
+                                ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                                : 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                               : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
                           }`}
                         >
@@ -1089,6 +1110,74 @@ export const LineOaModal: React.FC<Props> = ({
                             {isOverdue ? 'สถานะ: ค้างชำระ (!)' : 'สถานะ: แจ้งเตือนปกติ'}
                           </button>
                         </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Rejection Reason Selector (Manual Only, Polite & Constructive Presets) */}
+                  {messageType === 'rejection' && (
+                    <div className="p-3 rounded-2xl bg-rose-50/75 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-800/60 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-[11px] font-extrabold text-rose-900 dark:text-rose-200">
+                          เลือกเหตุผล / แนวทางแจ้งลูกค้าอย่างสุภาพ (ส่งด้วยตนเอง)
+                        </span>
+                        <span className="text-[10px] font-semibold text-rose-700/80 dark:text-rose-300/80">
+                          ไม่ส่งอัตโนมัติ
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {REJECTION_REASON_PRESETS.map((preset) => {
+                          const isSelected = rejectionReason.trim() === preset.text;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('light');
+                                setRejectionReason(preset.text);
+                                setHasEditedCustomText(false);
+                              }}
+                              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'bg-rose-600 text-white border-rose-600 shadow-2xs'
+                                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-rose-200/90 dark:border-rose-800/70 hover:bg-rose-100/70 dark:hover:bg-rose-900/40'
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[10.5px] font-bold text-slate-700 dark:text-slate-200">
+                            ข้อความเหตุผลและคำแนะนำที่จะส่งให้ลูกค้า (แก้ไขเพิ่มเติมได้)
+                          </label>
+                          {rejectionReason && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRejectionReason('');
+                                setHasEditedCustomText(false);
+                              }}
+                              className="text-[10px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                            >
+                              ล้างเหตุผล
+                            </button>
+                          )}
+                        </div>
+                        <textarea
+                          rows={3}
+                          value={rejectionReason}
+                          onChange={(e) => {
+                            setRejectionReason(e.target.value);
+                            setHasEditedCustomText(false);
+                          }}
+                          placeholder="เลือกเหตุผลด้านบน หรือพิมพ์เหตุผลพร้อมคำแนะนำสุภาพ เช่น แนะนำเพิ่มเงินดาวน์ / ยื่นเอกสารรายได้เพิ่มเติม..."
+                          className="w-full p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800/70 text-xs font-medium text-slate-900 dark:text-white leading-relaxed outline-none focus:border-rose-500"
+                        />
                       </div>
                     </div>
                   )}
@@ -1320,6 +1409,82 @@ export const LineOaModal: React.FC<Props> = ({
 
                                 <div className="px-3 py-3 text-center text-[10.5px] bg-[#F0FDF4] text-[#166534]">
                                   {officerFooter || 'สามารถติดต่อร้านตัวแทนเพื่อนัดวันรับรถได้เลยครับ'}
+                                </div>
+                              </div>
+                            );
+                          }
+
+                          if (messageType === 'rejection') {
+                            const reasonText =
+                              rejectionReason.trim() ||
+                              'คุณสมบัติหรือข้อมูลประกอบการพิจารณายังไม่สอดคล้องกับเงื่อนไขของบริษัทในรอบนี้';
+                            return (
+                              <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-sm bg-white text-xs">
+                                <div className="p-4 bg-[#475569] text-white">
+                                  <div className="text-[10px] font-bold text-[#E2E8F0]">
+                                    NEXT CAPITAL · แจ้งผลการพิจารณา
+                                  </div>
+                                  <div className="text-[15px] font-bold text-white mt-1 leading-snug">
+                                    แจ้งผลการพิจารณาสินเชื่อ
+                                  </div>
+                                </div>
+
+                                <div className="p-4 bg-white space-y-2 text-xs tabular-nums">
+                                  <div className="flex items-baseline justify-between gap-3">
+                                    <span className="text-[#64748B] shrink-0">ลูกค้า</span>
+                                    <span className="font-bold text-[#0F172A] text-right">
+                                      คุณ{customerName}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-baseline justify-between gap-3">
+                                    <span className="text-[#64748B] shrink-0">ผลการพิจารณา</span>
+                                    <span className="font-bold text-[#BE123C] text-right">
+                                      ยังไม่ผ่านการอนุมัติในรอบนี้
+                                    </span>
+                                  </div>
+                                  <div className="flex items-baseline justify-between gap-3">
+                                    <span className="text-[#64748B] shrink-0">รุ่นรถ</span>
+                                    <span className="font-bold text-[#1E293B] text-right">
+                                      {bikeModel}
+                                    </span>
+                                  </div>
+                                  {bikeModelCode && (
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">รหัสรุ่น</span>
+                                      <span className="font-bold text-[#0F172A] text-right">
+                                        {bikeModelCode}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {currentDetails.dealerName && (
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">ร้านตัวแทน</span>
+                                      <span className="text-[#334155] text-right">
+                                        {currentDetails.dealerName}
+                                      </span>
+                                    </div>
+                                  )}
+
+                                  <div className="p-3 rounded-xl bg-[#FFF1F2] border border-[#FECDD3] space-y-1 mt-2">
+                                    <span className="text-[10px] font-bold text-[#9F1239] block">
+                                      เหตุผลประกอบการพิจารณา / แนวทางเพิ่มเติม
+                                    </span>
+                                    <p className="text-xs text-[#334155] leading-relaxed whitespace-pre-wrap">
+                                      {reasonText}
+                                    </p>
+                                  </div>
+
+                                  {trimmedNote && (
+                                    <div className="pt-2.5 mt-2.5 border-t border-slate-200 text-xs text-[#334155] leading-relaxed whitespace-pre-wrap">
+                                      {trimmedNote}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="px-3 py-3 text-center text-[10.5px] bg-[#F8FAFC] text-[#475569]">
+                                  {officerFooter
+                                    ? `${officerFooter} · ยินดีให้คำปรึกษาเพื่อยื่นใหม่ครับ`
+                                    : 'ขอขอบคุณที่ไว้วางใจ Next Capital หากต้องการปรึกษาแนวทางเพิ่มเติมทักแชทได้เลยครับ'}
                                 </div>
                               </div>
                             );

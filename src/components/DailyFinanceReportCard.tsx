@@ -268,7 +268,13 @@ export function normalizeFinanceName(name: string): string {
 
 export const COMMON_DEALER_SUGGESTIONS = [
   'ป.ยานยนต์(สนญ.)',
-  'ป.ยานยนต์ (สาขา)',
+  'ป.ยานยนต์ (อัสสัม)',
+  'ป.ยานยนต์ (เก้ากิโล)',
+  'ป.ยานยนต์ (วังหิน)',
+  'ป.ยานยนต์ (ชากค้า)',
+  'ป.ยานยนต์ (ไร่กล้วย)',
+  'ป.ยานยนต์ (อ่าวอุดม)',
+  'SS เครือสหพัฒน์',
   'SS ศรีราชา',
   'แสงชัยพาณิชย์',
   'มิตรยนต์',
@@ -1058,7 +1064,7 @@ export function DailyFinanceReportCard({
                   <div className="flex items-center gap-1 flex-wrap">
                     <span className="text-[9px] text-slate-400 dark:text-slate-500 font-medium">ชื่อแนะนำ:</span>
                     {activeDealerName?.trim() &&
-                      !COMMON_DEALER_SUGGESTIONS.slice(0, 4).includes(activeDealerName.trim()) && (
+                      !COMMON_DEALER_SUGGESTIONS.includes(activeDealerName.trim()) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1075,7 +1081,7 @@ export function DailyFinanceReportCard({
                           {activeDealerName.trim()}
                         </button>
                       )}
-                    {COMMON_DEALER_SUGGESTIONS.slice(0, 4).map((sug) => (
+                    {COMMON_DEALER_SUGGESTIONS.map((sug) => (
                       <button
                         key={sug}
                         type="button"

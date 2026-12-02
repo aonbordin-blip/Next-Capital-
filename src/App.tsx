@@ -3107,9 +3107,9 @@ export default function App() {
                     </button>
                   )}
                 </div>
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium shrink-0">เลือกด่วน:</span>
-                  {COMMON_DEALER_SUGGESTIONS.slice(0, 5).map((preset) => {
+                  {COMMON_DEALER_SUGGESTIONS.map((preset) => {
                     const isSelected = dealerName.trim() === preset;
                     return (
                       <button

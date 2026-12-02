@@ -32,6 +32,7 @@ export interface LineOaContactRecord {
 export type LineNotifyType =
   | 'payment_reminder'
   | 'approval'
+  | 'rejection'
   | 'delivery'
   | 'installment_quote'
   | 'custom';
@@ -76,6 +77,7 @@ export interface LineNotifyDetails {
   docNumber?: string;
   docDateText?: string;
   insuranceYears?: number;
+  rejectionReason?: string;
 }
 
 interface VerifiedFirebaseUser {
@@ -575,9 +577,14 @@ function buildLineMessagesPayload(params: {
   const monthlyStr = formatBahtNumber(details.monthlyInstallment);
 
   if (!sendAsFlex || messageType === 'custom') {
-    const fallbackText =
-      customText ||
-      `สวัสดีคุณ ${customerName} แจ้งข้อมูลสัญญาเช่าซื้อรถจักรยานยนต์ ${bikeDisplay} จาก Next Capital`;
+    const reasonText = cleanText(details.rejectionReason, 600);
+    const defaultFallback =
+      messageType === 'rejection'
+        ? `เรียนคุณ${customerName} ขอแจ้งผลการพิจารณาสินเชื่อรถจักรยานยนต์ ${bikeDisplay} ในรอบนี้ยังไม่ผ่านการอนุมัติครับ${
+            reasonText ? `\nเหตุผล/แนวทาง: ${reasonText}` : ''
+          }\nขอขอบคุณที่ไว้วางใจ Next Capital หากต้องการปรึกษาแนวทางเพิ่มเติมสามารถทักแชทสอบถามเจ้าหน้าที่ได้ตลอดครับ`
+        : `สวัสดีคุณ ${customerName} แจ้งข้อมูลสัญญาเช่าซื้อรถจักรยานยนต์ ${bikeDisplay} จาก Next Capital`;
+    const fallbackText = customText || defaultFallback;
     return [
       {
         type: 'text',
@@ -784,6 +791,134 @@ function buildLineMessagesPayload(params: {
                 text: footerLine,
                 size: 'xxs',
                 color: '#166534',
+                align: 'center',
+                wrap: true,
+              },
+            ],
+          },
+        },
+      },
+    ];
+  }
+
+  if (messageType === 'rejection') {
+    const rejectionReason =
+      cleanText(details.rejectionReason, 600) ||
+      'คุณสมบัติหรือข้อมูลประกอบการพิจารณายังไม่สอดคล้องกับเงื่อนไขของบริษัทในรอบนี้';
+    const totalTerms =
+      typeof details.totalTerms === 'number' && Number.isFinite(details.totalTerms)
+        ? Math.max(1, Math.round(details.totalTerms))
+        : 36;
+    const altText = `แจ้งผลการพิจารณาสินเชื่อ คุณ${customerName} (${bikeDisplay}) — ยังไม่ผ่านการอนุมัติในรอบนี้`;
+
+    const rows: Array<Record<string, unknown>> = [
+      buildLineFlexRow('ลูกค้า', `คุณ${customerName}`, '#0F172A', true),
+      buildLineFlexRow('ผลการพิจารณา', 'ยังไม่ผ่านการอนุมัติในรอบนี้', '#BE123C', true),
+      buildLineFlexRow('รุ่นรถ', bikeModel, '#1E293B', true),
+      ...(bikeModelCode ? [buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true)] : []),
+      ...(dealerName ? [buildLineFlexRow('ร้านตัวแทน', dealerName, '#334155')] : []),
+      ...(details.downAmount !== undefined
+        ? [
+            buildLineFlexRow(
+              'เงื่อนไขที่ยื่น',
+              `ดาวน์ ${formatBahtNumber(details.downAmount)} บ. (${totalTerms} งวด)`,
+              '#475569'
+            ),
+          ]
+        : []),
+      {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#FFF1F2',
+        borderColor: '#FECDD3',
+        borderWidth: '1px',
+        cornerRadius: '12px',
+        paddingAll: '12px',
+        margin: 'md',
+        contents: [
+          {
+            type: 'text',
+            text: 'เหตุผลประกอบการพิจารณา / แนวทางเพิ่มเติม',
+            size: 'xxs',
+            weight: 'bold',
+            color: '#9F1239',
+          },
+          {
+            type: 'text',
+            text: rejectionReason,
+            size: 'xs',
+            color: '#334155',
+            wrap: true,
+            margin: 'xs',
+          },
+        ],
+      },
+    ];
+
+    if (customText) {
+      rows.push({ type: 'separator', margin: 'md' });
+      rows.push({
+        type: 'text',
+        text: customText.slice(0, 1200),
+        size: 'xs',
+        color: '#334155',
+        wrap: true,
+        margin: 'md',
+      });
+    }
+
+    const footerLine = officerName
+      ? `เจ้าหน้าที่ผู้ดูแล: ${officerName}${officerPhone ? ` (${officerPhone})` : ''} · ยินดีให้คำปรึกษาเพื่อยื่นใหม่ครับ`
+      : 'ขอขอบคุณที่ไว้วางใจ Next Capital หากต้องการปรึกษาแนวทางเพิ่มเติมทักแชทได้เลยครับ';
+
+    return [
+      {
+        type: 'flex',
+        altText: altText.slice(0, 390),
+        contents: {
+          type: 'bubble',
+          size: 'mega',
+          header: {
+            type: 'box',
+            layout: 'vertical',
+            backgroundColor: '#475569',
+            paddingAll: '16px',
+            contents: [
+              {
+                type: 'text',
+                text: 'NEXT CAPITAL · แจ้งผลการพิจารณา',
+                color: '#E2E8F0',
+                size: 'xxs',
+                weight: 'bold',
+              },
+              {
+                type: 'text',
+                text: 'แจ้งผลการพิจารณาสินเชื่อ',
+                color: '#FFFFFF',
+                size: 'md',
+                weight: 'bold',
+                margin: 'xs',
+              },
+            ],
+          },
+          body: {
+            type: 'box',
+            layout: 'vertical',
+            spacing: 'sm',
+            paddingAll: '16px',
+            contents: rows,
+          },
+          footer: {
+            type: 'box',
+            layout: 'vertical',
+            paddingAll: '12px',
+            backgroundColor: '#F8FAFC',
+            contents: [
+              {
+                type: 'text',
+                text: footerLine,
+                size: 'xxs',
+                color: '#475569',
                 align: 'center',
                 wrap: true,
               },
@@ -2024,6 +2159,7 @@ async function pushLineMessagesToUser(
       const messageType: LineNotifyType =
         body.messageType === 'payment_reminder' ||
         body.messageType === 'approval' ||
+        body.messageType === 'rejection' ||
         body.messageType === 'delivery' ||
         body.messageType === 'installment_quote'
           ? body.messageType
@@ -2149,6 +2285,7 @@ async function pushLineMessagesToUser(
         const messageType: LineNotifyType =
           item.messageType === 'payment_reminder' ||
           item.messageType === 'approval' ||
+          item.messageType === 'rejection' ||
           item.messageType === 'delivery' ||
           item.messageType === 'installment_quote'
             ? item.messageType
