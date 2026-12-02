@@ -175,9 +175,9 @@ export async function compressImageForIdScan(file: File): Promise<{
     throw new Error('ไม่พบไฟล์ภาพ');
   }
 
-  // 1024px fits cleanly within standard vision tile sizes while keeping Thai OCR & portrait crisp
-  const MAX_DIMENSION = 1024;
-  const JPEG_QUALITY = 0.78;
+  // 1280px keeps Thai OCR & pulled-back camera portraits sharp while fitting cleanly in vision tiles
+  const MAX_DIMENSION = 1280;
+  const JPEG_QUALITY = 0.82;
 
   let objectUrl: string | null = null;
   try {
@@ -188,7 +188,11 @@ export async function compressImageForIdScan(file: File): Promise<{
 
     if (typeof createImageBitmap === 'function') {
       try {
-        bitmap = await createImageBitmap(file);
+        try {
+          bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+        } catch {
+          bitmap = await createImageBitmap(file);
+        }
         naturalW = bitmap.width;
         naturalH = bitmap.height;
         source = bitmap;
@@ -240,8 +244,8 @@ export async function compressImageForIdScan(file: File): Promise<{
     if (bitmap) bitmap.close();
 
     let previewDataUrl = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
-    if (previewDataUrl.length > 750_000) {
-      previewDataUrl = canvas.toDataURL('image/jpeg', 0.68);
+    if (previewDataUrl.length > 850_000) {
+      previewDataUrl = canvas.toDataURL('image/jpeg', 0.7);
     }
     const commaIdx = previewDataUrl.indexOf(',');
     const base64 = commaIdx >= 0 ? previewDataUrl.slice(commaIdx + 1) : previewDataUrl;
@@ -311,6 +315,164 @@ function rotateNormBoxClockwise(
     ymax: 1000 - box.xmin,
     xmax: box.ymax,
   };
+}
+
+export function deriveFaceBoxFromCardBox(
+  cardBox?: FaceBoundingBox | null,
+  cardOrientationDeg?: number
+): FaceBoundingBox | null {
+  if (!cardBox) return null;
+  const { ymin, xmin, ymax, xmax } = cardBox;
+  if (
+    !Number.isFinite(ymin) ||
+    !Number.isFinite(xmin) ||
+    !Number.isFinite(ymax) ||
+    !Number.isFinite(xmax) ||
+    ymax <= ymin ||
+    xmax <= xmin
+  ) {
+    return null;
+  }
+
+  const deg = normalizeOrientationDeg(cardOrientationDeg);
+  const invDeg = ((360 - deg) % 360) as 0 | 90 | 180 | 270;
+  const uCard = rotateNormBoxClockwise(
+    {
+      ymin: Math.max(0, Math.min(1000, ymin)),
+      xmin: Math.max(0, Math.min(1000, xmin)),
+      ymax: Math.max(0, Math.min(1000, ymax)),
+      xmax: Math.max(0, Math.min(1000, xmax)),
+    },
+    deg
+  );
+
+  const cardW = uCard.xmax - uCard.xmin;
+  const cardH = uCard.ymax - uCard.ymin;
+  if (cardW < 60 || cardH < 60) return null;
+
+  const uPortrait: FaceBoundingBox = {
+    xmin: Math.round(uCard.xmin + cardW * 0.745),
+    xmax: Math.round(uCard.xmin + cardW * 0.976),
+    ymin: Math.round(uCard.ymin + cardH * 0.445),
+    ymax: Math.round(uCard.ymin + cardH * 0.92),
+  };
+
+  return rotateNormBoxClockwise(uPortrait, invDeg);
+}
+
+interface BrowserDetectedFace {
+  boundingBox?: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+}
+
+interface BrowserFaceDetectorConstructor {
+  new (options?: { fastMode?: boolean; maxDetectedFaces?: number }): {
+    detect: (image: CanvasImageSource) => Promise<BrowserDetectedFace[]>;
+  };
+}
+
+export async function detectFaceBoxViaBrowser(
+  sourceDataUrl: string,
+  cardOrientationDeg?: number,
+  cardBox?: FaceBoundingBox | null
+): Promise<FaceBoundingBox | null> {
+  if (typeof window === 'undefined' || !sourceDataUrl) return null;
+  const FaceDetectorCtor = (
+    window as unknown as { FaceDetector?: BrowserFaceDetectorConstructor }
+  ).FaceDetector;
+  if (typeof FaceDetectorCtor !== 'function') return null;
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image decode failed'));
+      el.src = sourceDataUrl;
+    });
+
+    const natW = img.naturalWidth || img.width;
+    const natH = img.naturalHeight || img.height;
+    if (!natW || !natH) return null;
+
+    const deg = normalizeOrientationDeg(cardOrientationDeg);
+    const invDeg = ((360 - deg) % 360) as 0 | 90 | 180 | 270;
+
+    const canvas = document.createElement('canvas');
+    const swapDims = deg === 90 || deg === 270;
+    const uW = swapDims ? natH : natW;
+    const uH = swapDims ? natW : natH;
+    canvas.width = uW;
+    canvas.height = uH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    if (deg !== 0) {
+      ctx.translate(uW / 2, uH / 2);
+      ctx.rotate((deg * Math.PI) / 180);
+      ctx.drawImage(img, -natW / 2, -natH / 2, natW, natH);
+    } else {
+      ctx.drawImage(img, 0, 0, uW, uH);
+    }
+
+    const detector = new FaceDetectorCtor({ fastMode: false, maxDetectedFaces: 4 });
+    const faces = await detector.detect(canvas);
+    if (!Array.isArray(faces) || faces.length === 0) return null;
+
+    const uCard = cardBox ? rotateNormBoxClockwise(cardBox, deg) : null;
+
+    // Normalize detected face boxes into 0..1000 upright coordinates
+    const normFaces = faces
+      .map((f) => f.boundingBox)
+      .filter((b): b is NonNullable<BrowserDetectedFace['boundingBox']> =>
+        Boolean(b && b.width > 8 && b.height > 8)
+      )
+      .map((b) => ({
+        xmin: (b.x / uW) * 1000,
+        ymin: (b.y / uH) * 1000,
+        xmax: ((b.x + b.width) / uW) * 1000,
+        ymax: ((b.y + b.height) / uH) * 1000,
+      }))
+      .filter((b) => {
+        if (!uCard) return true;
+        const cx = (b.xmin + b.xmax) / 2;
+        const cy = (b.ymin + b.ymax) / 2;
+        const cw = uCard.xmax - uCard.xmin;
+        const ch = uCard.ymax - uCard.ymin;
+        return (
+          cx >= uCard.xmin + cw * 0.58 &&
+          cx <= uCard.xmax &&
+          cy >= uCard.ymin + ch * 0.28 &&
+          cy <= uCard.ymax
+        );
+      });
+
+    if (normFaces.length === 0) return null;
+
+    // Prefer the right-most / bottom-right face (solid portrait vs center ghost watermark)
+    normFaces.sort((a, b) => {
+      const aScore = (a.xmin + a.xmax) / 2 + ((a.ymin + a.ymax) / 2) * 0.5;
+      const bScore = (b.xmin + b.xmax) / 2 + ((b.ymin + b.ymax) / 2) * 0.5;
+      return bScore - aScore;
+    });
+
+    const chosen = normFaces[0];
+    const fw = chosen.xmax - chosen.xmin;
+    const fh = chosen.ymax - chosen.ymin;
+    const expandedUpright: FaceBoundingBox = {
+      xmin: Math.max(0, Math.round(chosen.xmin - fw * 0.36)),
+      xmax: Math.min(1000, Math.round(chosen.xmax + fw * 0.36)),
+      ymin: Math.max(0, Math.round(chosen.ymin - fh * 0.42)),
+      ymax: Math.min(1000, Math.round(chosen.ymax + fh * 0.68)),
+    };
+
+    return rotateNormBoxClockwise(expandedUpright, invDeg);
+  } catch {
+    return null;
+  }
 }
 
 export async function cropIdCardFacePortrait(
@@ -391,7 +553,7 @@ export async function cropIdCardFacePortrait(
 
     const bw = bx2 - bx1;
     const bh = by2 - by1;
-    if (bw < 16 || bh < 16) return undefined;
+    if (bw < 12 || bh < 12) return undefined;
 
     // Trim slightly inside the detected portrait slot / red border line
     // so annotation strokes or outer card text never leak into the avatar

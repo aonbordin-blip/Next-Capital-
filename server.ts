@@ -132,16 +132,16 @@ function isTransientError(error: unknown): boolean {
 }
 
 const ID_SCAN_SYSTEM_INSTRUCTION = [
-  'Fast Thai National ID Card OCR & portrait locator (supports tilted/rotated cards, photocopies, ThaiD screenshots).',
+  'Fast Thai National ID Card OCR & portrait locator (supports tilted/rotated camera photos, photocopies, ThaiD screenshots).',
   'Rules:',
   '- idNumber: 13 digits only (check 0/8, 1/7, 5/6, 3/8).',
   '- fullNameTh: Thai title + first name + last name (e.g. "นายสมชาย ใจดี").',
   '- dateOfBirthIso: Convert BE year (BE - 543) to YYYY-MM-DD (use 01 if day/month missing).',
   '- expiryDateIso & isLifetime: If "ตลอดชีพ" -> isLifetime=true, expiryDateIso="". Else YYYY-MM-DD.',
   '- addressTh: Single-line clean Thai address as printed.',
-  '- cardOrientationDeg: 0, 90, 180, or 270 clockwise degrees to orient the card upright.',
-  '- cardBox: 0-1000 {ymin,xmin,ymax,xmax} framing the whole ID card rectangle in input orientation.',
-  '- faceBox: 0-1000 {ymin,xmin,ymax,xmax} framing ONLY the bottom-right solid portrait photo (with 170/160/150/140 height scale), NEVER the center ghost watermark face. Stay inside the photo border.',
+  '- cardOrientationDeg: 0, 90, 180, or 270 clockwise rotation needed to make the card upright (0=already upright, 90=card top points left, 180=upside down, 270=card top points right).',
+  '- cardBox: ALWAYS return 0-1000 {ymin,xmin,ymax,xmax} framing the whole physical ID card rectangle in the input image orientation.',
+  '- faceBox: ALWAYS return 0-1000 {ymin,xmin,ymax,xmax} framing the bottom-right solid rectangular portrait photo (with 170/160/150/140 height scale behind the person), NEVER the center faint ghost watermark face. Stay inside the portrait photo border.',
   '- headBox: 0-1000 {ymin,xmin,ymax,xmax} tight head/hair box inside faceBox.',
   '- isThaiNationalId=false ONLY when clearly not a Thai ID / photocopy / ThaiD and unreadable.',
 ].join('\n');
@@ -149,10 +149,10 @@ const ID_SCAN_SYSTEM_INSTRUCTION = [
 const BOUNDING_BOX_SCHEMA = {
   type: Type.OBJECT,
   properties: {
-    ymin: { type: Type.NUMBER },
-    xmin: { type: Type.NUMBER },
-    ymax: { type: Type.NUMBER },
-    xmax: { type: Type.NUMBER },
+    ymin: { type: Type.NUMBER, description: '0-1000 top coordinate' },
+    xmin: { type: Type.NUMBER, description: '0-1000 left coordinate' },
+    ymax: { type: Type.NUMBER, description: '0-1000 bottom coordinate' },
+    xmax: { type: Type.NUMBER, description: '0-1000 right coordinate' },
   },
   required: ['ymin', 'xmin', 'ymax', 'xmax'],
 };
@@ -167,7 +167,10 @@ const ID_SCAN_RESPONSE_SCHEMA = {
     expiryDateIso: { type: Type.STRING, description: 'YYYY-MM-DD or empty if lifetime' },
     isLifetime: { type: Type.BOOLEAN },
     addressTh: { type: Type.STRING },
-    cardOrientationDeg: { type: Type.INTEGER, description: '0, 90, 180, or 270' },
+    cardOrientationDeg: {
+      type: Type.INTEGER,
+      description: '0, 90, 180, or 270 clockwise degrees to orient card upright',
+    },
     cardBox: BOUNDING_BOX_SCHEMA,
     faceBox: BOUNDING_BOX_SCHEMA,
     headBox: BOUNDING_BOX_SCHEMA,
@@ -179,6 +182,9 @@ const ID_SCAN_RESPONSE_SCHEMA = {
     'fullNameTh',
     'dateOfBirthIso',
     'addressTh',
+    'cardOrientationDeg',
+    'cardBox',
+    'faceBox',
   ],
 };
 
@@ -353,9 +359,11 @@ function refineThaiIdGeometry(parsed: RawScanResult): {
   const deg = normalizeCardOrientation(parsed.cardOrientationDeg);
   const invDeg = ((360 - deg) % 360) as 0 | 90 | 180 | 270;
 
-  const rawCardBox = sanitizeBox(parsed.cardBox, 180, true);
-  const rawFaceBox = sanitizeBox(parsed.faceBox, 30, false);
-  const rawHeadBox = sanitizeBox(parsed.headBox, 20, false);
+  // Vertical mobile camera photos (3:4 or 9:16) holding a horizontal ID card can have
+  // normalized cardHeight ~110..240, so keep minSize permissive while filtering tiny noise.
+  const rawCardBox = sanitizeBox(parsed.cardBox, 80, true);
+  const rawFaceBox = sanitizeBox(parsed.faceBox, 14, false);
+  const rawHeadBox = sanitizeBox(parsed.headBox, 10, false);
 
   const uCard = rawCardBox ? rotateBoxClockwise(rawCardBox, deg) : undefined;
   let uFace = rawFaceBox ? rotateBoxClockwise(rawFaceBox, deg) : undefined;
@@ -366,7 +374,7 @@ function refineThaiIdGeometry(parsed: RawScanResult): {
   if (uCard) {
     const cardW = uCard.xmax - uCard.xmin;
     const cardH = uCard.ymax - uCard.ymin;
-    if (cardW >= 180 && cardH >= 150) {
+    if (cardW >= 80 && cardH >= 80 && Math.max(cardW, cardH) >= 140) {
       const tmpl: NormalizedBox = {
         xmin: Math.round(uCard.xmin + cardW * 0.745),
         xmax: Math.round(uCard.xmin + cardW * 0.976),
@@ -381,12 +389,12 @@ function refineThaiIdGeometry(parsed: RawScanResult): {
         const bh = b.ymax - b.ymin;
         // Reject ghost watermark face (center-left of card) or whole-card mistakes
         return (
-          cx >= uCard.xmin + cardW * 0.62 &&
-          cx <= uCard.xmax + cardW * 0.04 &&
-          cy >= uCard.ymin + cardH * 0.3 &&
-          cy <= uCard.ymax + cardH * 0.04 &&
-          bw <= cardW * 0.36 &&
-          bh <= cardH * 0.68
+          cx >= uCard.xmin + cardW * 0.6 &&
+          cx <= uCard.xmax + cardW * 0.05 &&
+          cy >= uCard.ymin + cardH * 0.28 &&
+          cy <= uCard.ymax + cardH * 0.05 &&
+          bw <= cardW * 0.42 &&
+          bh <= cardH * 0.75
         );
       };
 
@@ -397,33 +405,39 @@ function refineThaiIdGeometry(parsed: RawScanResult): {
         }
       } else {
         // Clamp against leaking left onto text or bottom onto laser digits,
-        // and expand gently if Gemini returned an overly tight face-only crop instead of the portrait frame
+        // and fall back to tmpl if clamping collapses the box.
         const minLeft = Math.round(uCard.xmin + cardW * 0.718);
         const maxRight = Math.round(uCard.xmin + cardW * 0.99);
         const minTop = Math.round(uCard.ymin + cardH * 0.38);
         const maxBottom = Math.round(uCard.ymin + cardH * 0.945);
 
-        uFace = {
+        const clamped: NormalizedBox = {
           xmin: Math.max(minLeft, uFace.xmin),
           xmax: Math.min(maxRight, uFace.xmax),
           ymin: Math.max(minTop, uFace.ymin),
           ymax: Math.min(maxBottom, uFace.ymax),
         };
 
-        // If Gemini's faceBox is much smaller than the portrait slot (e.g. tight face only),
-        // widen/extend toward the standard portrait slot bounds while preserving face center
-        const bw = uFace.xmax - uFace.xmin;
-        const bh = uFace.ymax - uFace.ymin;
-        if (bw < cardW * 0.14 || bh < cardH * 0.25) {
-          if (!uHead) {
-            uHead = { ...uFace };
+        const cw = clamped.xmax - clamped.xmin;
+        const ch = clamped.ymax - clamped.ymin;
+        if (cw < Math.max(14, cardW * 0.08) || ch < Math.max(14, cardH * 0.14)) {
+          uFace = tmpl;
+          uHead = undefined;
+        } else {
+          uFace = clamped;
+          // If Gemini's faceBox is much smaller than the portrait slot (e.g. tight face only),
+          // widen/extend toward the standard portrait slot bounds while preserving face center
+          if (cw < cardW * 0.14 || ch < cardH * 0.25) {
+            if (!uHead) {
+              uHead = { ...uFace };
+            }
+            uFace = {
+              xmin: Math.min(uFace.xmin, tmpl.xmin),
+              xmax: Math.max(uFace.xmax, tmpl.xmax),
+              ymin: Math.min(uFace.ymin, tmpl.ymin),
+              ymax: Math.max(uFace.ymax, tmpl.ymax),
+            };
           }
-          uFace = {
-            xmin: Math.min(uFace.xmin, tmpl.xmin),
-            xmax: Math.max(uFace.xmax, tmpl.xmax),
-            ymin: Math.min(uFace.ymin, tmpl.ymin),
-            ymax: Math.max(uFace.ymax, tmpl.ymax),
-          };
         }
       }
     }
@@ -446,8 +460,8 @@ function refineThaiIdGeometry(parsed: RawScanResult): {
   return {
     cardOrientationDeg: deg,
     cardBox: rawCardBox,
-    faceBox: uFace ? sanitizeBox(rotateBoxClockwise(uFace, invDeg), 24, false) : undefined,
-    headBox: uHead ? sanitizeBox(rotateBoxClockwise(uHead, invDeg), 16, false) : undefined,
+    faceBox: uFace ? sanitizeBox(rotateBoxClockwise(uFace, invDeg), 14, false) : undefined,
+    headBox: uHead ? sanitizeBox(rotateBoxClockwise(uHead, invDeg), 10, false) : undefined,
   };
 }
 
@@ -542,48 +556,47 @@ async function startServer() {
         }
       };
 
-      let usedModel: 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen' = 'gemini-3.1-flash-lite';
+      let usedModel: 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen' = 'gemini-4-hydrogen';
       let parsed: RawScanResult | null = null;
 
       try {
-        const fastResponse = await invokeIdScanModel(
-          'gemini-3.1-flash-lite',
-          ThinkingLevel.MINIMAL
+        const primaryResponse = await invokeIdScanModel(
+          'gemini-4-hydrogen',
+          ThinkingLevel.LOW
         );
-        parsed = parseScanResult((fastResponse.text || '').trim());
+        parsed = parseScanResult((primaryResponse.text || '').trim());
       } catch (firstErr) {
-        if (!isTransientError(firstErr) || Date.now() - reqStart > 10000) {
+        if (!isTransientError(firstErr) || Date.now() - reqStart > 12000) {
           throw firstErr;
         }
-        usedModel = 'gemini-4-hydrogen';
+        usedModel = 'gemini-3.1-flash-lite';
         const fallbackResponse = await invokeIdScanModel(
-          'gemini-4-hydrogen',
+          'gemini-3.1-flash-lite',
           ThinkingLevel.LOW
         );
         parsed = parseScanResult((fallbackResponse.text || '').trim());
       }
 
-      // Only escalate to gemini-4-hydrogen when flash-lite returned invalid JSON or unreadable Thai ID data
+      // Retry with gemini-3.1-flash-lite (LOW) if primary returned invalid JSON or unreadable Thai ID
       if (
-        usedModel === 'gemini-3.1-flash-lite' &&
-        Date.now() - reqStart < 10000 &&
-        (!parsed ||
-          (parsed.isThaiNationalId !== false &&
-            cleanThaiIdDigits(parsed.idNumber).length < 10 &&
-            !normalizeWhitespace(parsed.fullNameTh, 200)))
+        !parsed ||
+        (parsed.isThaiNationalId !== false &&
+          cleanThaiIdDigits(parsed.idNumber).length < 10 &&
+          !normalizeWhitespace(parsed.fullNameTh, 200))
       ) {
-        try {
-          usedModel = 'gemini-4-hydrogen';
-          const accurateResponse = await invokeIdScanModel(
-            'gemini-4-hydrogen',
-            ThinkingLevel.LOW
-          );
-          const accurateParsed = parseScanResult((accurateResponse.text || '').trim());
-          if (accurateParsed) {
-            parsed = accurateParsed;
+        if (Date.now() - reqStart < 12000) {
+          try {
+            const retryModel: 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen' =
+              usedModel === 'gemini-4-hydrogen' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
+            const retryResponse = await invokeIdScanModel(retryModel, ThinkingLevel.LOW);
+            const retryParsed = parseScanResult((retryResponse.text || '').trim());
+            if (retryParsed) {
+              parsed = retryParsed;
+              usedModel = retryModel;
+            }
+          } catch {
+            // Keep initial response if fallback errors out
           }
-        } catch {
-          // Keep original flash-lite response if fallback errors out
         }
       }
 
@@ -630,10 +643,27 @@ async function startServer() {
         return;
       }
 
-      const geometry = refineThaiIdGeometry(parsed);
+      let geometry = refineThaiIdGeometry(parsed);
+
+      // If OCR succeeded on fallback flash-lite or geometry still lacked faceBox, try one quick pass with gemini-4-hydrogen
+      if (!geometry.faceBox && Date.now() - reqStart < 12000) {
+        try {
+          const geoResponse = await invokeIdScanModel('gemini-4-hydrogen', ThinkingLevel.LOW);
+          const geoParsed = parseScanResult((geoResponse.text || '').trim());
+          if (geoParsed) {
+            const retryGeometry = refineThaiIdGeometry(geoParsed);
+            if (retryGeometry.faceBox) {
+              geometry = retryGeometry;
+              usedModel = 'gemini-4-hydrogen';
+            }
+          }
+        } catch {
+          // Non-fatal: proceed with OCR fields even if second geometry pass fails
+        }
+      }
 
       console.log(
-        `[scan-id-card] OK in ${Date.now() - reqStart}ms via ${usedModel} (${Math.round(approxBytes / 1024)}KB, rot=${geometry.cardOrientationDeg}${geometry.faceBox ? ', faceBox' : ''}${geometry.headBox ? ', headBox' : ''})`
+        `[scan-id-card] OK in ${Date.now() - reqStart}ms via ${usedModel} (${Math.round(approxBytes / 1024)}KB, rot=${geometry.cardOrientationDeg}${geometry.cardBox ? ', cardBox' : ''}${geometry.faceBox ? ', faceBox' : ''}${geometry.headBox ? ', headBox' : ''})`
       );
 
       res.json({

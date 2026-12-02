@@ -31,6 +31,8 @@ import {
   calculateAgeFromIsoDate,
   compressImageForIdScan,
   cropIdCardFacePortrait,
+  deriveFaceBoxFromCardBox,
+  detectFaceBoxViaBrowser,
   formatThaiDateFromIso,
   formatThaiIdDisplay,
   isThaiIdExpired,
@@ -80,6 +82,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
   const [includeFacePhoto, setIncludeFacePhoto] = useState<boolean>(true);
   const [autoFaceBox, setAutoFaceBox] = useState<FaceBoundingBox | null>(null);
   const [autoHeadBox, setAutoHeadBox] = useState<FaceBoundingBox | null>(null);
+  const [autoCardBox, setAutoCardBox] = useState<FaceBoundingBox | null>(null);
   const [cardOrientationDeg, setCardOrientationDeg] = useState<number>(0);
   const [activeFaceBox, setActiveFaceBox] = useState<FaceBoundingBox | null>(null);
   const [isManualCrop, setIsManualCrop] = useState<boolean>(false);
@@ -116,6 +119,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
       setIncludeFacePhoto(true);
       setAutoFaceBox(null);
       setAutoHeadBox(null);
+      setAutoCardBox(null);
       setCardOrientationDeg(0);
       setActiveFaceBox(null);
       setIsManualCrop(false);
@@ -199,13 +203,57 @@ export const IdCardScannerModal: React.FC<Props> = ({
       const cleanedDigits = normalizeThaiIdDigits(d.idNumber);
       const computedAge = calculateAgeFromIsoDate(d.dateOfBirthIso);
       const detectedOrientation = typeof d.cardOrientationDeg === 'number' ? d.cardOrientationDeg : 0;
-      const detectedFaceBox = d.faceBox || null;
-      const detectedHeadBox = d.headBox || null;
-      const croppedFace = await cropIdCardFacePortrait(compressed.previewDataUrl, detectedFaceBox, {
+      const detectedCardBox = d.cardBox || null;
+      let detectedFaceBox: FaceBoundingBox | null =
+        d.faceBox || deriveFaceBoxFromCardBox(detectedCardBox, detectedOrientation);
+      let detectedHeadBox: FaceBoundingBox | null = d.headBox || null;
+
+      let croppedFace = await cropIdCardFacePortrait(compressed.previewDataUrl, detectedFaceBox, {
         headBox: detectedHeadBox,
         cardOrientationDeg: detectedOrientation,
         zoom: 1,
       });
+
+      // Fallback 1: if faceBox crop failed but cardBox exists, derive bottom-right portrait slot from cardBox
+      if (!croppedFace && detectedCardBox) {
+        const tmplBox = deriveFaceBoxFromCardBox(detectedCardBox, detectedOrientation);
+        if (tmplBox) {
+          const retryCrop = await cropIdCardFacePortrait(compressed.previewDataUrl, tmplBox, {
+            cardOrientationDeg: detectedOrientation,
+            zoom: 1,
+          });
+          if (retryCrop) {
+            detectedFaceBox = tmplBox;
+            detectedHeadBox = null;
+            croppedFace = retryCrop;
+          }
+        }
+      }
+
+      // Fallback 2: browser native FaceDetector (e.g. Chrome Android Shape Detection)
+      if (!croppedFace) {
+        const browserFaceBox = await detectFaceBoxViaBrowser(
+          compressed.previewDataUrl,
+          detectedOrientation,
+          detectedCardBox
+        );
+        if (browserFaceBox) {
+          const browserCrop = await cropIdCardFacePortrait(
+            compressed.previewDataUrl,
+            browserFaceBox,
+            {
+              cardOrientationDeg: detectedOrientation,
+              zoom: 1,
+            }
+          );
+          if (browserCrop) {
+            detectedFaceBox = browserFaceBox;
+            detectedHeadBox = null;
+            croppedFace = browserCrop;
+          }
+        }
+      }
+
       if (controller.signal.aborted) return;
 
       setFullName(d.fullNameTh || '');
@@ -217,6 +265,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
       setIsLifetimeCard(Boolean(d.isLifetime));
       setAutoFaceBox(detectedFaceBox);
       setAutoHeadBox(detectedHeadBox);
+      setAutoCardBox(detectedCardBox);
       setCardOrientationDeg(detectedOrientation);
       setActiveFaceBox(detectedFaceBox);
       setIsManualCrop(false);
@@ -313,7 +362,13 @@ export const IdCardScannerModal: React.FC<Props> = ({
     if (!previewUrl) return;
     triggerHaptic('selection');
     const fallbackBox: FaceBoundingBox = activeFaceBox ||
-      autoFaceBox || { ymin: 445, xmin: 700, ymax: 860, xmax: 910 };
+      autoFaceBox ||
+      deriveFaceBoxFromCardBox(autoCardBox, cardOrientationDeg) || {
+        ymin: 445,
+        xmin: 700,
+        ymax: 860,
+        xmax: 910,
+      };
     setActiveFaceBox(fallbackBox);
     setShowCropAdjuster(true);
     if (!facePhotoUrl) {
