@@ -2653,7 +2653,7 @@ export default function App() {
                       setShowIdCardScanner(true);
                     }}
                     className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold text-[10.5px] flex items-center gap-1.5 shadow-sm shadow-emerald-600/20 active:scale-95 transition-all cursor-pointer shrink-0"
-                    title="สแกนบัตรประชาชนด้วยกล้อง หรืออ่านผ่านเครื่องอ่านบัตร Smart Card"
+                    title="เปิดกล้องถ่ายรูป หรือเลือกรูปบัตรประชาชนจากคลังภาพ"
                   >
                     <ScanLine className="w-3.5 h-3.5" />
                     <span>สแกนบัตรประชาชน</span>
