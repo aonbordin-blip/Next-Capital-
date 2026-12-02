@@ -23,7 +23,7 @@ if (rootEl) {
         <div style="background: white; border-radius: 20px; padding: 2rem; max-width: 400px; width: 100%; box-shadow: 0 10px 25px rgba(0,0,0,0.1); text-align: center;">
           <h2 style="font-size: 18px; font-weight: bold; color: #0f172a; margin-bottom: 8px;">Next Capital MotoLease</h2>
           <p style="font-size: 13px; color: #64748b; margin-bottom: 16px;">กำลังรีเฟรชระบบ กรุณากดปุ่มเพื่อโหลดข้อมูลใหม่</p>
-          <button onclick="if(window.caches){caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k);});}).finally(function(){window.location.reload();});}else{window.location.reload();}" style="background: #0284c7; color: white; border: none; border-radius: 10px; padding: 10px 20px; font-weight: bold; font-size: 13px; cursor: pointer;">
+          <button onclick="localStorage.clear(); sessionStorage.clear(); window.location.reload();" style="background: #0284c7; color: white; border: none; border-radius: 10px; padding: 10px 20px; font-weight: bold; font-size: 13px; cursor: pointer;">
             รีเฟรชหน้าเว็บใหม่
           </button>
         </div>

@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   ZoomIn,
   ZoomOut,
@@ -13,21 +12,17 @@ import {
   Maximize,
   ExternalLink,
 } from 'lucide-react';
-import { downloadPdfFile, sanitizePdfDataUrl } from '../utils/approvalDocsStorage';
 
-// Configure bundled local PDF.js worker (no untrusted external CDN)
+// Configure PDF.js worker
 if (typeof window !== 'undefined') {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 }
 
 function dataUrlToUint8Array(dataUrl: string): Uint8Array {
-  const safeDataUrl = sanitizePdfDataUrl(dataUrl);
-  if (!safeDataUrl) {
-    throw new Error('ไฟล์เอกสารไม่ใช่ PDF ที่ถูกต้อง');
-  }
   try {
-    const base64Index = safeDataUrl.indexOf('base64,');
-    const base64 = safeDataUrl.substring(base64Index + 7);
+    const base64Index = dataUrl.indexOf('base64,');
+    const base64 = base64Index !== -1 ? dataUrl.substring(base64Index + 7) : dataUrl;
     const binaryString = window.atob(base64);
     const len = binaryString.length;
     const bytes = new Uint8Array(len);
@@ -69,86 +64,65 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   const [renderProgress, setRenderProgress] = useState<boolean>(false);
   const [basePageWidth, setBasePageWidth] = useState<number>(595);
 
-  const renderTaskRef = useRef<{ cancel: () => void } | null>(null);
-
-  // Load PDF Document and properly destroy worker resources on cleanup
+  // Load PDF Document
   useEffect(() => {
     let isCancelled = false;
-    let activeLoadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
-    let loadedDoc: pdfjsLib.PDFDocumentProxy | null = null;
-
     setIsLoading(true);
     setError(null);
-    setPdfDoc(null);
 
     const loadPdf = async () => {
       try {
         const bytes = dataUrlToUint8Array(dataUrl);
-        activeLoadingTask = pdfjsLib.getDocument({
+        const loadingTask = pdfjsLib.getDocument({
           data: bytes,
+          cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+          cMapPacked: true,
         });
 
-        const doc = await activeLoadingTask.promise;
-        if (isCancelled) {
-          void doc.cleanup();
-          void activeLoadingTask.destroy().catch(() => {});
-          return;
+        const doc = await loadingTask.promise;
+        if (!isCancelled) {
+          setPdfDoc(doc);
+          setNumPages(doc.numPages);
+          setCurrentPage(1);
+
+          // Calculate initial Fit-Width scale based on container width
+          const firstPage = await doc.getPage(1);
+          const baseVp = firstPage.getViewport({ scale: 1.0 });
+          setBasePageWidth(baseVp.width);
+
+          const availableWidth =
+            (scrollViewportRef.current?.clientWidth ||
+              containerRef.current?.clientWidth ||
+              window.innerWidth ||
+              380) - 28;
+
+          if (mode === 'popup') {
+            // Fit to mobile width by default so the entire document is visible from left to right
+            const fitScale = Math.max(0.45, Math.min(2.0, availableWidth / baseVp.width));
+            setScale(Number(fitScale.toFixed(2)));
+          } else {
+            // Inline thumbnail fit
+            const inlineScale = Math.max(0.4, availableWidth / baseVp.width);
+            setScale(Number(inlineScale.toFixed(2)));
+          }
+
+          setIsLoading(false);
         }
-        loadedDoc = doc;
-        setPdfDoc(doc);
-        setNumPages(doc.numPages);
-        setCurrentPage(1);
-
-        // Calculate initial Fit-Width scale based on container width
-        const firstPage = await doc.getPage(1);
-        if (isCancelled) return;
-        const baseVp = firstPage.getViewport({ scale: 1.0 });
-        setBasePageWidth(baseVp.width);
-
-        const availableWidth =
-          (scrollViewportRef.current?.clientWidth ||
-            containerRef.current?.clientWidth ||
-            window.innerWidth ||
-            380) - 28;
-
-        if (mode === 'popup') {
-          const fitScale = Math.max(0.45, Math.min(2.0, availableWidth / baseVp.width));
-          setScale(Number(fitScale.toFixed(2)));
-        } else {
-          const inlineScale = Math.max(0.4, availableWidth / baseVp.width);
-          setScale(Number(inlineScale.toFixed(2)));
-        }
-
-        setIsLoading(false);
-      } catch (err: unknown) {
+      } catch (err: any) {
         if (!isCancelled) {
           console.error('Error loading PDF via PDF.js:', err);
-          setError(err instanceof Error ? err.message : 'ไม่สามารถโหลดไฟล์ PDF ได้');
+          setError(err?.message || 'ไม่สามารถโหลดไฟล์ PDF ได้');
           setIsLoading(false);
         }
       }
     };
 
     if (dataUrl) {
-      void loadPdf();
+      loadPdf();
     }
 
     return () => {
       isCancelled = true;
-      if (renderTaskRef.current) {
-        try {
-          renderTaskRef.current.cancel();
-        } catch {
-          // ignore
-        }
-        renderTaskRef.current = null;
-      }
-      if (loadedDoc) {
-        void loadedDoc.cleanup().catch(() => {});
-      }
-      if (activeLoadingTask) {
-        void activeLoadingTask.destroy().catch(() => {});
-      }
     };
   }, [dataUrl, mode]);
 
@@ -157,20 +131,10 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     async (pageNum: number) => {
       if (!pdfDoc || !canvasRef.current) return;
 
-      if (renderTaskRef.current) {
-        try {
-          renderTaskRef.current.cancel();
-        } catch {
-          // ignore
-        }
-        renderTaskRef.current = null;
-      }
-
       try {
         setRenderProgress(true);
         const page = await pdfDoc.getPage(pageNum);
         const canvas = canvasRef.current;
-        if (!canvas) return;
         const ctx = canvas.getContext('2d', { alpha: false });
         if (!ctx) return;
 
@@ -185,24 +149,20 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         canvas.width = Math.floor(viewport.width * dpr);
         canvas.height = Math.floor(viewport.height * dpr);
 
-        const renderTask = page.render({
-          canvas,
-          canvasContext: ctx,
-          viewport,
-          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
-          background: '#ffffff',
-        });
-        renderTaskRef.current = renderTask;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-        await renderTask.promise;
-        if (renderTaskRef.current === renderTask) {
-          renderTaskRef.current = null;
-        }
-      } catch (err: unknown) {
-        const errName = err instanceof Error ? err.name : '';
-        if (errName !== 'RenderingCancelledException') {
-          console.warn('PDF page rendering error or cancelled:', err);
-        }
+        // Fill crisp white background before painting
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, viewport.width, viewport.height);
+
+        const renderContext = {
+          canvasContext: ctx,
+          viewport: viewport,
+        };
+
+        await page.render(renderContext).promise;
+      } catch (err) {
+        console.warn('PDF page rendering error or cancelled:', err);
       } finally {
         setRenderProgress(false);
       }
@@ -212,7 +172,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
   useEffect(() => {
     if (pdfDoc && !isLoading) {
-      void renderPage(currentPage);
+      renderPage(currentPage);
     }
   }, [pdfDoc, currentPage, scale, isLoading, renderPage]);
 
@@ -434,16 +394,14 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             <AlertTriangle className="w-8 h-8 mx-auto text-rose-400" />
             <p className="font-extrabold text-sm text-white">ไม่สามารถแสดงผลเอกสารได้</p>
             <p className="text-slate-300 text-[11px]">{error}</p>
-            {sanitizePdfDataUrl(dataUrl) && (
-              <button
-                type="button"
-                onClick={() => downloadPdfFile(dataUrl, fileName)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                <span>ดาวน์โหลดไฟล์ PDF แทน</span>
-              </button>
-            )}
+            <a
+              href={dataUrl}
+              download={fileName}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold"
+            >
+              <Download className="w-4 h-4" />
+              <span>ดาวน์โหลดไฟล์ PDF แทน</span>
+            </a>
           </div>
         )}
 

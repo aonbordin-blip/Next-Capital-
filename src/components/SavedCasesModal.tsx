@@ -3473,9 +3473,9 @@ export const SavedCasesModal: React.FC<Props> = ({
                         {detailCase.customerPhone || 'ไม่ระบุเบอร์'}
                       </span>
                     </div>
-                    {detailCase.customerPhone && detailCase.customerPhone.replace(/[^0-9+*#,;-]/g, '') && (
+                    {detailCase.customerPhone && (
                       <a
-                        href={`tel:${detailCase.customerPhone.replace(/[^0-9+*#,;-]/g, '')}`}
+                        href={`tel:${detailCase.customerPhone}`}
                         className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 font-bold text-[11px] border border-emerald-200 dark:border-emerald-800/70 inline-flex items-center gap-1 transition-colors shrink-0 active:scale-95"
                       >
                         <Phone className="w-3 h-3" />

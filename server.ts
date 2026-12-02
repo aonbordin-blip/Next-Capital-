@@ -16,145 +16,6 @@ const ALLOWED_MIME_TYPES = new Set([
   'image/heif',
 ]);
 
-function detectImageMimeFromBytes(buf: Buffer): string | null {
-  if (buf.length < 16) return null;
-  // JPEG: FF D8 FF
-  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
-    return 'image/jpeg';
-  }
-  // PNG: 89 50 4E 47 0D 0A 1A 0A
-  if (
-    buf[0] === 0x89 &&
-    buf[1] === 0x50 &&
-    buf[2] === 0x4e &&
-    buf[3] === 0x47 &&
-    buf[4] === 0x0d &&
-    buf[5] === 0x0a &&
-    buf[6] === 0x1a &&
-    buf[7] === 0x0a
-  ) {
-    return 'image/png';
-  }
-  // WEBP: RIFF....WEBP
-  if (
-    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
-    buf.subarray(8, 12).toString('ascii') === 'WEBP'
-  ) {
-    return 'image/webp';
-  }
-  // HEIC / HEIF (ISO BMFF "ftyp" box at offset 4)
-  if (buf.subarray(4, 8).toString('ascii') === 'ftyp') {
-    const brand = buf.subarray(8, 12).toString('ascii').toLowerCase();
-    if (
-      brand === 'heic' ||
-      brand === 'heix' ||
-      brand === 'hevc' ||
-      brand === 'hevx' ||
-      brand === 'mif1' ||
-      brand === 'msf1' ||
-      brand === 'heif'
-    ) {
-      return brand === 'mif1' || brand === 'msf1' || brand === 'heif' ? 'image/heif' : 'image/heic';
-    }
-  }
-  return null;
-}
-
-function parseValidatedScanImage(
-  rawInput: string,
-  requestedMimeRaw: unknown
-): { ok: true; base64Data: string; mimeType: string; approxBytes: number } | { ok: false; error: string } {
-  const trimmed = rawInput.trim();
-  const dataUrlMatch = trimmed.match(/^data:([^;,]+)(?:;[^;,]+)*;base64,(.+)$/i);
-  const base64Data = (dataUrlMatch ? dataUrlMatch[2] : trimmed).replace(/\s+/g, '');
-
-  if (!base64Data || !/^[A-Za-z0-9+/=]+$/.test(base64Data)) {
-    return {
-      ok: false,
-      error: 'รูปแบบข้อมูลรูปภาพไม่ถูกต้อง กรุณาถ่ายภาพหรือเลือกรูปใหม่อีกครั้ง',
-    };
-  }
-
-  const approxBytes = Math.floor((base64Data.length * 3) / 4);
-  if (approxBytes < 100 || approxBytes > 6 * 1024 * 1024) {
-    return {
-      ok: false,
-      error: 'ขนาดไฟล์ภาพไม่เหมาะสม (ต้องไม่เกิน 6MB)',
-    };
-  }
-
-  const buf = Buffer.from(base64Data, 'base64');
-  if (buf.length < 100 || buf.length > 6 * 1024 * 1024) {
-    return {
-      ok: false,
-      error: 'ขนาดไฟล์ภาพไม่เหมาะสม (ต้องไม่เกิน 6MB)',
-    };
-  }
-
-  const detectedMime = detectImageMimeFromBytes(buf);
-  if (!detectedMime) {
-    return {
-      ok: false,
-      error: 'ไฟล์ที่ส่งมาไม่ใช่รูปภาพที่รองรับ (รองรับ JPEG, PNG, WEBP, HEIC)',
-    };
-  }
-
-  const requestedMime = (
-    (typeof requestedMimeRaw === 'string' && requestedMimeRaw.trim()) ||
-    (dataUrlMatch ? dataUrlMatch[1] : '') ||
-    detectedMime
-  ).toLowerCase();
-
-  const normalizedRequested = requestedMime === 'image/jpg' ? 'image/jpeg' : requestedMime;
-  if (normalizedRequested && !ALLOWED_MIME_TYPES.has(normalizedRequested)) {
-    return {
-      ok: false,
-      error: 'ประเภทไฟล์ภาพไม่รองรับ (รองรับเฉพาะ JPEG, PNG, WEBP, HEIC)',
-    };
-  }
-
-  return {
-    ok: true,
-    base64Data,
-    mimeType: detectedMime,
-    approxBytes: buf.length,
-  };
-}
-
-function createSlidingRateLimiter(options: {
-  windowMs: number;
-  maxRequests: number;
-  message: string;
-}): express.RequestHandler {
-  const hits = new Map<string, number[]>();
-  return (req, res, next) => {
-    const now = Date.now();
-    const cutoff = now - options.windowMs;
-    const ip = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
-
-    // Periodically prune stale IP entries to cap memory usage
-    if (hits.size > 2000) {
-      for (const [k, stamps] of hits.entries()) {
-        if (stamps.length === 0 || stamps[stamps.length - 1] <= cutoff) {
-          hits.delete(k);
-        }
-      }
-    }
-
-    const prev = (hits.get(ip) || []).filter((ts) => ts > cutoff);
-    if (prev.length >= options.maxRequests) {
-      res.status(429).json({
-        ok: false,
-        error: options.message,
-      });
-      return;
-    }
-    prev.push(now);
-    hits.set(ip, prev);
-    next();
-  };
-}
-
 interface RawBoundingBox {
   ymin?: number;
   xmin?: number;
@@ -614,15 +475,6 @@ function refineThaiIdGeometry(parsed: RawScanResult): {
 
 async function startServer() {
   const app = express();
-  app.set('trust proxy', 1);
-  app.disable('x-powered-by');
-
-  app.use((_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(), microphone=()');
-    next();
-  });
 
   // LINE Webhook MUST be registered before global express.json() so HMAC-SHA256
   // verification reads exact untouched raw request bytes.
@@ -632,13 +484,7 @@ async function startServer() {
 
   registerLineApiRoutes(app);
 
-  const scanRateLimiter = createSlidingRateLimiter({
-    windowMs: 10 * 60 * 1000,
-    maxRequests: 40,
-    message: 'มีการสแกนภาพถี่เกินไปชั่วคราว กรุณารอสักครู่แล้วลองใหม่อีกครั้ง',
-  });
-
-  app.post('/api/scan-id-card', scanRateLimiter, async (req, res) => {
+  app.post('/api/scan-id-card', async (req, res) => {
     const reqStart = Date.now();
     try {
       const body = (req.body || {}) as {
@@ -654,16 +500,31 @@ async function startServer() {
         return;
       }
 
-      const validatedImage = parseValidatedScanImage(body.imageBase64, body.mimeType);
-      if (validatedImage.ok === false) {
+      const rawInput = body.imageBase64.trim();
+      const dataUrlMatch = rawInput.match(/^data:([^;]+);base64,(.+)$/i);
+      const base64Data = (dataUrlMatch ? dataUrlMatch[2] : rawInput).replace(/\s+/g, '');
+
+      const requestedMime = (
+        (typeof body.mimeType === 'string' && body.mimeType.trim()) ||
+        (dataUrlMatch ? dataUrlMatch[1] : '') ||
+        'image/jpeg'
+      ).toLowerCase();
+
+      const mimeType = ALLOWED_MIME_TYPES.has(requestedMime)
+        ? requestedMime === 'image/jpg'
+          ? 'image/jpeg'
+          : requestedMime
+        : 'image/jpeg';
+
+      // Guard payload binary size (~6MB max)
+      const approxBytes = Math.floor((base64Data.length * 3) / 4);
+      if (approxBytes < 100 || approxBytes > 6 * 1024 * 1024) {
         res.status(400).json({
           ok: false,
-          error: validatedImage.error,
+          error: 'ขนาดไฟล์ภาพไม่เหมาะสม (ต้องไม่เกิน 6MB)',
         });
         return;
       }
-
-      const { base64Data, mimeType, approxBytes } = validatedImage;
 
       const ai = getGeminiClient();
 
@@ -867,8 +728,9 @@ async function startServer() {
       let msg = 'เกิดข้อผิดพลาดในการสแกนบัตรประชาชน กรุณาลองใหม่อีกครั้ง';
 
       if (rawMessage.includes('GEMINI_API_KEY') || status === 401 || status === 403) {
-        httpStatus = 503;
-        msg = 'ระบบวิเคราะห์ภาพยังไม่ได้ตั้งค่าคีย์บริการในเซิร์ฟเวอร์ กรุณาติดต่อผู้ดูแลระบบ';
+        httpStatus = 500;
+        msg =
+          'ยังไม่ได้ตั้งค่า GEMINI_API_KEY หรือสิทธิ์คีย์ไม่ถูกต้อง กรุณาตรวจสอบใน Settings > Secrets';
       } else if (status === 429) {
         httpStatus = 429;
         msg = 'ขณะนี้มีผู้ใช้งานจำนวนมาก (Quota เต็มชั่วคราว) กรุณารอสักครู่แล้วลองใหม่อีกครั้ง';
@@ -887,7 +749,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/scan-vehicle-barcode', scanRateLimiter, async (req, res) => {
+  app.post('/api/scan-vehicle-barcode', async (req, res) => {
     const reqStart = Date.now();
     try {
       const body = (req.body || {}) as {
@@ -904,16 +766,30 @@ async function startServer() {
         return;
       }
 
-      const validatedImage = parseValidatedScanImage(body.imageBase64, body.mimeType);
-      if (validatedImage.ok === false) {
+      const rawInput = body.imageBase64.trim();
+      const dataUrlMatch = rawInput.match(/^data:([^;]+);base64,(.+)$/i);
+      const base64Data = (dataUrlMatch ? dataUrlMatch[2] : rawInput).replace(/\s+/g, '');
+
+      const requestedMime = (
+        (typeof body.mimeType === 'string' && body.mimeType.trim()) ||
+        (dataUrlMatch ? dataUrlMatch[1] : '') ||
+        'image/jpeg'
+      ).toLowerCase();
+
+      const mimeType = ALLOWED_MIME_TYPES.has(requestedMime)
+        ? requestedMime === 'image/jpg'
+          ? 'image/jpeg'
+          : requestedMime
+        : 'image/jpeg';
+
+      const approxBytes = Math.floor((base64Data.length * 3) / 4);
+      if (approxBytes < 100 || approxBytes > 6 * 1024 * 1024) {
         res.status(400).json({
           ok: false,
-          error: validatedImage.error,
+          error: 'ขนาดไฟล์ภาพไม่เหมาะสม (ต้องไม่เกิน 6MB)',
         });
         return;
       }
-
-      const { base64Data, mimeType, approxBytes } = validatedImage;
 
       const scanTarget =
         body.scanTarget === 'engine' || body.scanTarget === 'chassis' ? body.scanTarget : 'both';
@@ -1032,8 +908,9 @@ async function startServer() {
       let msg = 'เกิดข้อผิดพลาดในการสแกนเลขเครื่อง/เลขถัง กรุณาลองใหม่อีกครั้ง';
 
       if (rawMessage.includes('GEMINI_API_KEY') || status === 401 || status === 403) {
-        httpStatus = 503;
-        msg = 'ระบบวิเคราะห์ภาพยังไม่ได้ตั้งค่าคีย์บริการในเซิร์ฟเวอร์ กรุณาติดต่อผู้ดูแลระบบ';
+        httpStatus = 500;
+        msg =
+          'ยังไม่ได้ตั้งค่า GEMINI_API_KEY หรือสิทธิ์คีย์ไม่ถูกต้อง กรุณาตรวจสอบใน Settings > Secrets';
       } else if (status === 429) {
         httpStatus = 429;
         msg = 'ขณะนี้มีผู้ใช้งานจำนวนมาก (Quota เต็มชั่วคราว) กรุณารอสักครู่แล้วลองใหม่อีกครั้ง';

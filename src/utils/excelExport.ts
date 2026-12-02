@@ -82,17 +82,6 @@ function computeAutoColumnWidths(
   return widths.map((wch) => ({ wch }));
 }
 
-function sanitizeSpreadsheetCell(val: string | number): string | number {
-  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
-  const str = String(val ?? '');
-  if (!str || str === '-') return str || '-';
-  // Neutralize spreadsheet formula triggers (=, +, -, @, tab, CR) on untrusted text
-  if (/^[=+\-@\t\r]/.test(str)) {
-    return `'${str}`;
-  }
-  return str;
-}
-
 function triggerWorkbookDownload(wb: XLSX.WorkBook, fileName: string): void {
   const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
   const blob = new Blob([wbout], {
@@ -333,23 +322,23 @@ export function exportSavedCasesToExcel(
     return [
       idx + 1,
       formatThaiShortDate(c.createdAt),
-      sanitizeSpreadsheetCell(getCustomerDisplayName(c)),
-      sanitizeSpreadsheetCell(c.customerPhone || '-'),
-      sanitizeSpreadsheetCell(c.dealerName || '-'),
-      sanitizeSpreadsheetCell(c.snapshot?.proposalName || '-'),
-      sanitizeSpreadsheetCell(c.snapshot?.proposalCode || '-'),
-      sanitizeSpreadsheetCell(resolveBikeBrand(c)),
-      sanitizeSpreadsheetCell(c.bikeModelName || '-'),
-      sanitizeSpreadsheetCell(c.bikeModelCode || '-'),
-      sanitizeSpreadsheetCell(c.engineNumber || '-'),
-      sanitizeSpreadsheetCell(c.chassisNumber || '-'),
+      getCustomerDisplayName(c),
+      c.customerPhone || '-',
+      c.dealerName || '-',
+      c.snapshot?.proposalName || '-',
+      c.snapshot?.proposalCode || '-',
+      resolveBikeBrand(c),
+      c.bikeModelName || '-',
+      c.bikeModelCode || '-',
+      c.engineNumber || '-',
+      c.chassisNumber || '-',
       Math.round(c.vehiclePrice || 0),
       Math.round(c.snapshot?.downAmount || 0),
       Number((c.snapshot?.downPercent || 0).toFixed(2)),
       Math.round(c.snapshot?.financeAmount || 0),
       c.term || 0,
       Math.round(c.snapshot?.monthlyInstallment || 0),
-      sanitizeSpreadsheetCell(c.snapshot?.rateDisplayText || '-'),
+      c.snapshot?.rateDisplayText || '-',
       Number((c.snapshot?.eirAnnualPercent || 0).toFixed(2)),
       getApprovalStatusThai(c.approvalStatus),
       c.approvalDate ? formatThaiShortDate(c.approvalDate) : '-',
@@ -357,9 +346,9 @@ export function exportSavedCasesToExcel(
       c.deliveryDate ? formatThaiShortDate(c.deliveryDate) : '-',
       firstDue,
       mapsUrl || '-',
-      sanitizeSpreadsheetCell(c.googleMapsLocation || '-'),
-      sanitizeSpreadsheetCell(officerText),
-      sanitizeSpreadsheetCell(c.customerNote || c.approvalNote || '-'),
+      c.googleMapsLocation || '-',
+      officerText,
+      c.customerNote || c.approvalNote || '-',
     ];
   });
 

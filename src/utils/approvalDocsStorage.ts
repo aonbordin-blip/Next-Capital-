@@ -3,7 +3,6 @@ import { ApprovalDocInfo } from '../types';
 const DB_NAME = 'ncap_approval_docs_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'docs';
-const MAX_PDF_BASE64_CHARS = 35 * 1024 * 1024; // ~26MB decoded PDF max
 
 interface StoredDocRecord {
   caseId: string;
@@ -16,42 +15,6 @@ interface StoredDocRecord {
 
 // In-memory fallback if IndexedDB is blocked
 const memoryStore = new Map<string, StoredDocRecord>();
-
-export function sanitizePdfDataUrl(raw?: unknown): string | undefined {
-  if (typeof raw !== 'string') return undefined;
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > MAX_PDF_BASE64_CHARS) return undefined;
-
-  const match = trimmed.match(/^data:application\/pdf(?:;[^;,=]+=[^;,]+)*;base64,([A-Za-z0-9+/=\s]+)$/i);
-  if (!match) return undefined;
-
-  const b64 = match[1].replace(/\s+/g, '');
-  if (b64.length < 16 || !/^[A-Za-z0-9+/=]+$/.test(b64)) return undefined;
-
-  try {
-    const headerSample = b64.slice(0, 16);
-    const decodedHeader =
-      typeof window !== 'undefined' && typeof window.atob === 'function'
-        ? window.atob(headerSample)
-        : '';
-    if (!decodedHeader.startsWith('%PDF-')) {
-      return undefined;
-    }
-  } catch {
-    return undefined;
-  }
-
-  return `data:application/pdf;base64,${b64}`;
-}
-
-export function sanitizePdfFilename(filename?: string, fallback = 'เอกสารการอนุมัติ.pdf'): string {
-  const cleaned = String(filename || '')
-    .replace(/[\r\n\t\x00-\x1f/\\<>:"|?*]+/g, '_')
-    .trim()
-    .slice(0, 180);
-  if (!cleaned) return fallback;
-  return cleaned.toLowerCase().endsWith('.pdf') ? cleaned : `${cleaned}.pdf`;
-}
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -86,19 +49,13 @@ export async function saveApprovalDocFile(caseId: string, file: File): Promise<A
     const reader = new FileReader();
 
     reader.onload = async () => {
-      const safeDataUrl = sanitizePdfDataUrl(reader.result);
-      if (!safeDataUrl) {
-        reject(new Error('ไฟล์นี้ไม่ใช่เอกสาร PDF ที่ถูกต้อง กรุณาเลือกไฟล์ .pdf จริงเท่านั้น'));
-        return;
-      }
-
-      const cleanName = sanitizePdfFilename(file.name);
+      const dataUrl = reader.result as string;
       const docRecord: StoredDocRecord = {
         caseId,
-        name: cleanName,
+        name: file.name,
         size: file.size,
-        type: 'application/pdf',
-        dataUrl: safeDataUrl,
+        type: file.type || 'application/pdf',
+        dataUrl,
         uploadedAt: Date.now(),
       };
 
@@ -110,7 +67,7 @@ export async function saveApprovalDocFile(caseId: string, file: File): Promise<A
 
         tx.oncomplete = () => {
           resolve({
-            name: cleanName,
+            name: file.name,
             size: file.size,
             uploadedAt: docRecord.uploadedAt,
             type: docRecord.type,
@@ -121,7 +78,7 @@ export async function saveApprovalDocFile(caseId: string, file: File): Promise<A
           console.warn('IndexedDB tx error, using memory fallback:', tx.error);
           memoryStore.set(caseId, docRecord);
           resolve({
-            name: cleanName,
+            name: file.name,
             size: file.size,
             uploadedAt: docRecord.uploadedAt,
             type: docRecord.type,
@@ -131,7 +88,7 @@ export async function saveApprovalDocFile(caseId: string, file: File): Promise<A
         console.warn('Failed to access IndexedDB, saving to memory:', err);
         memoryStore.set(caseId, docRecord);
         resolve({
-          name: cleanName,
+          name: file.name,
           size: file.size,
           uploadedAt: docRecord.uploadedAt,
           type: docRecord.type,
@@ -159,24 +116,16 @@ export async function saveApprovalDocDataUrl(
     uploadedAt?: number;
     dataUrl: string;
   }
-): Promise<ApprovalDocInfo | null> {
-  const safeDataUrl = sanitizePdfDataUrl(docInfo.dataUrl);
-  if (!safeDataUrl) {
-    return null;
-  }
-
-  const uploadedAt =
-    docInfo.uploadedAt && Number.isFinite(docInfo.uploadedAt) ? docInfo.uploadedAt : Date.now();
-  const type = 'application/pdf';
-  const cleanName = sanitizePdfFilename(docInfo.name);
-  const size =
-    typeof docInfo.size === 'number' && docInfo.size >= 0 ? docInfo.size : safeDataUrl.length;
+): Promise<ApprovalDocInfo> {
+  const uploadedAt = docInfo.uploadedAt && Number.isFinite(docInfo.uploadedAt) ? docInfo.uploadedAt : Date.now();
+  const type = docInfo.type || 'application/pdf';
+  const size = typeof docInfo.size === 'number' && docInfo.size >= 0 ? docInfo.size : docInfo.dataUrl.length;
   const docRecord: StoredDocRecord = {
     caseId,
-    name: cleanName,
+    name: docInfo.name,
     size,
     type,
-    dataUrl: safeDataUrl,
+    dataUrl: docInfo.dataUrl,
     uploadedAt,
   };
 
@@ -197,7 +146,7 @@ export async function saveApprovalDocDataUrl(
   }
 
   return {
-    name: cleanName,
+    name: docInfo.name,
     size,
     uploadedAt,
     type,
@@ -209,9 +158,7 @@ export async function saveApprovalDocDataUrl(
  */
 export async function getApprovalDocData(caseId: string): Promise<StoredDocRecord | null> {
   if (memoryStore.has(caseId)) {
-    const mem = memoryStore.get(caseId)!;
-    const safeUrl = sanitizePdfDataUrl(mem.dataUrl);
-    return safeUrl ? { ...mem, dataUrl: safeUrl } : null;
+    return memoryStore.get(caseId)!;
   }
 
   try {
@@ -223,9 +170,7 @@ export async function getApprovalDocData(caseId: string): Promise<StoredDocRecor
 
       req.onsuccess = () => {
         if (req.result) {
-          const rec = req.result as StoredDocRecord;
-          const safeUrl = sanitizePdfDataUrl(rec.dataUrl);
-          resolve(safeUrl ? { ...rec, dataUrl: safeUrl } : null);
+          resolve(req.result as StoredDocRecord);
         } else {
           resolve(null);
         }
@@ -267,26 +212,6 @@ export async function deleteApprovalDocFile(caseId: string): Promise<void> {
 }
 
 /**
- * Clear all locally cached PDF approval documents (used when user clears all device cases)
- */
-export async function clearAllApprovalDocs(): Promise<void> {
-  memoryStore.clear();
-
-  try {
-    const db = await openDatabase();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      store.clear();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    });
-  } catch {
-    // ignore IndexedDB clear failure
-  }
-}
-
-/**
  * Format bytes to readable string (e.g. 245 KB, 1.2 MB)
  */
 export function formatFileSize(bytes: number): string {
@@ -299,13 +224,10 @@ export function formatFileSize(bytes: number): string {
 /**
  * Open PDF in an external application (e.g. mobile PDF viewer, Google Drive, browser)
  */
-export function openPdfInExternalApp(dataUrl: string, _filename: string = 'เอกสารการอนุมัติ.pdf'): boolean {
-  const safeDataUrl = sanitizePdfDataUrl(dataUrl);
-  if (!safeDataUrl) return false;
-
+export function openPdfInExternalApp(dataUrl: string, filename: string = 'เอกสารการอนุมัติ.pdf'): boolean {
   try {
-    const base64Index = safeDataUrl.indexOf('base64,');
-    const base64 = safeDataUrl.substring(base64Index + 7);
+    const base64Index = dataUrl.indexOf('base64,');
+    const base64 = base64Index !== -1 ? dataUrl.substring(base64Index + 7) : dataUrl;
     const binaryString = window.atob(base64);
     const len = binaryString.length;
     const bytes = new Uint8Array(len);
@@ -334,7 +256,12 @@ export function openPdfInExternalApp(dataUrl: string, _filename: string = 'เ�
     return true;
   } catch (err) {
     console.error('Failed to open PDF in external app:', err);
-    return false;
+    try {
+      window.open(dataUrl, '_blank');
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -342,13 +269,9 @@ export function openPdfInExternalApp(dataUrl: string, _filename: string = 'เ�
  * Download PDF directly to local storage / file system
  */
 export function downloadPdfFile(dataUrl: string, filename: string = 'เอกสารการอนุมัติ.pdf'): void {
-  const safeDataUrl = sanitizePdfDataUrl(dataUrl);
-  if (!safeDataUrl) return;
-  const safeName = sanitizePdfFilename(filename);
-
   try {
-    const base64Index = safeDataUrl.indexOf('base64,');
-    const base64 = safeDataUrl.substring(base64Index + 7);
+    const base64Index = dataUrl.indexOf('base64,');
+    const base64 = base64Index !== -1 ? dataUrl.substring(base64Index + 7) : dataUrl;
     const binaryString = window.atob(base64);
     const len = binaryString.length;
     const bytes = new Uint8Array(len);
@@ -359,8 +282,7 @@ export function downloadPdfFile(dataUrl: string, filename: string = 'เอก�
     const blobUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = blobUrl;
-    a.download = safeName;
-    a.rel = 'noopener,noreferrer';
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -371,9 +293,13 @@ export function downloadPdfFile(dataUrl: string, filename: string = 'เอก�
         // ignore
       }
     }, 60000);
-  } catch (err) {
-    console.error('Failed to download PDF file:', err);
+  } catch {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   }
 }
-
 
