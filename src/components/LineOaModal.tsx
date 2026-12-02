@@ -113,6 +113,7 @@ export const LineOaModal: React.FC<Props> = ({
   const [isLoadingContacts, setIsLoadingContacts] = useState(false);
   const [contactsError, setContactsError] = useState('');
   const [contactSearch, setContactSearch] = useState('');
+  const [hubFilterMode, setHubFilterMode] = useState<'unlinked' | 'all' | 'linked'>('unlinked');
   const [casesRevision, setCasesRevision] = useState(0);
 
   const [showSetupGuide, setShowSetupGuide] = useState(false);
@@ -160,6 +161,7 @@ export const LineOaModal: React.FC<Props> = ({
   useEffect(() => {
     if (!isOpen) return;
     setSelectedQuoteRecipient(null);
+    setHubFilterMode('unlinked');
     const defaultTab: 'link' | 'send' =
       initialTab || (caseRecord?.lineUserId ? 'send' : 'link');
     setActiveTab(hasSendContext ? defaultTab : 'link');
@@ -312,26 +314,77 @@ export const LineOaModal: React.FC<Props> = ({
     [isOpen, caseRecord?.id, caseRecord?.lineUserId, casesRevision, contacts]
   );
 
+  const serverContactIdSet = useMemo(
+    () => new Set(contacts.map((c) => c.userId)),
+    [contacts]
+  );
+
   const unlinkedContacts = useMemo(
     () => filterUnlinkedLineContacts(contacts, linkedLineCaseMap),
     [contacts, linkedLineCaseMap]
   );
 
-  const hiddenLinkedCount = useMemo(
-    () => contacts.filter((c) => linkedLineCaseMap.has(c.userId)).length,
-    [contacts, linkedLineCaseMap]
-  );
+  const linkedContacts = useMemo(() => {
+    const byId = new Map<string, LineOaContactRecord>();
+    for (const c of contacts) {
+      if (c && c.userId && linkedLineCaseMap.has(c.userId)) {
+        byId.set(c.userId, c);
+      }
+    }
+    linkedLineCaseMap.forEach((savedCase, uid) => {
+      if (!byId.has(uid)) {
+        const custName = getCustomerDisplayName(savedCase);
+        byId.set(uid, {
+          userId: uid,
+          displayName: savedCase.lineDisplayName?.trim() || custName || 'ลูกค้า LINE OA',
+          pictureUrl: savedCase.linePictureUrl,
+          lastEventType: 'manual',
+          lastMessageText: `ผูกกับเคส: ${custName}`,
+          lastInteractionAt: savedCase.lineLinkedAt || savedCase.updatedAt || 0,
+          isFollowing: true,
+        });
+      }
+    });
+    return Array.from(byId.values()).sort((a, b) => b.lastInteractionAt - a.lastInteractionAt);
+  }, [contacts, linkedLineCaseMap]);
+
+  const allHubContacts = useMemo(() => {
+    const byId = new Map<string, LineOaContactRecord>();
+    for (const c of unlinkedContacts) {
+      byId.set(c.userId, c);
+    }
+    for (const c of linkedContacts) {
+      if (!byId.has(c.userId)) {
+        byId.set(c.userId, c);
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) => b.lastInteractionAt - a.lastInteractionAt);
+  }, [unlinkedContacts, linkedContacts]);
+
+  const hiddenLinkedCount = linkedContacts.length;
+
+  const activeHubMode: 'unlinked' | 'all' | 'linked' = hasSendContext ? 'unlinked' : hubFilterMode;
+
+  const baseVisibleContacts = useMemo(() => {
+    if (activeHubMode === 'all') return allHubContacts;
+    if (activeHubMode === 'linked') return linkedContacts;
+    return unlinkedContacts;
+  }, [activeHubMode, allHubContacts, linkedContacts, unlinkedContacts]);
 
   const filteredContacts = useMemo(() => {
     const q = contactSearch.trim().toLowerCase();
-    if (!q) return unlinkedContacts;
-    return unlinkedContacts.filter(
-      (c) =>
+    if (!q) return baseVisibleContacts;
+    return baseVisibleContacts.filter((c) => {
+      const linkedCase = linkedLineCaseMap.get(c.userId);
+      const linkedCustomerName = linkedCase ? getCustomerDisplayName(linkedCase).toLowerCase() : '';
+      return (
         c.displayName.toLowerCase().includes(q) ||
         c.userId.toLowerCase().includes(q) ||
-        (c.lastMessageText || '').toLowerCase().includes(q)
-    );
-  }, [unlinkedContacts, contactSearch]);
+        (c.lastMessageText || '').toLowerCase().includes(q) ||
+        linkedCustomerName.includes(q)
+      );
+    });
+  }, [baseVisibleContacts, contactSearch, linkedLineCaseMap]);
 
   const handleCopyWebhook = async () => {
     try {
@@ -914,7 +967,56 @@ export const LineOaModal: React.FC<Props> = ({
                 </div>
               )}
 
-              {hiddenLinkedCount > 0 && unlinkedContacts.length > 0 && (
+              {/* Webhook Hub Filter Toggle (Unlinked / All / Linked) */}
+              {!hasSendContext && (
+                <div className="grid grid-cols-3 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setHubFilterMode('unlinked');
+                    }}
+                    className={`py-2 px-2 rounded-xl text-[11px] font-extrabold inline-flex items-center justify-center gap-1 transition-all cursor-pointer tabular-nums ${
+                      hubFilterMode === 'unlinked'
+                        ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <span>ยังไม่ผูก ({unlinkedContacts.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setHubFilterMode('all');
+                    }}
+                    className={`py-2 px-2 rounded-xl text-[11px] font-extrabold inline-flex items-center justify-center gap-1 transition-all cursor-pointer tabular-nums ${
+                      hubFilterMode === 'all'
+                        ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <span>ทั้งหมด ({allHubContacts.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setHubFilterMode('linked');
+                    }}
+                    className={`py-2 px-2 rounded-xl text-[11px] font-extrabold inline-flex items-center justify-center gap-1 transition-all cursor-pointer tabular-nums ${
+                      hubFilterMode === 'linked'
+                        ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                    <span>ผูกแล้ว ({linkedContacts.length})</span>
+                  </button>
+                </div>
+              )}
+
+              {hasSendContext && hiddenLinkedCount > 0 && unlinkedContacts.length > 0 && (
                 <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5 tabular-nums">
                   แสดงเฉพาะบัญชีที่ยังไม่ได้ผูกกับเคส ({unlinkedContacts.length} ราย · ซ่อนที่ผูกแล้ว{' '}
                   {hiddenLinkedCount} รายเพื่อป้องกันการผูกซ้ำ)
@@ -926,22 +1028,26 @@ export const LineOaModal: React.FC<Props> = ({
                 <div className="p-6 text-center rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
                   กรุณาเข้าสู่ระบบ Google ด้านบนเพื่อดูรายชื่อลูกค้าที่ทักเข้ามาใน LINE OA
                 </div>
-              ) : isLoadingContacts && contacts.length === 0 ? (
+              ) : isLoadingContacts && contacts.length === 0 && linkedContacts.length === 0 ? (
                 <div className="p-6 text-center rounded-2xl border border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
                   กำลังโหลดรายชื่อผู้ติดต่อจาก Webhook...
                 </div>
               ) : filteredContacts.length === 0 ? (
                 <div className="p-5 text-center rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 space-y-1.5">
                   <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                    {unlinkedContacts.length === 0
-                      ? hiddenLinkedCount > 0
+                    {baseVisibleContacts.length === 0
+                      ? activeHubMode === 'linked'
+                        ? 'ยังไม่มีบัญชี LINE ที่ผูกกับเคส'
+                        : activeHubMode === 'unlinked' && hiddenLinkedCount > 0
                         ? 'ลูกค้าที่ทักเข้ามาทั้งหมดถูกผูกกับเคสเรียบร้อยแล้ว'
                         : 'ยังไม่มีรายชื่อลูกค้าที่ทักเข้ามาผ่าน Webhook'
                       : 'ไม่พบรายชื่อที่ตรงกับคำค้นหา'}
                   </p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {unlinkedContacts.length === 0 && hiddenLinkedCount > 0
-                      ? `ซ่อนรายชื่อที่ผูกบัญชีแล้ว ${hiddenLinkedCount} รายเพื่อป้องกันการผูกซ้ำ (หากยกเลิกการผูกในเคสเดิม รายชื่อจะกลับมาแสดงที่นี่อีกครั้ง)`
+                    {baseVisibleContacts.length === 0 && activeHubMode === 'unlinked' && hiddenLinkedCount > 0
+                      ? !hasSendContext
+                        ? `ซ่อนรายชื่อที่ผูกบัญชีแล้ว ${hiddenLinkedCount} รายไว้ (แตะปุ่ม "ทั้งหมด" หรือ "ผูกแล้ว" ด้านบนเพื่อตรวจสอบรายชื่อทั้งหมดได้)`
+                        : `ซ่อนรายชื่อที่ผูกบัญชีแล้ว ${hiddenLinkedCount} รายเพื่อป้องกันการผูกซ้ำ (หากยกเลิกการผูกในเคสเดิม รายชื่อจะกลับมาแสดงที่นี่อีกครั้ง)`
                       : 'เมื่อตั้งค่า Webhook เสร็จแล้ว ให้ลูกค้าแอดเพื่อนหรือส่งข้อความเข้ามาที่ LINE OA รายชื่อจะแสดงที่นี่โดยอัตโนมัติ'}
                   </p>
                 </div>
@@ -949,12 +1055,15 @@ export const LineOaModal: React.FC<Props> = ({
                 <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                   {filteredContacts.map((c) => {
                     const isLinkedToThis = effectiveLineUserId === c.userId;
+                    const linkedCase = linkedLineCaseMap.get(c.userId);
+                    const linkedCustomerName = linkedCase ? getCustomerDisplayName(linkedCase) : '';
+                    const isOnServerCache = serverContactIdSet.has(c.userId);
                     return (
                       <div
                         key={c.userId}
                         className={`p-2.5 rounded-2xl border flex items-center justify-between gap-2.5 transition-all ${
-                          isLinkedToThis
-                            ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700'
+                          isLinkedToThis || linkedCase
+                            ? 'bg-emerald-50/75 dark:bg-emerald-950/35 border-emerald-300/90 dark:border-emerald-700/80'
                             : 'bg-white dark:bg-slate-800/70 border-slate-200/90 dark:border-slate-700/80 hover:border-emerald-300 dark:hover:border-emerald-700'
                         }`}
                       >
@@ -989,10 +1098,36 @@ export const LineOaModal: React.FC<Props> = ({
                               >
                                 {c.isFollowing ? 'ติดตามอยู่' : 'บล็อก/เลิกติดตาม'}
                               </span>
-                              <span className="text-[10px] text-slate-400">
-                                {formatRelativeThaiTime(c.lastInteractionAt)}
-                              </span>
+                              {!hasSendContext && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold inline-flex items-center gap-0.5 ${
+                                    linkedCase
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
+                                  }`}
+                                >
+                                  {linkedCase ? (
+                                    <>
+                                      <CheckCircle2 className="w-2.5 h-2.5" />
+                                      <span>ผูกแล้ว</span>
+                                    </>
+                                  ) : (
+                                    <span>ยังไม่ผูก</span>
+                                  )}
+                                </span>
+                              )}
+                              {c.lastInteractionAt > 0 && (
+                                <span className="text-[10px] text-slate-400">
+                                  {formatRelativeThaiTime(c.lastInteractionAt)}
+                                </span>
+                              )}
                             </div>
+                            {linkedCase && !hasSendContext && (
+                              <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 truncate">
+                                เคส: {linkedCustomerName}
+                                {linkedCase.bikeModelName ? ` · ${linkedCase.bikeModelName}` : ''}
+                              </p>
+                            )}
                             <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                               {c.lastMessageText || maskLineUserId(c.userId)}
                             </p>
@@ -1023,14 +1158,16 @@ export const LineOaModal: React.FC<Props> = ({
                               )}
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteContact(c.userId, c.displayName)}
-                            className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer transition-colors"
-                            title="ลบรายชื่อนี้ออกจากแคช"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {isOnServerCache && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteContact(c.userId, c.displayName)}
+                              className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer transition-colors"
+                              title="ลบรายชื่อนี้ออกจากแคช"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     );

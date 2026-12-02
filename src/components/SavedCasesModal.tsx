@@ -1266,30 +1266,31 @@ export const SavedCasesModal: React.FC<Props> = ({
 
         {/* Action & Search Bar */}
         <div className="p-2.5 sm:p-4 pb-2.5 space-y-2 bg-slate-50/70 dark:bg-slate-800/40 border-b border-slate-200/60 dark:border-slate-800 shrink-0">
-          <div className="flex items-center gap-2">
-            {/* Search Input */}
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="ค้นหาชื่อลูกค้า, รุ่นรถ, รหัสรุ่น หรือ Proposal..."
-                className="w-full pl-9 pr-7 py-1.5 sm:py-2 rounded-xl text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-200/90 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 shadow-2xs font-medium"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs cursor-pointer p-0.5"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
+          {/* Full-width Search Input */}
+          <div className="relative w-full">
+            <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="ค้นหาชื่อลูกค้า, รุ่นรถ, รหัสรุ่น หรือ Proposal..."
+              className="w-full pl-9 pr-8 py-2 rounded-xl text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-200/90 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 shadow-2xs font-medium"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs cursor-pointer p-1"
+                aria-label="ล้างคำค้นหา"
+              >
+                ✕
+              </button>
+            )}
+          </div>
 
-            {/* Quick Actions */}
-            <div className="flex items-center gap-1 shrink-0">
+          {/* Quick Actions Row (below search bar) */}
+          <div className="flex items-center justify-between gap-1.5 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
               {onSaveCurrentCase && (
                 <button
                   type="button"
@@ -1302,7 +1303,7 @@ export const SavedCasesModal: React.FC<Props> = ({
                   title="บันทึกข้อมูลหน้าจอปัจจุบันเป็นเคสใหม่"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span className="hidden xs:inline">บันทึกเคสนี้</span>
+                  <span className="text-[11px]">บันทึกเคสนี้</span>
                 </button>
               )}
 
@@ -1313,11 +1314,11 @@ export const SavedCasesModal: React.FC<Props> = ({
                   triggerHaptic('light');
                   setLineModalState({ caseId: null, tab: 'link' });
                 }}
-                className="px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center gap-1 border border-emerald-200 dark:border-emerald-800/70 shadow-2xs cursor-pointer whitespace-nowrap active:scale-95 transition-all"
+                className="px-2.5 py-1.5 sm:py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center gap-1 border border-emerald-200 dark:border-emerald-800/70 shadow-2xs cursor-pointer whitespace-nowrap active:scale-95 transition-all"
                 title="เชื่อมต่อ LINE OA / ดูรายชื่อ Webhook ลูกค้า"
               >
                 <MessageCircle className="w-3.5 h-3.5 text-[#06C755]" />
-                <span className="hidden sm:inline text-[11px]">LINE OA</span>
+                <span className="text-[11px]">LINE</span>
               </button>
 
               {/* ส่งออก Excel */}
@@ -1325,13 +1326,15 @@ export const SavedCasesModal: React.FC<Props> = ({
                 type="button"
                 onClick={handleExportExcel}
                 disabled={cases.length === 0}
-                className="px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 disabled:opacity-50 text-emerald-800 dark:text-emerald-200 font-bold text-xs flex items-center gap-1 border border-emerald-200 dark:border-emerald-800/70 shadow-2xs cursor-pointer whitespace-nowrap active:scale-95 transition-all"
+                className="px-2.5 py-1.5 sm:py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 disabled:opacity-50 text-emerald-800 dark:text-emerald-200 font-bold text-xs flex items-center gap-1 border border-emerald-200 dark:border-emerald-800/70 shadow-2xs cursor-pointer whitespace-nowrap active:scale-95 transition-all"
                 title="ส่งออกรายการเคสที่แสดงอยู่เป็นไฟล์ Excel (.xlsx)"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                 <span className="text-[11px]">Excel</span>
               </button>
+            </div>
 
+            <div className="flex items-center gap-1.5 ml-auto">
               {/* ส่งออก JSON */}
               <button
                 type="button"
