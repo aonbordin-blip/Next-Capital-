@@ -8,7 +8,23 @@ import express, {
   type Response,
 } from 'express';
 
-const FIREBASE_PROJECT_ID = 'next-capital-28320';
+function resolveFirebaseProjectId(): string {
+  const fromEnv = (process.env.FIREBASE_PROJECT_ID || '').trim();
+  if (fromEnv) return fromEnv;
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    const raw = fs.readFileSync(cfgPath, 'utf8');
+    const parsed = JSON.parse(raw) as { projectId?: unknown };
+    if (typeof parsed.projectId === 'string' && parsed.projectId.trim()) {
+      return parsed.projectId.trim();
+    }
+  } catch {
+    // fallback below
+  }
+  return 'next-capital-28320';
+}
+
+const FIREBASE_PROJECT_ID = resolveFirebaseProjectId();
 const GOOGLE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 const LINE_API_BASE = 'https://api.line.me/v2/bot';
@@ -16,7 +32,7 @@ const LINE_API_BASE = 'https://api.line.me/v2/bot';
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const CONTACTS_FILE_PATH = path.resolve(DATA_DIR, 'line-contacts.json');
 const DOCS_DIR = path.resolve(DATA_DIR, 'line-docs');
-const DOC_IMAGE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+const DOC_IMAGE_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface LineOaContactRecord {
   userId: string;
@@ -235,18 +251,60 @@ async function cleanupExpiredDocImages(): Promise<void> {
   }
 }
 
-function resolvePublicHttpsOrigin(req: Request): string | null {
-  const rawHost = cleanSingleLine(req.get('x-forwarded-host') || req.get('host') || '', 200);
-  if (!rawHost || !/^[a-zA-Z0-9.-]+(?::\d+)?$/.test(rawHost)) return null;
-  const hostOnly = rawHost.split(':')[0].toLowerCase();
+function isBlockedHostOrIp(hostOnly: string): boolean {
+  if (!hostOnly || hostOnly.includes('..')) return true;
   if (
     hostOnly === 'localhost' ||
     hostOnly === '127.0.0.1' ||
     hostOnly === '0.0.0.0' ||
-    hostOnly.endsWith('.local')
+    hostOnly === '::1' ||
+    hostOnly.endsWith('.local') ||
+    hostOnly.endsWith('.internal') ||
+    hostOnly.endsWith('.localhost')
   ) {
+    return true;
+  }
+  // Reject bare IPv4/IPv6 literals to prevent metadata/private IP spoofing
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostOnly) || hostOnly.includes(':')) {
+    return true;
+  }
+  return false;
+}
+
+function resolvePublicHttpsOrigin(req: Request): string | null {
+  const configuredPublicUrl = (process.env.PUBLIC_BASE_URL || '').trim();
+  if (configuredPublicUrl) {
+    try {
+      const parsed = new URL(configuredPublicUrl);
+      if (parsed.protocol === 'https:' && !isBlockedHostOrIp(parsed.hostname.toLowerCase())) {
+        return parsed.origin;
+      }
+    } catch {
+      // ignore invalid PUBLIC_BASE_URL and fall through to request header checks
+    }
+  }
+
+  const rawHostHeader = cleanSingleLine(req.get('x-forwarded-host') || req.get('host') || '', 200);
+  const rawHost = rawHostHeader.split(',')[0]?.trim() || '';
+  if (!rawHost || !/^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(rawHost)) return null;
+  const hostOnly = rawHost.split(':')[0].toLowerCase();
+  if (isBlockedHostOrIp(hostOnly) || !hostOnly.includes('.')) {
     return null;
   }
+
+  const allowedHostsRaw = (process.env.ALLOWED_PUBLIC_HOSTS || '').trim();
+  if (allowedHostsRaw) {
+    const allowedSet = new Set(
+      allowedHostsRaw
+        .split(',')
+        .map((h) => h.trim().toLowerCase())
+        .filter(Boolean)
+    );
+    if (allowedSet.size > 0 && !allowedSet.has(hostOnly)) {
+      return null;
+    }
+  }
+
   const protoHeader = (req.get('x-forwarded-proto') || req.protocol || 'https')
     .split(',')[0]
     .trim()
@@ -257,6 +315,36 @@ function resolvePublicHttpsOrigin(req: Request): string | null {
     return null;
   }
   return `https://${rawHost}`;
+}
+
+function createLineRateLimiter(options: {
+  windowMs: number;
+  maxRequests: number;
+  message: string;
+}): express.RequestHandler {
+  const buckets = new Map<string, number[]>();
+  return (req, res, next) => {
+    const now = Date.now();
+    const cutoff = now - options.windowMs;
+    const ip = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+
+    if (buckets.size > 2000) {
+      for (const [k, stamps] of buckets.entries()) {
+        if (stamps.length === 0 || stamps[stamps.length - 1] <= cutoff) {
+          buckets.delete(k);
+        }
+      }
+    }
+
+    const recent = (buckets.get(ip) || []).filter((t) => t > cutoff);
+    if (recent.length >= options.maxRequests) {
+      res.status(429).json({ ok: false, error: options.message });
+      return;
+    }
+    recent.push(now);
+    buckets.set(ip, recent);
+    next();
+  };
 }
 
 async function loadContactsOnce(): Promise<LineOaContactRecord[]> {
@@ -1985,8 +2073,19 @@ export function registerLineWebhookRoute(app: Express): void {
 }
 
 export function registerLineApiRoutes(app: Express): void {
+  const lineAdminRateLimit = createLineRateLimiter({
+    windowMs: 5 * 60 * 1000,
+    maxRequests: 120,
+    message: 'ส่งคำขอ LINE API ถี่เกินไปชั่วคราว กรุณารอสักครู่แล้วลองใหม่อีกครั้ง',
+  });
+  const lineAssetRateLimit = createLineRateLimiter({
+    windowMs: 60 * 1000,
+    maxRequests: 240,
+    message: 'Too many requests',
+  });
+
   // Public boolean status + optional authenticated admin check (zero secrets, zero PII)
-  app.get('/api/line/status', async (req, res) => {
+  app.get('/api/line/status', lineAdminRateLimit, async (req, res) => {
     const { token, secret } = getLineSecrets();
     let isAdmin: boolean | undefined = undefined;
     let authChecked = false;
@@ -2016,7 +2115,7 @@ export function registerLineApiRoutes(app: Express): void {
   });
 
   // Protected: List contacts captured by Webhook
-  app.get('/api/line/contacts', requireVerifiedFirebaseUser, async (_req, res) => {
+  app.get('/api/line/contacts', lineAdminRateLimit, requireVerifiedFirebaseUser, async (_req, res) => {
     try {
       const contacts = await loadContactsOnce();
       res.json({
@@ -2030,13 +2129,13 @@ export function registerLineApiRoutes(app: Express): void {
   });
 
   // Protected: Lookup & add a LINE contact manually by userId
-  app.post('/api/line/profile', requireVerifiedFirebaseUser, async (req, res) => {
+  app.post('/api/line/profile', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
     try {
       const { token } = getLineSecrets();
       if (!token) {
         res.status(503).json({
           ok: false,
-          error: 'ยังไม่ได้ตั้งค่า LINE_CHANNEL_ACCESS_TOKEN ใน Settings > Secrets',
+          error: 'ยังไม่ได้ตั้งค่าระบบเชื่อมต่อ LINE OA ในเซิร์ฟเวอร์',
         });
         return;
       }
@@ -2079,7 +2178,7 @@ export function registerLineApiRoutes(app: Express): void {
   });
 
   // Protected: Delete a contact from the stored webhook list
-  app.delete('/api/line/contacts/:userId', requireVerifiedFirebaseUser, async (req, res) => {
+  app.delete('/api/line/contacts/:userId', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
     const userId = req.params.userId;
     if (!isValidLineUserId(userId)) {
       res.status(400).json({ ok: false, error: 'รูปแบบ LINE User ID ไม่ถูกต้อง' });
@@ -2140,7 +2239,7 @@ async function pushLineMessagesToUser(
     let abortBatch = false;
     if (lineRes.status === 401) {
       readableThai =
-        'LINE Channel Access Token ไม่ถูกต้องหรือหมดอายุ กรุณาอัปเดตใน Settings > Secrets';
+        'การเชื่อมต่อ LINE Channel Token ไม่ถูกต้องหรือหมดอายุ กรุณาตรวจสอบการตั้งค่าเซิร์ฟเวอร์';
       abortBatch = true;
     } else if (lineRes.status === 403) {
       readableThai =
@@ -2150,7 +2249,8 @@ async function pushLineMessagesToUser(
         'จำนวนข้อความฟรีรายเดือนของ LINE OA เต็มโควต้าแล้ว (Monthly Limit)';
       abortBatch = true;
     } else if (lineRes.status === 400) {
-      readableThai = `รูปแบบข้อมูลส่ง LINE ไม่ถูกต้อง: ${lineErrMsg}`;
+      console.warn('[line-push] Upstream 400 validation error:', lineErrMsg);
+      readableThai = 'รูปแบบข้อมูลส่ง LINE ไม่ถูกต้อง กรุณาตรวจสอบข้อความหรือเอกสารที่แนบ';
     }
 
     return {
@@ -2165,13 +2265,13 @@ async function pushLineMessagesToUser(
 }
 
   // Protected: Send LINE Push Message to linked customer
-  app.post('/api/line/send', requireVerifiedFirebaseUser, async (req, res) => {
+  app.post('/api/line/send', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
     try {
       const { token } = getLineSecrets();
       if (!token) {
         res.status(503).json({
           ok: false,
-          error: 'ยังไม่ได้ตั้งค่า LINE_CHANNEL_ACCESS_TOKEN ใน Settings > Secrets',
+          error: 'ยังไม่ได้ตั้งค่าระบบเชื่อมต่อ LINE OA ในเซิร์ฟเวอร์',
         });
         return;
       }
@@ -2245,13 +2345,13 @@ async function pushLineMessagesToUser(
   });
 
   // Protected: Batch Send LINE Push Messages to a group of linked customers (max 50 per request)
-  app.post('/api/line/send-batch', requireVerifiedFirebaseUser, async (req, res) => {
+  app.post('/api/line/send-batch', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
     try {
       const { token } = getLineSecrets();
       if (!token) {
         res.status(503).json({
           ok: false,
-          error: 'ยังไม่ได้ตั้งค่า LINE_CHANNEL_ACCESS_TOKEN ใน Settings > Secrets',
+          error: 'ยังไม่ได้ตั้งค่าระบบเชื่อมต่อ LINE OA ในเซิร์ฟเวอร์',
         });
         return;
       }
@@ -2395,7 +2495,7 @@ async function pushLineMessagesToUser(
   });
 
   // Public HTTPS Asset Route: Serve rendered document images for LINE Messaging API fetcher
-  app.get('/api/line/doc/:filename', async (req, res) => {
+  app.get('/api/line/doc/:filename', lineAssetRateLimit, async (req, res) => {
     const rawName = String(req.params.filename || '').trim();
     if (!/^[a-f0-9]{32}(?:_preview)?\.(png|jpg)$/.test(rawName)) {
       res.status(400).json({ ok: false, error: 'Invalid document image identifier' });
@@ -2404,11 +2504,17 @@ async function pushLineMessagesToUser(
 
     try {
       const safePath = ensureConfinedDocPath(path.join(DOCS_DIR, rawName));
+      const stat = await fs.promises.stat(safePath);
+      if (Date.now() - stat.mtimeMs > DOC_IMAGE_TTL_MS) {
+        await fs.promises.unlink(safePath).catch(() => {});
+        res.status(404).json({ ok: false, error: 'Document image not found or expired' });
+        return;
+      }
       const fileBuf = await fs.promises.readFile(safePath);
       const ext = rawName.endsWith('.jpg') ? 'image/jpeg' : 'image/png';
       res.setHeader('Content-Type', ext);
       res.setHeader('Content-Length', String(fileBuf.length));
-      res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+      res.setHeader('Cache-Control', 'private, no-store, max-age=0');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.send(fileBuf);
     } catch {
@@ -2417,13 +2523,13 @@ async function pushLineMessagesToUser(
   });
 
   // Protected: Upload generated document image & push image (+ optional Flex summary) to LINE OA
-  app.post('/api/line/send-document', requireVerifiedFirebaseUser, async (req, res) => {
+  app.post('/api/line/send-document', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
     try {
       const { token } = getLineSecrets();
       if (!token) {
         res.status(503).json({
           ok: false,
-          error: 'ยังไม่ได้ตั้งค่า LINE_CHANNEL_ACCESS_TOKEN ใน Settings > Secrets',
+          error: 'ยังไม่ได้ตั้งค่าระบบเชื่อมต่อ LINE OA ในเซิร์ฟเวอร์',
         });
         return;
       }
@@ -2528,9 +2634,10 @@ async function pushLineMessagesToUser(
       await fs.promises.writeFile(mainPath, decodedMain.buffer);
 
       let previewFileName = mainFileName;
+      let previewPath: string | null = null;
       if (decodedPreview) {
         previewFileName = `${fileToken}_preview.${decodedPreview.ext}`;
-        const previewPath = ensureConfinedDocPath(path.join(DOCS_DIR, previewFileName));
+        previewPath = ensureConfinedDocPath(path.join(DOCS_DIR, previewFileName));
         await fs.promises.writeFile(previewPath, decodedPreview.buffer);
       }
 
@@ -2564,6 +2671,10 @@ async function pushLineMessagesToUser(
 
       const pushResult = await pushLineMessagesToUser(token, userId, messages);
       if (!pushResult.ok) {
+        await fs.promises.unlink(mainPath).catch(() => {});
+        if (previewPath) {
+          await fs.promises.unlink(previewPath).catch(() => {});
+        }
         const isDevPreviewUrl = publicOrigin.includes('ais-dev-');
         const extraHint =
           isDevPreviewUrl && pushResult.status === 400
