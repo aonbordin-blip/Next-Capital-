@@ -100,7 +100,7 @@ export const LineOaModal: React.FC<Props> = ({
     isOpen,
     onClose
   );
-  const { user, isSigningIn, signInWithGoogle } = useFirebase();
+  const { user, isSigningIn, signInWithGoogle, signOut } = useFirebase();
 
   const [activeTab, setActiveTab] = useState<'link' | 'send'>('link');
   const [status, setStatus] = useState<LineOaStatus | null>(null);
@@ -134,6 +134,7 @@ export const LineOaModal: React.FC<Props> = ({
   const [isSending, setIsSending] = useState<boolean>(false);
   const [sendError, setSendError] = useState<string>('');
 
+  const isAdminBlocked = Boolean(user && status?.authChecked && status.isAdmin === false);
   const hasSendContext = Boolean(caseRecord || quoteDetails);
   const effectiveLineUserId = selectedQuoteRecipient?.userId || caseRecord?.lineUserId || '';
   const effectiveLineDisplayName =
@@ -210,10 +211,12 @@ export const LineOaModal: React.FC<Props> = ({
   // Load status and contacts on open
   const loadServerData = async () => {
     setIsLoadingStatus(true);
+    let latestStatus: LineOaStatus | null = null;
     try {
       const s = await fetchLineOaStatus();
+      latestStatus = s;
       setStatus(s);
-      if (!s.configured) {
+      if (!s.configured && s.isAdmin !== false) {
         setShowSetupGuide(true);
       }
     } catch {
@@ -222,7 +225,7 @@ export const LineOaModal: React.FC<Props> = ({
       setIsLoadingStatus(false);
     }
 
-    if (!user) {
+    if (!user || latestStatus?.isAdmin === false) {
       setContacts([]);
       setContactsError('');
       return;
@@ -523,6 +526,40 @@ export const LineOaModal: React.FC<Props> = ({
 
         {/* Scrollable Content */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4">
+          {isAdminBlocked ? (
+            <div className="rounded-2xl border border-rose-200 dark:border-rose-800/70 bg-rose-50/85 dark:bg-rose-950/40 p-4 space-y-3">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                <div className="text-xs space-y-1 min-w-0">
+                  <p className="font-extrabold text-rose-900 dark:text-rose-100">
+                    สงวนสิทธิ์การใช้งาน LINE OA เฉพาะบัญชีแอดมินของระบบเท่านั้น
+                  </p>
+                  <p className="text-[11px] text-rose-800/90 dark:text-rose-200/90 leading-relaxed break-words">
+                    บัญชี <strong className="font-bold">{user?.email}</strong> ไม่ได้รับอนุญาตให้ดูรายชื่อผู้ติดต่อหรือส่งข้อความผ่าน LINE OA (คุณยังใช้งานคำนวณค่างวดและบันทึกเคสส่วนตัวในบัญชีของคุณได้ตามปกติ)
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => void signOut()}
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  ออกจากระบบ
+                </button>
+                <button
+                  type="button"
+                  disabled={isSigningIn}
+                  onClick={() => void signInWithGoogle()}
+                  className="px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>{isSigningIn ? 'กำลังเปลี่ยนบัญชี...' : 'สลับไปใช้บัญชีแอดมิน'}</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
           {/* Webhook & Secrets Setup Accordion */}
           <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 overflow-hidden">
             <button
@@ -1743,6 +1780,8 @@ export const LineOaModal: React.FC<Props> = ({
               )}
             </div>
           )}
+            </>
+          )}
         </div>
 
         {/* Footer */}
@@ -1754,10 +1793,10 @@ export const LineOaModal: React.FC<Props> = ({
           >
             ปิด
           </button>
-          {hasSendContext && activeTab === 'send' && effectiveLineUserId && (
+          {hasSendContext && !isAdminBlocked && activeTab === 'send' && effectiveLineUserId && (
             <button
               type="button"
-              disabled={!user || isSending || !status?.hasToken}
+              disabled={!user || isAdminBlocked || isSending || !status?.hasToken}
               onClick={() => void handleSendMessage()}
               className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#06C755] to-emerald-600 hover:from-emerald-600 hover:to-teal-600 disabled:opacity-50 text-white font-extrabold text-xs shadow-sm shadow-emerald-500/25 inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
             >

@@ -24,6 +24,8 @@ export interface LineOaStatus {
   hasSecret: boolean;
   configured: boolean;
   webhookPath: string;
+  authChecked?: boolean;
+  isAdmin?: boolean;
 }
 
 export interface LineOaContactRecord {
@@ -324,7 +326,22 @@ export function buildDefaultLineMessageText(
 }
 
 export async function fetchLineOaStatus(): Promise<LineOaStatus> {
-  const res = await fetch('/api/line/status', { method: 'GET' });
+  const headers: Record<string, string> = {};
+  const user = auth.currentUser;
+  if (user) {
+    try {
+      const idToken = await user.getIdToken();
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
+    } catch {
+      // fallback to unauthenticated status check
+    }
+  }
+  const res = await fetch('/api/line/status', {
+    method: 'GET',
+    headers,
+  });
   const data = (await res.json()) as LineOaStatus & { error?: string };
   if (!res.ok) {
     throw new Error(data?.error || 'ไม่สามารถตรวจสอบสถานะ LINE OA ได้');

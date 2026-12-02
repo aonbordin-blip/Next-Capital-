@@ -416,17 +416,6 @@ async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFirebaseU
   const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
   if (!email) return null;
 
-  const allowedListRaw = (process.env.LINE_ALLOWED_ADMIN_EMAILS || '').trim();
-  if (allowedListRaw) {
-    const allowedEmails = allowedListRaw
-      .split(',')
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-    if (allowedEmails.length > 0 && !allowedEmails.includes(email)) {
-      return null;
-    }
-  }
-
   let certs = await fetchGooglePublicCerts(false);
   let certPem = certs[header.kid];
   if (!certPem) {
@@ -446,6 +435,28 @@ async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFirebaseU
     uid: payload.sub,
     email,
   };
+}
+
+const DEFAULT_LINE_ADMIN_EMAILS = ['aon.bordin@gmail.com'];
+
+function getAllowedLineAdminEmails(): string[] {
+  const allowedListRaw = (process.env.LINE_ALLOWED_ADMIN_EMAILS || '').trim();
+  if (allowedListRaw) {
+    const allowedEmails = allowedListRaw
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    if (allowedEmails.length > 0) {
+      return allowedEmails;
+    }
+  }
+  return DEFAULT_LINE_ADMIN_EMAILS;
+}
+
+function isAllowedLineAdminEmail(email: string): boolean {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return false;
+  return getAllowedLineAdminEmails().includes(normalized);
 }
 
 async function requireVerifiedFirebaseUser(
@@ -469,6 +480,14 @@ async function requireVerifiedFirebaseUser(
       res.status(401).json({
         ok: false,
         error: 'สิทธิ์การเข้าใช้งานหมดอายุหรือไม่ถูกต้อง กรุณาเข้าสู่ระบบ Google ใหม่อีกครั้ง',
+      });
+      return;
+    }
+
+    if (!isAllowedLineAdminEmail(verified.email)) {
+      res.status(403).json({
+        ok: false,
+        error: `บัญชี ${verified.email} ไม่มีสิทธิ์เข้าใช้งาน LINE OA (สงวนสิทธิ์เฉพาะแอดมินของระบบเท่านั้น)`,
       });
       return;
     }
@@ -1966,15 +1985,33 @@ export function registerLineWebhookRoute(app: Express): void {
 }
 
 export function registerLineApiRoutes(app: Express): void {
-  // Public boolean status only (zero secrets, zero PII)
-  app.get('/api/line/status', (_req, res) => {
+  // Public boolean status + optional authenticated admin check (zero secrets, zero PII)
+  app.get('/api/line/status', async (req, res) => {
     const { token, secret } = getLineSecrets();
+    let isAdmin: boolean | undefined = undefined;
+    let authChecked = false;
+
+    const authHeader = req.get('authorization') || '';
+    const match = authHeader.match(/^Bearer\s+(.+)$/i);
+    if (match && match[1]) {
+      try {
+        const verified = await verifyFirebaseIdToken(match[1].trim());
+        if (verified) {
+          authChecked = true;
+          isAdmin = isAllowedLineAdminEmail(verified.email);
+        }
+      } catch {
+        // leave isAdmin undefined when token cannot be verified
+      }
+    }
+
     res.json({
       ok: true,
       hasToken: Boolean(token),
       hasSecret: Boolean(secret),
       configured: Boolean(token && secret),
       webhookPath: '/api/line/webhook',
+      ...(authChecked ? { authChecked: true, isAdmin } : {}),
     });
   });
 

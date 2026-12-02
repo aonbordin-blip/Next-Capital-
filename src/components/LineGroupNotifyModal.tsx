@@ -92,7 +92,7 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
     isOpen,
     onClose
   );
-  const { user, isSigningIn, signInWithGoogle } = useFirebase();
+  const { user, isSigningIn, signInWithGoogle, signOut } = useFirebase();
 
   const [selectedGroupKey, setSelectedGroupKey] = useState<string>(initialGroupKey || 'ALL');
   const [targetMode, setTargetMode] = useState<GroupTargetMode>(1);
@@ -108,6 +108,8 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
   const [sendError, setSendError] = useState<string>('');
   const [sendResults, setSendResults] = useState<Record<string, LineBatchSendResultItem>>({});
 
+  const isAdminBlocked = Boolean(user && status?.authChecked && status.isAdmin === false);
+
   useEffect(() => {
     if (!isOpen) return;
     setSelectedGroupKey(initialGroupKey || (groups[0]?.monthKey ?? 'ALL'));
@@ -116,10 +118,22 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
     setSendAsFlex(true);
     setSendError('');
     setSendResults({});
-    void fetchLineOaStatus()
-      .then((s) => setStatus(s))
-      .catch(() => setStatus(null));
   }, [isOpen, initialGroupKey]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    void fetchLineOaStatus()
+      .then((s) => {
+        if (active) setStatus(s);
+      })
+      .catch(() => {
+        if (active) setStatus(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, user?.uid]);
 
   const activeGroupMeta = useMemo(() => {
     if (selectedGroupKey === 'ALL') return null;
@@ -387,6 +401,40 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
 
         {/* Body */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-3.5">
+          {isAdminBlocked && (
+            <div className="rounded-2xl border border-rose-200 dark:border-rose-800/70 bg-rose-50/85 dark:bg-rose-950/40 p-3.5 space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                <div className="text-xs space-y-0.5 min-w-0">
+                  <p className="font-extrabold text-rose-900 dark:text-rose-100">
+                    สงวนสิทธิ์การส่งแจ้งเตือนกลุ่ม LINE OA เฉพาะแอดมินของระบบเท่านั้น
+                  </p>
+                  <p className="text-[11px] text-rose-800/90 dark:text-rose-200/90 break-words">
+                    บัญชี <strong className="font-bold">{user?.email}</strong> ไม่ได้รับอนุญาตให้สั่งส่งข้อความผ่าน LINE OA ของร้าน
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => void signOut()}
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  ออกจากระบบ
+                </button>
+                <button
+                  type="button"
+                  disabled={isSigningIn}
+                  onClick={() => void signInWithGoogle()}
+                  className="px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>{isSigningIn ? 'กำลังเข้าสู่ระบบ...' : 'สลับไปใช้บัญชีแอดมิน'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Google Auth Gate */}
           {!user && (
             <div className="rounded-2xl border border-sky-200 dark:border-sky-800/70 bg-sky-50/80 dark:bg-sky-950/40 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -806,7 +854,7 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
             </button>
             <button
               type="button"
-              disabled={!user || isSending || selectedRows.length === 0 || !status?.hasToken}
+              disabled={!user || isAdminBlocked || isSending || selectedRows.length === 0 || !status?.hasToken}
               onClick={() => void handleSendGroup()}
               className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#06C755] to-emerald-600 hover:from-emerald-600 hover:to-teal-600 disabled:opacity-50 text-white font-extrabold text-xs shadow-sm shadow-emerald-500/25 inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
             >
