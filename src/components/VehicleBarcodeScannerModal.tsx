@@ -533,32 +533,39 @@ export const VehicleBarcodeScannerModal: React.FC<Props> = ({
     setErrorMessage('');
 
     try {
-      const compressed = await compressImageForBarcodeScan(file);
-
-      // Try fast local BarcodeDetector on uploaded photo if targeting a single field (or multiple barcodes found)
-      const detector = await createDetectorInstance();
-      if (detector && typeof createImageBitmap === 'function') {
+      const detectLocalFirst = async () => {
+        const detector = await createDetectorInstance();
+        if (!detector || typeof createImageBitmap !== 'function') return null;
         try {
           const bmp = await createImageBitmap(file);
           const found = await detector.detect(bmp);
           bmp.close();
-          const validCount = Array.from(
-            new Set(found.map((f) => normalizeVehicleSerial(f.rawValue)).filter((s) => s.length >= 4))
-          ).length;
-
-          if (
-            (targetRef.current !== 'both' && validCount >= 1) ||
-            (targetRef.current === 'both' && validCount >= 2)
-          ) {
-            applyDetectedBarcodesFromList(found, targetRef.current);
-            setPreviewUrl(compressed.previewDataUrl);
-            playScanSuccessBeep();
-            triggerHaptic('success');
-            setStep('review');
-            return;
-          }
+          return found;
         } catch {
-          // Fallback to AI scan
+          return null;
+        }
+      };
+
+      const [compressed, found] = await Promise.all([
+        compressImageForBarcodeScan(file),
+        detectLocalFirst(),
+      ]);
+
+      if (found && found.length > 0) {
+        const validCount = Array.from(
+          new Set(found.map((f) => normalizeVehicleSerial(f.rawValue)).filter((s) => s.length >= 4))
+        ).length;
+
+        if (
+          (targetRef.current !== 'both' && validCount >= 1) ||
+          (targetRef.current === 'both' && validCount >= 2)
+        ) {
+          applyDetectedBarcodesFromList(found, targetRef.current);
+          setPreviewUrl(compressed.previewDataUrl);
+          playScanSuccessBeep();
+          triggerHaptic('success');
+          setStep('review');
+          return;
         }
       }
 

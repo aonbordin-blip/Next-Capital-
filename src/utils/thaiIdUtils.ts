@@ -175,9 +175,9 @@ export async function compressImageForIdScan(file: File): Promise<{
     throw new Error('ไม่พบไฟล์ภาพ');
   }
 
-  // 1280px keeps Thai OCR & pulled-back camera portraits sharp while fitting cleanly in vision tiles
-  const MAX_DIMENSION = 1280;
-  const JPEG_QUALITY = 0.82;
+  // 1024px fits optimal vision tile size (~100-150KB) while keeping Thai OCR & portrait crisp
+  const MAX_DIMENSION = 1024;
+  const JPEG_QUALITY = 0.8;
 
   let objectUrl: string | null = null;
   try {

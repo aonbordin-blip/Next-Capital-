@@ -47,9 +47,9 @@ export async function compressImageForBarcodeScan(file: File): Promise<{
     throw new Error('ไม่พบไฟล์ภาพ');
   }
 
-  const MAX_DIMENSION = 1400;
-  const JPEG_QUALITY = 0.86;
-  const objectUrl = URL.createObjectURL(file);
+  const MAX_DIMENSION = 1152;
+  const JPEG_QUALITY = 0.82;
+  let objectUrl: string | null = null;
 
   try {
     let source: CanvasImageSource | null = null;
@@ -59,7 +59,11 @@ export async function compressImageForBarcodeScan(file: File): Promise<{
 
     if (typeof createImageBitmap === 'function') {
       try {
-        bitmap = await createImageBitmap(file);
+        try {
+          bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+        } catch {
+          bitmap = await createImageBitmap(file);
+        }
         naturalW = bitmap.width;
         naturalH = bitmap.height;
         source = bitmap;
@@ -69,12 +73,14 @@ export async function compressImageForBarcodeScan(file: File): Promise<{
     }
 
     if (!source) {
+      objectUrl = URL.createObjectURL(file);
+      const srcUrl = objectUrl;
       const img = await new Promise<HTMLImageElement>((resolve, reject) => {
         const el = new Image();
         el.onload = () => resolve(el);
         el.onerror = () =>
           reject(new Error('ไม่สามารถเปิดอ่านไฟล์ภาพนี้ได้ (รองรับ JPG, PNG, WebP, HEIC)'));
-        el.src = objectUrl;
+        el.src = srcUrl;
       });
       naturalW = img.naturalWidth || img.width || 0;
       naturalH = img.naturalHeight || img.height || 0;
@@ -103,13 +109,13 @@ export async function compressImageForBarcodeScan(file: File): Promise<{
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, targetW, targetH);
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = 'medium';
     ctx.drawImage(source, 0, 0, targetW, targetH);
 
     if (bitmap) bitmap.close();
 
     let previewDataUrl = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
-    if (previewDataUrl.length > 1_400_000) {
+    if (previewDataUrl.length > 900_000) {
       previewDataUrl = canvas.toDataURL('image/jpeg', 0.72);
     }
     const commaIdx = previewDataUrl.indexOf(',');
@@ -138,7 +144,9 @@ export async function compressImageForBarcodeScan(file: File): Promise<{
     }
     throw decodeErr;
   } finally {
-    URL.revokeObjectURL(objectUrl);
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+    }
   }
 }
 
@@ -149,7 +157,7 @@ export function captureVideoFrameAsJpeg(video: HTMLVideoElement): {
 } {
   const vw = video.videoWidth || 1280;
   const vh = video.videoHeight || 720;
-  const maxDim = 1400;
+  const maxDim = 1152;
   const scale = Math.min(1, maxDim / Math.max(vw, vh));
   const w = Math.max(1, Math.round(vw * scale));
   const h = Math.max(1, Math.round(vh * scale));
@@ -163,7 +171,7 @@ export function captureVideoFrameAsJpeg(video: HTMLVideoElement): {
   }
   ctx.drawImage(video, 0, 0, w, h);
 
-  const previewDataUrl = canvas.toDataURL('image/jpeg', 0.88);
+  const previewDataUrl = canvas.toDataURL('image/jpeg', 0.84);
   const commaIdx = previewDataUrl.indexOf(',');
   const base64 = commaIdx >= 0 ? previewDataUrl.slice(commaIdx + 1) : previewDataUrl;
   return {

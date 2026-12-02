@@ -527,7 +527,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] min-h-0 my-auto bg-white dark:bg-slate-900 rounded-[28px] shadow-2xl border border-emerald-200/80 dark:border-slate-700/80 flex flex-col overflow-hidden relative ${sheetAnimClass}`}
+        className={`w-full max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] min-h-0 my-auto bg-white dark:bg-slate-900 rounded-[24px] shadow-2xl border border-emerald-200/80 dark:border-slate-700/80 flex flex-col overflow-hidden relative ${sheetAnimClass}`}
       >
         {/* Top Specular Accent */}
         <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-emerald-400 via-teal-400 to-sky-500 opacity-95" />
@@ -558,53 +558,55 @@ export const IdCardScannerModal: React.FC<Props> = ({
         />
 
         {/* Header */}
-        <div className="p-4 pb-3 border-b border-emerald-100 dark:border-slate-800 bg-gradient-to-b from-emerald-50/80 dark:from-slate-800/80 to-transparent flex items-center justify-between gap-2.5 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-md shadow-emerald-500/25 shrink-0">
-              <ScanLine className="w-5 h-5" />
+        <div className="px-3.5 py-2.5 border-b border-emerald-100 dark:border-slate-800 bg-gradient-to-b from-emerald-50/80 dark:from-slate-800/80 to-transparent flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shadow-emerald-500/25 shrink-0">
+              <ScanLine className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-100 tracking-tight truncate">
+              <h2 className="text-sm font-black text-slate-900 dark:text-slate-100 tracking-tight truncate">
                 สแกนบัตรประชาชนลูกค้า
               </h2>
-              <p className="text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                นำเข้าชื่อ อายุ เลข 13 หลัก และที่อยู่ลงในเคส (ไม่แสดงในใบเสนอราคา)
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                ดึงชื่อ อายุ เลข 13 หลัก และที่อยู่ลงในเคส
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300 flex items-center justify-center transition-colors cursor-pointer shrink-0"
             aria-label="ปิดหน้าต่างสแกนบัตร"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5 overscroll-contain">
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5 overscroll-contain">
           {/* STEP 1: PICK CAMERA OR GALLERY */}
           {step === 'pick' && (
-            <div className="space-y-3.5 animate-fade-in">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="space-y-2.5 animate-fade-in">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     triggerHaptic('selection');
                     cameraInputRef.current?.click();
                   }}
-                  className="group p-4 rounded-2xl bg-gradient-to-br from-emerald-50 via-teal-50/70 to-white dark:from-emerald-950/60 dark:via-teal-950/40 dark:to-slate-900 border border-emerald-200 dark:border-emerald-800/70 hover:border-emerald-400 dark:hover:border-emerald-500 text-left transition-all cursor-pointer active:scale-[0.98] shadow-xs"
+                  className="group p-2.5 rounded-2xl bg-gradient-to-br from-emerald-50 via-teal-50/70 to-white dark:from-emerald-950/60 dark:via-teal-950/40 dark:to-slate-900 border border-emerald-200 dark:border-emerald-800/70 hover:border-emerald-400 dark:hover:border-emerald-500 text-left transition-all cursor-pointer active:scale-[0.98] shadow-xs flex items-center gap-2"
                 >
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shadow-emerald-500/25 mb-3 group-hover:scale-105 transition-transform">
-                    <Camera className="w-5 h-5" />
+                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shadow-emerald-500/25 shrink-0 group-hover:scale-105 transition-transform">
+                    <Camera className="w-4 h-4" />
                   </div>
-                  <div className="font-black text-sm text-slate-900 dark:text-slate-100">
-                    เปิดกล้องถ่ายรูป
+                  <div className="min-w-0">
+                    <div className="font-black text-xs text-slate-900 dark:text-slate-100 leading-tight truncate">
+                      เปิดกล้องถ่าย
+                    </div>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-tight truncate">
+                      ถ่ายบัตรตัวจริง
+                    </p>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                    ถ่ายบัตรประชาชนตัวจริงหน้างานด้วยกล้องหลังทันที
-                  </p>
                 </button>
 
                 <button
@@ -613,38 +615,40 @@ export const IdCardScannerModal: React.FC<Props> = ({
                     triggerHaptic('selection');
                     galleryInputRef.current?.click();
                   }}
-                  className="group p-4 rounded-2xl bg-gradient-to-br from-sky-50 via-cyan-50/70 to-white dark:from-sky-950/60 dark:via-cyan-950/40 dark:to-slate-900 border border-sky-200 dark:border-sky-800/70 hover:border-sky-400 dark:hover:border-sky-500 text-left transition-all cursor-pointer active:scale-[0.98] shadow-xs"
+                  className="group p-2.5 rounded-2xl bg-gradient-to-br from-sky-50 via-cyan-50/70 to-white dark:from-sky-950/60 dark:via-cyan-950/40 dark:to-slate-900 border border-sky-200 dark:border-sky-800/70 hover:border-sky-400 dark:hover:border-sky-500 text-left transition-all cursor-pointer active:scale-[0.98] shadow-xs flex items-center gap-2"
                 >
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white flex items-center justify-center shadow-sm shadow-sky-500/25 mb-3 group-hover:scale-105 transition-transform">
-                    <ImagePlus className="w-5 h-5" />
+                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white flex items-center justify-center shadow-sm shadow-sky-500/25 shrink-0 group-hover:scale-105 transition-transform">
+                    <ImagePlus className="w-4 h-4" />
                   </div>
-                  <div className="font-black text-sm text-slate-900 dark:text-slate-100">
-                    เลือกรูปจากคลังภาพ
+                  <div className="min-w-0">
+                    <div className="font-black text-xs text-slate-900 dark:text-slate-100 leading-tight truncate">
+                      จากคลังภาพ
+                    </div>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-tight truncate">
+                      รูปจากแชท / LINE
+                    </p>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                    เลือกรูปบัตรประชาชนที่ลูกค้าส่งมาทางแชทหรือ LINE
-                  </p>
                 </button>
               </div>
 
               {/* Photo Tips */}
-              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 space-y-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+              <div className="px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 space-y-1 text-[10.5px] text-slate-600 dark:text-slate-300">
                 <div className="font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>เคล็ดลับเพื่อให้ระบบอ่านข้อมูลแม่นยำ 100%</span>
+                  <span>เคล็ดลับให้อ่านแม่นยำ</span>
                 </div>
-                <ul className="space-y-1 pl-4 list-disc text-slate-500 dark:text-slate-400 leading-relaxed">
-                  <li>วางบัตรบนพื้นเรียบ ให้เห็นครบทั้ง 4 มุมของบัตรประชาชน</li>
-                  <li>ถ่ายในที่แสงสว่างเพียงพอ หลีกเลี่ยงแสงแฟลชหรือเงาสะท้อนทับตัวเลข</li>
-                  <li>หากนิ้วบังข้อความบางส่วน ระบบอาจอ่านที่อยู่หรือวันเกิดได้ไม่ครบ</li>
+                <ul className="space-y-0.5 pl-4 list-disc text-slate-500 dark:text-slate-400 leading-snug">
+                  <li>วางบัตรบนพื้นเรียบ เห็นครบทั้ง 4 มุม</li>
+                  <li>แสงสว่างพอ ไม่มีเงาสะท้อนทับตัวเลข</li>
+                  <li>ระวังนิ้วบังเลขบัตร วันเกิด หรือที่อยู่</li>
                 </ul>
               </div>
 
               {/* PDPA Note */}
-              <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/60 flex items-start gap-2 text-[10.5px] text-emerald-900 dark:text-emerald-200">
-                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                <span className="leading-relaxed">
-                  <strong>ความปลอดภัยข้อมูลส่วนบุคคล:</strong> รูปบัตรเต็มใบใช้ประมวลผลข้อความชั่วคราวเท่านั้น (ตัดเก็บเฉพาะรูปใบหน้าโปรไฟล์ขนาดย่อไว้ในข้อมูลเคส และไม่แสดงข้อมูลบัตร/รูปในใบเสนอราคาหรือข้อความ LINE)
+              <div className="px-2.5 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/60 flex items-start gap-1.5 text-[10px] text-emerald-900 dark:text-emerald-200">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                <span className="leading-snug">
+                  <strong>ข้อมูลส่วนตัว:</strong> ใช้รูปบัตรประมวลผลชั่วคราว เก็บเฉพาะรูปโปรไฟล์ย่อในเคส (ไม่แสดงในใบเสนอราคา/LINE)
                 </span>
               </div>
             </div>
@@ -652,8 +656,8 @@ export const IdCardScannerModal: React.FC<Props> = ({
 
           {/* STEP 2: SCANNING / PROCESSING */}
           {step === 'scanning' && (
-            <div className="py-4 space-y-4 text-center animate-fade-in">
-              <div className="relative mx-auto max-w-xs aspect-[1.58/1] rounded-2xl overflow-hidden border-2 border-emerald-400/70 dark:border-emerald-500/60 bg-slate-100 dark:bg-slate-800 shadow-lg flex items-center justify-center">
+            <div className="py-2 space-y-3 text-center animate-fade-in">
+              <div className="relative mx-auto max-w-[240px] aspect-[1.58/1] rounded-2xl overflow-hidden border-2 border-emerald-400/70 dark:border-emerald-500/60 bg-slate-100 dark:bg-slate-800 shadow-lg flex items-center justify-center">
                 {previewUrl ? (
                   <img
                     src={previewUrl}
@@ -661,10 +665,10 @@ export const IdCardScannerModal: React.FC<Props> = ({
                     className="w-full h-full object-cover opacity-80"
                   />
                 ) : (
-                  <CreditCard className="w-12 h-12 text-slate-400" />
+                  <CreditCard className="w-10 h-10 text-slate-400" />
                 )}
-                <div className="absolute inset-0 bg-slate-950/45 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 text-white px-4">
-                  <Loader2 className="w-8 h-8 animate-spin text-emerald-300" />
+                <div className="absolute inset-0 bg-slate-950/45 backdrop-blur-[1px] flex flex-col items-center justify-center gap-1.5 text-white px-3">
+                  <Loader2 className="w-7 h-7 animate-spin text-emerald-300" />
                   <span className="text-xs font-extrabold tracking-wide drop-shadow">
                     {scanStageText}
                     {scanElapsedSec > 0 ? ` (${scanElapsedSec} วินาที)` : ''}
@@ -672,16 +676,16 @@ export const IdCardScannerModal: React.FC<Props> = ({
                 </div>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                กำลังแยกชื่อ-สกุล วันเกิด เลขบัตร 13 หลัก และที่อยู่ตามบัตร...
+                กำลังแยกชื่อ-สกุล วันเกิด เลขบัตร 13 หลัก และที่อยู่...
               </p>
             </div>
           )}
 
           {/* STEP 3: RECOVERABLE ERROR */}
           {step === 'error' && (
-            <div className="space-y-3.5 animate-fade-in">
+            <div className="space-y-2.5 animate-fade-in">
               {previewUrl && (
-                <div className="mx-auto max-w-[260px] aspect-[1.58/1] rounded-2xl overflow-hidden border border-rose-200 dark:border-rose-800/70 bg-slate-100 dark:bg-slate-800 shadow-xs">
+                <div className="mx-auto max-w-[210px] aspect-[1.58/1] rounded-xl overflow-hidden border border-rose-200 dark:border-rose-800/70 bg-slate-100 dark:bg-slate-800 shadow-xs">
                   <img
                     src={previewUrl}
                     alt="ภาพที่อัปโหลด"
@@ -690,11 +694,11 @@ export const IdCardScannerModal: React.FC<Props> = ({
                 </div>
               )}
 
-              <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 flex items-start gap-2.5 text-xs text-rose-900 dark:text-rose-200">
+              <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 flex items-start gap-2 text-xs text-rose-900 dark:text-rose-200">
                 <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                <div className="space-y-1">
+                <div className="space-y-0.5">
                   <div className="font-extrabold">ไม่สามารถอ่านข้อมูลบัตรได้</div>
-                  <p className="text-[11px] leading-relaxed text-rose-800 dark:text-rose-200/90">
+                  <p className="text-[11px] leading-snug text-rose-800 dark:text-rose-200/90">
                     {errorMessage}
                   </p>
                 </div>
@@ -704,17 +708,17 @@ export const IdCardScannerModal: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => cameraInputRef.current?.click()}
-                  className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <Camera className="w-4 h-4" />
+                  <Camera className="w-3.5 h-3.5" />
                   <span>ถ่ายรูปใหม่</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => galleryInputRef.current?.click()}
-                  className="py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  className="py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <ImagePlus className="w-4 h-4" />
+                  <ImagePlus className="w-3.5 h-3.5" />
                   <span>เลือกรูปอื่น</span>
                 </button>
               </div>
@@ -732,7 +736,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
 
           {/* STEP 4: REVIEW & EDIT */}
           {step === 'review' && (
-            <div className="space-y-3 animate-fade-in">
+            <div className="space-y-2.5 animate-fade-in">
               {/* Compact reference thumbnail + detected red portrait overlay + interactive fine-tune + expiry badge */}
               {(previewUrl || facePhotoUrl) && (
                 <div className="p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 space-y-2.5">
@@ -1074,16 +1078,16 @@ export const IdCardScannerModal: React.FC<Props> = ({
                   <span>ที่อยู่ตามบัตรประชาชน (เก็บในเคสเท่านั้น)</span>
                 </label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   placeholder="บ้านเลขที่ หมู่ ซอย ถนน ตำบล/แขวง อำเภอ/เขต จังหวัด"
-                  className="w-full rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:border-emerald-500 focus:outline-none leading-relaxed"
+                  className="w-full rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:border-emerald-500 focus:outline-none leading-snug"
                 />
               </div>
 
               {errorMessage && (
-                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-[11px] font-bold text-rose-700 dark:text-rose-200">
+                <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-[11px] font-bold text-rose-700 dark:text-rose-200">
                   {errorMessage}
                 </div>
               )}
@@ -1092,7 +1096,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-3.5 sm:p-4 bg-slate-50 dark:bg-slate-800/70 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/70 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
           {step === 'review' ? (
             <>
               <button
@@ -1101,7 +1105,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
                   triggerHaptic('light');
                   setStep('pick');
                 }}
-                className="px-3.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>สแกนใหม่</span>
@@ -1109,7 +1113,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={handleConfirmApply}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/25 cursor-pointer active:scale-[0.98] transition-all"
+                className="flex-1 py-2 px-4 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/25 cursor-pointer active:scale-[0.98] transition-all"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>ยืนยันนำข้อมูลใส่เคส</span>
@@ -1127,7 +1131,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer transition-colors"
+                className="px-3.5 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer transition-colors"
               >
                 ปิด
               </button>

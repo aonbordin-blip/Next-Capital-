@@ -72,6 +72,16 @@ function cleanThaiIdDigits(raw?: string): string {
   return String(raw || '').replace(/\D/g, '').slice(0, 13);
 }
 
+function isValidThaiMod11(digits: string): boolean {
+  if (!/^\d{13}$/.test(digits)) return false;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) {
+    sum += Number(digits[i]) * (13 - i);
+  }
+  const check = (11 - (sum % 11)) % 10;
+  return check === Number(digits[12]);
+}
+
 function isValidIsoDate(val?: string): string {
   const s = String(val || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
@@ -132,27 +142,27 @@ function isTransientError(error: unknown): boolean {
 }
 
 const ID_SCAN_SYSTEM_INSTRUCTION = [
-  'Fast Thai National ID Card OCR & portrait locator (supports tilted/rotated camera photos, photocopies, ThaiD screenshots).',
+  'Thai National ID Card OCR & portrait locator (supports tilted/rotated photos, photocopies, ThaiD).',
   'Rules:',
-  '- idNumber: 13 digits only (check 0/8, 1/7, 5/6, 3/8).',
-  '- fullNameTh: Thai title + first name + last name (e.g. "นายสมชาย ใจดี").',
-  '- dateOfBirthIso: Convert BE year (BE - 543) to YYYY-MM-DD (use 01 if day/month missing).',
-  '- expiryDateIso & isLifetime: If "ตลอดชีพ" -> isLifetime=true, expiryDateIso="". Else YYYY-MM-DD.',
-  '- addressTh: Single-line clean Thai address as printed.',
-  '- cardOrientationDeg: 0, 90, 180, or 270 clockwise rotation needed to make the card upright (0=already upright, 90=card top points left, 180=upside down, 270=card top points right).',
-  '- cardBox: ALWAYS return 0-1000 {ymin,xmin,ymax,xmax} framing the whole physical ID card rectangle in the input image orientation.',
-  '- faceBox: ALWAYS return 0-1000 {ymin,xmin,ymax,xmax} framing the bottom-right solid rectangular portrait photo (with 170/160/150/140 height scale behind the person), NEVER the center faint ghost watermark face. Stay inside the portrait photo border.',
+  '- idNumber: Exactly 13 digits (check 0/8, 1/7, 3/8, 5/6).',
+  '- fullNameTh: Thai title + first + last name after "ชื่อตัวและชื่อสกุล" (e.g. "นายสมชาย ใจดี").',
+  '- dateOfBirthIso: Birth date after "เกิดวันที่" converted BE (BE - 543) to YYYY-MM-DD (01 if day/month missing).',
+  '- expiryDateIso & isLifetime: "ตลอดชีพ" -> isLifetime=true, expiryDateIso=""; else YYYY-MM-DD.',
+  '- addressTh: Clean single-line Thai address after "ที่อยู่".',
+  '- cardOrientationDeg: 0, 90, 180, or 270 clockwise deg to make card upright (0=upright, 90=top left, 180=upside down, 270=top right).',
+  '- cardBox: Required 0-1000 {ymin,xmin,ymax,xmax} framing whole ID card rectangle in input orientation.',
+  '- faceBox: Required 0-1000 {ymin,xmin,ymax,xmax} framing ONLY bottom-right solid portrait photo (with 170/160/150/140 height scale), NEVER center watermark face.',
   '- headBox: 0-1000 {ymin,xmin,ymax,xmax} tight head/hair box inside faceBox.',
-  '- isThaiNationalId=false ONLY when clearly not a Thai ID / photocopy / ThaiD and unreadable.',
+  '- isThaiNationalId=false ONLY when clearly not a Thai ID / photocopy / ThaiD.',
 ].join('\n');
 
 const BOUNDING_BOX_SCHEMA = {
   type: Type.OBJECT,
   properties: {
-    ymin: { type: Type.NUMBER, description: '0-1000 top coordinate' },
-    xmin: { type: Type.NUMBER, description: '0-1000 left coordinate' },
-    ymax: { type: Type.NUMBER, description: '0-1000 bottom coordinate' },
-    xmax: { type: Type.NUMBER, description: '0-1000 right coordinate' },
+    ymin: { type: Type.NUMBER, description: '0-1000 top' },
+    xmin: { type: Type.NUMBER, description: '0-1000 left' },
+    ymax: { type: Type.NUMBER, description: '0-1000 bottom' },
+    xmax: { type: Type.NUMBER, description: '0-1000 right' },
   },
   required: ['ymin', 'xmin', 'ymax', 'xmax'],
 };
@@ -169,7 +179,7 @@ const ID_SCAN_RESPONSE_SCHEMA = {
     addressTh: { type: Type.STRING },
     cardOrientationDeg: {
       type: Type.INTEGER,
-      description: '0, 90, 180, or 270 clockwise degrees to orient card upright',
+      description: '0, 90, 180, or 270 clockwise',
     },
     cardBox: BOUNDING_BOX_SCHEMA,
     faceBox: BOUNDING_BOX_SCHEMA,
@@ -198,16 +208,14 @@ interface RawVehicleBarcodeResult {
 }
 
 const VEHICLE_BARCODE_SYSTEM_INSTRUCTION = [
-  'You are an ultra-fast, high-accuracy motorcycle VIN / Chassis / Engine Number & Barcode extractor.',
-  'Images may show motorcycle box/crate barcode stickers, frame/chassis plates, engine crankcases, vehicle registration books (เล่มทะเบียนรถจักรยานยนต์), or sales delivery stickers.',
-  'Read BOTH 1D/2D barcodes (Code128, Code39, QR, DataMatrix) and the human-readable printed or stamped text carefully.',
+  'Fast motorcycle VIN / Chassis / Engine Number & Barcode extractor (crate stickers, frame plates, crankcases, registration books).',
+  'Read BOTH 1D/2D barcodes and printed/stamped text accurately.',
   'Rules:',
-  '- chassisNumber: Vehicle chassis / frame / VIN number (often 17 characters like MLH..., MH3..., LWB..., or labeled VIN / FRAME / CHASSIS / F/N / เลขตัวถัง / เลขถัง).',
-  '- engineNumber: Motorcycle engine serial number (often contains engine model prefix + E + digits like JA14E-0123456, KF40E0012345, E33NE-123456, or labeled ENGINE / ENG.NO / E/N / เลขเครื่อง).',
-  '- detectedBarcodeText: Raw primary barcode string if only a single unlabeled barcode is shown.',
-  '- Return ONLY uppercase alphanumeric serial characters (plus hyphen - or / if printed inside the serial). Do NOT include labels like "VIN:", "E/N:", or spaces.',
-  '- Check visually similar characters carefully (0 vs O, 1 vs I, 5 vs S, 8 vs B, 2 vs Z).',
-  '- Set isReadable=false ONLY if no serial number or barcode can be read at all.',
+  '- chassisNumber: Frame/VIN serial (often 17 chars like MLH..., MH3..., LWB..., or labeled VIN/FRAME/CHASSIS/F/N/เลขถัง).',
+  '- engineNumber: Engine serial (e.g. JA14E-0123456, KF40E0012345, or labeled ENGINE/ENG.NO/E/N/เลขเครื่อง).',
+  '- detectedBarcodeText: Raw primary barcode string if unlabeled.',
+  '- Return ONLY uppercase alphanumeric plus - or / if inside serial (no labels/spaces). Distinguish 0/O, 1/I, 5/S, 8/B, 2/Z.',
+  '- Set isReadable=false ONLY if no serial or barcode is readable.',
 ].join('\n');
 
 const VEHICLE_BARCODE_RESPONSE_SCHEMA = {
@@ -556,47 +564,91 @@ async function startServer() {
         }
       };
 
-      let usedModel: 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen' = 'gemini-4-hydrogen';
+      let usedModel: 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen' = 'gemini-3.1-flash-lite';
       let parsed: RawScanResult | null = null;
 
       try {
-        const primaryResponse = await invokeIdScanModel(
-          'gemini-4-hydrogen',
-          ThinkingLevel.LOW
+        const fastResponse = await invokeIdScanModel(
+          'gemini-3.1-flash-lite',
+          ThinkingLevel.MINIMAL
         );
-        parsed = parseScanResult((primaryResponse.text || '').trim());
+        parsed = parseScanResult((fastResponse.text || '').trim());
       } catch (firstErr) {
-        if (!isTransientError(firstErr) || Date.now() - reqStart > 12000) {
+        if (!isTransientError(firstErr) || Date.now() - reqStart > 10000) {
           throw firstErr;
         }
-        usedModel = 'gemini-3.1-flash-lite';
+        usedModel = 'gemini-4-hydrogen';
         const fallbackResponse = await invokeIdScanModel(
-          'gemini-3.1-flash-lite',
+          'gemini-4-hydrogen',
           ThinkingLevel.LOW
         );
         parsed = parseScanResult((fallbackResponse.text || '').trim());
       }
 
-      // Retry with gemini-3.1-flash-lite (LOW) if primary returned invalid JSON or unreadable Thai ID
+      const scoreScanQuality = (candidate: RawScanResult | null): number => {
+        if (!candidate) return -1;
+        const d = cleanThaiIdDigits(candidate.idNumber);
+        const n = normalizeWhitespace(candidate.fullNameTh, 200);
+        const dob =
+          isValidIsoDate(candidate.dateOfBirthIso) ||
+          parseThaiDateFallback(candidate.dateOfBirthIso);
+        const addr = normalizeWhitespace(candidate.addressTh, 500);
+        const geo = refineThaiIdGeometry(candidate);
+
+        let score = 0;
+        if (d.length === 13 && isValidThaiMod11(d)) score += 60;
+        else if (d.length === 13) score += 25;
+        else if (d.length >= 10) score += 12;
+        if (n) score += 15;
+        if (dob) score += 10;
+        if (addr) score += 10;
+        if (geo.faceBox) score += 8;
+        if (geo.cardBox) score += 4;
+        return score;
+      };
+
+      const checkNeedsEscalation = (candidate: RawScanResult | null): boolean => {
+        if (!candidate) return true;
+        const d = cleanThaiIdDigits(candidate.idNumber);
+        const n = normalizeWhitespace(candidate.fullNameTh, 200);
+        const dob =
+          isValidIsoDate(candidate.dateOfBirthIso) ||
+          parseThaiDateFallback(candidate.dateOfBirthIso);
+        const addr = normalizeWhitespace(candidate.addressTh, 500);
+        const hasUseful = d.length >= 10 || (Boolean(n) && Boolean(addr || dob));
+
+        if (candidate.isThaiNationalId === false && !hasUseful) {
+          return false;
+        }
+        const geo = refineThaiIdGeometry(candidate);
+        // Fast path succeeds immediately when all 13 digits pass Thai Mod-11, name & address/DOB exist, and portrait box exists
+        return !(
+          d.length === 13 &&
+          isValidThaiMod11(d) &&
+          Boolean(n) &&
+          Boolean(addr || dob) &&
+          Boolean(geo.faceBox)
+        );
+      };
+
+      // Escalate to gemini-4-hydrogen (LOW) ONLY when fast pass fails Mod-11 / completeness / portrait localization
       if (
-        !parsed ||
-        (parsed.isThaiNationalId !== false &&
-          cleanThaiIdDigits(parsed.idNumber).length < 10 &&
-          !normalizeWhitespace(parsed.fullNameTh, 200))
+        usedModel === 'gemini-3.1-flash-lite' &&
+        Date.now() - reqStart < 10000 &&
+        checkNeedsEscalation(parsed)
       ) {
-        if (Date.now() - reqStart < 12000) {
-          try {
-            const retryModel: 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen' =
-              usedModel === 'gemini-4-hydrogen' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
-            const retryResponse = await invokeIdScanModel(retryModel, ThinkingLevel.LOW);
-            const retryParsed = parseScanResult((retryResponse.text || '').trim());
-            if (retryParsed) {
-              parsed = retryParsed;
-              usedModel = retryModel;
-            }
-          } catch {
-            // Keep initial response if fallback errors out
+        try {
+          const accurateResponse = await invokeIdScanModel(
+            'gemini-4-hydrogen',
+            ThinkingLevel.LOW
+          );
+          const accurateParsed = parseScanResult((accurateResponse.text || '').trim());
+          if (accurateParsed && scoreScanQuality(accurateParsed) >= scoreScanQuality(parsed)) {
+            parsed = accurateParsed;
+            usedModel = 'gemini-4-hydrogen';
           }
+        } catch {
+          // Keep initial fast-lite extraction if escalation errors
         }
       }
 
@@ -643,24 +695,7 @@ async function startServer() {
         return;
       }
 
-      let geometry = refineThaiIdGeometry(parsed);
-
-      // If OCR succeeded on fallback flash-lite or geometry still lacked faceBox, try one quick pass with gemini-4-hydrogen
-      if (!geometry.faceBox && Date.now() - reqStart < 12000) {
-        try {
-          const geoResponse = await invokeIdScanModel('gemini-4-hydrogen', ThinkingLevel.LOW);
-          const geoParsed = parseScanResult((geoResponse.text || '').trim());
-          if (geoParsed) {
-            const retryGeometry = refineThaiIdGeometry(geoParsed);
-            if (retryGeometry.faceBox) {
-              geometry = retryGeometry;
-              usedModel = 'gemini-4-hydrogen';
-            }
-          }
-        } catch {
-          // Non-fatal: proceed with OCR fields even if second geometry pass fails
-        }
-      }
+      const geometry = refineThaiIdGeometry(parsed);
 
       console.log(
         `[scan-id-card] OK in ${Date.now() - reqStart}ms via ${usedModel} (${Math.round(approxBytes / 1024)}KB, rot=${geometry.cardOrientationDeg}${geometry.cardBox ? ', cardBox' : ''}${geometry.faceBox ? ', faceBox' : ''}${geometry.headBox ? ', headBox' : ''})`
