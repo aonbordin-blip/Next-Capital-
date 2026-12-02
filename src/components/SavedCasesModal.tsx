@@ -1288,9 +1288,9 @@ export const SavedCasesModal: React.FC<Props> = ({
             )}
           </div>
 
-          {/* Quick Actions Row (below search bar) */}
-          <div className="flex items-center justify-between gap-1.5 flex-wrap">
-            <div className="flex items-center gap-1.5 flex-wrap">
+          {/* Quick Actions Row (single aligned row below search bar) */}
+          <div className="flex items-center justify-between gap-1 sm:gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               {onSaveCurrentCase && (
                 <button
                   type="button"
@@ -1299,11 +1299,12 @@ export const SavedCasesModal: React.FC<Props> = ({
                     setCases(getSavedCases());
                     showToast('บันทึกเคสปัจจุบันลงเครื่องเรียบร้อยแล้ว!');
                   }}
-                  className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 text-white font-bold text-xs flex items-center gap-1 shadow-xs shadow-sky-500/20 hover:opacity-95 cursor-pointer whitespace-nowrap active:scale-95 transition-all"
+                  className="h-8 sm:h-9 px-2 sm:px-3 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 text-white font-bold text-[11px] sm:text-xs flex items-center justify-center gap-1 shadow-xs shadow-sky-500/20 hover:opacity-95 cursor-pointer whitespace-nowrap active:scale-95 transition-all shrink-0"
                   title="บันทึกข้อมูลหน้าจอปัจจุบันเป็นเคสใหม่"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span className="text-[11px]">บันทึกเคสนี้</span>
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sm:hidden">บันทึก</span>
+                  <span className="hidden sm:inline">บันทึกเคสนี้</span>
                 </button>
               )}
 
@@ -1314,11 +1315,12 @@ export const SavedCasesModal: React.FC<Props> = ({
                   triggerHaptic('light');
                   setLineModalState({ caseId: null, tab: 'link' });
                 }}
-                className="px-2.5 py-1.5 sm:py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center gap-1 border border-emerald-200 dark:border-emerald-800/70 shadow-2xs cursor-pointer whitespace-nowrap active:scale-95 transition-all"
+                className="h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 font-bold text-[11px] flex items-center justify-center gap-1 border border-emerald-200 dark:border-emerald-800/70 shadow-2xs cursor-pointer whitespace-nowrap active:scale-95 transition-all shrink-0"
                 title="เชื่อมต่อ LINE OA / ดูรายชื่อ Webhook ลูกค้า"
               >
-                <MessageCircle className="w-3.5 h-3.5 text-[#06C755]" />
-                <span className="text-[11px]">LINE</span>
+                <MessageCircle className="w-3.5 h-3.5 text-[#06C755] shrink-0" />
+                <span>LINE</span>
+                <span className="hidden sm:inline">OA</span>
               </button>
 
               {/* ส่งออก Excel */}
@@ -1326,34 +1328,34 @@ export const SavedCasesModal: React.FC<Props> = ({
                 type="button"
                 onClick={handleExportExcel}
                 disabled={cases.length === 0}
-                className="px-2.5 py-1.5 sm:py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 disabled:opacity-50 text-emerald-800 dark:text-emerald-200 font-bold text-xs flex items-center gap-1 border border-emerald-200 dark:border-emerald-800/70 shadow-2xs cursor-pointer whitespace-nowrap active:scale-95 transition-all"
+                className="h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 disabled:opacity-50 text-emerald-800 dark:text-emerald-200 font-bold text-[11px] flex items-center justify-center gap-1 border border-emerald-200 dark:border-emerald-800/70 shadow-2xs cursor-pointer whitespace-nowrap active:scale-95 transition-all shrink-0"
                 title="ส่งออกรายการเคสที่แสดงอยู่เป็นไฟล์ Excel (.xlsx)"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span className="text-[11px]">Excel</span>
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>Excel</span>
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5 ml-auto">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               {/* ส่งออก JSON */}
               <button
                 type="button"
                 onClick={handleExport}
                 disabled={cases.length === 0}
-                className="px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-xl bg-white hover:bg-sky-50 dark:bg-slate-800 dark:hover:bg-sky-950/60 disabled:opacity-50 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center gap-1 border border-slate-200 dark:border-slate-700 shadow-2xs cursor-pointer whitespace-nowrap active:scale-95 transition-all"
+                className="w-[30px] sm:w-auto h-8 sm:h-9 sm:px-2.5 rounded-xl bg-white hover:bg-sky-50 dark:bg-slate-800 dark:hover:bg-sky-950/60 disabled:opacity-50 text-slate-700 dark:text-slate-200 font-bold text-[11px] flex items-center justify-center gap-1 border border-slate-200 dark:border-slate-700 shadow-2xs cursor-pointer whitespace-nowrap active:scale-95 transition-all shrink-0"
                 title="ส่งออก / แชร์ไฟล์สำรองข้อมูล (JSON)"
               >
-                <Share2 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                <span className="hidden sm:inline text-[11px]">ส่งออก</span>
+                <Share2 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                <span className="hidden sm:inline">ส่งออก</span>
               </button>
 
               {/* นำเข้า */}
               <label
-                className="px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-xl bg-white hover:bg-teal-50 dark:bg-slate-800 dark:hover:bg-teal-950/60 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center gap-1 border border-slate-200 dark:border-slate-700 shadow-2xs cursor-pointer whitespace-nowrap active:scale-95 transition-all"
+                className="w-[30px] sm:w-auto h-8 sm:h-9 sm:px-2.5 rounded-xl bg-white hover:bg-teal-50 dark:bg-slate-800 dark:hover:bg-teal-950/60 text-slate-700 dark:text-slate-200 font-bold text-[11px] flex items-center justify-center gap-1 border border-slate-200 dark:border-slate-700 shadow-2xs cursor-pointer whitespace-nowrap active:scale-95 transition-all shrink-0"
                 title="นำเข้าไฟล์เคสจากอีกเครื่อง"
               >
-                <Download className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                <span className="hidden sm:inline text-[11px]">นำเข้า</span>
+                <Download className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                <span className="hidden sm:inline">นำเข้า</span>
                 <input
                   type="file"
                   accept=".json,application/json"
@@ -1369,24 +1371,24 @@ export const SavedCasesModal: React.FC<Props> = ({
                   triggerHaptic('light');
                   setShowTransferGuide((prev) => !prev);
                 }}
-                className={`p-1.5 sm:px-2 sm:py-2 rounded-xl text-xs font-bold flex items-center gap-1 border shadow-2xs cursor-pointer whitespace-nowrap active:scale-95 transition-all ${
+                className={`w-[30px] sm:w-9 h-8 sm:h-9 rounded-xl text-xs font-bold flex items-center justify-center border shadow-2xs cursor-pointer whitespace-nowrap active:scale-95 transition-all shrink-0 ${
                   showTransferGuide
                     ? 'bg-amber-500 text-white border-amber-600'
                     : 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-200 border-amber-200/90 dark:border-amber-800/70'
                 }`}
                 title="วิธีย้ายข้อมูลเคสข้ามเครื่อง"
               >
-                <HelpCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <HelpCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
               </button>
 
               {cases.length > 0 && (
                 <button
                   type="button"
                   onClick={handleClearAll}
-                  className="p-1.5 sm:p-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/70 transition-colors cursor-pointer"
+                  className="w-[30px] sm:w-9 h-8 sm:h-9 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/70 flex items-center justify-center transition-colors cursor-pointer shrink-0"
                   title="ล้างรายการทั้งหมด"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
                 </button>
               )}
             </div>
