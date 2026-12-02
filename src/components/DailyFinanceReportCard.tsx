@@ -29,6 +29,7 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { triggerHaptic } from '../utils/haptics';
+import { DEFAULT_DEALER_LIST, useDealerCatalog } from '../utils/dealerCatalog';
 import { CardModalOverlay } from './CardModalOverlay';
 import { MarqueeText } from './MarqueeText';
 
@@ -266,22 +267,7 @@ export function normalizeFinanceName(name: string): string {
   return FINANCE_NAME_TO_ABBREVIATION[lower] || trimmed;
 }
 
-export const COMMON_DEALER_SUGGESTIONS = [
-  'ป.ยานยนต์(สนญ.)',
-  'ป.ยานยนต์ (อัสสัม)',
-  'ป.ยานยนต์ (เก้ากิโล)',
-  'ป.ยานยนต์ (วังหิน)',
-  'ป.ยานยนต์ (ชากค้า)',
-  'ป.ยานยนต์ (ไร่กล้วย)',
-  'ป.ยานยนต์ (อ่าวอุดม)',
-  'SS เครือสหพัฒน์',
-  'SS ศรีราชา',
-  'แสงชัยพาณิชย์',
-  'มิตรยนต์',
-  'นิยมพานิช',
-  'เตชอัมพร',
-  'ศิริพงษ์มอเตอร์',
-];
+export const COMMON_DEALER_SUGGESTIONS: readonly string[] = DEFAULT_DEALER_LIST;
 
 const STORAGE_KEY = 'ncap_daily_dealer_report_v1';
 
@@ -392,6 +378,7 @@ export function DailyFinanceReportCard({
   isExpanded = false,
   onToggleExpand,
 }: DailyFinanceReportCardProps) {
+  const catalogDealers = useDealerCatalog();
   // Load saved dealers or default (auto-migrating any old full names to clean abbreviations)
   const [dealers, setDealers] = useState<DealerReport[]>(() => {
     try {
@@ -1064,7 +1051,7 @@ export function DailyFinanceReportCard({
                   <div className="flex items-center gap-1 flex-wrap">
                     <span className="text-[9px] text-slate-400 dark:text-slate-500 font-medium">ชื่อแนะนำ:</span>
                     {activeDealerName?.trim() &&
-                      !COMMON_DEALER_SUGGESTIONS.includes(activeDealerName.trim()) && (
+                      !catalogDealers.includes(activeDealerName.trim()) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1081,7 +1068,7 @@ export function DailyFinanceReportCard({
                           {activeDealerName.trim()}
                         </button>
                       )}
-                    {COMMON_DEALER_SUGGESTIONS.map((sug) => (
+                    {catalogDealers.map((sug) => (
                       <button
                         key={sug}
                         type="button"
