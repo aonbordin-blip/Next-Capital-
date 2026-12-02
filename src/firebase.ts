@@ -83,14 +83,12 @@ export function handleFirestoreError(
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
       userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
       emailVerified: auth.currentUser?.emailVerified,
       isAnonymous: auth.currentUser?.isAnonymous,
       tenantId: auth.currentUser?.tenantId,
       providerInfo:
         auth.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
-          email: provider.email,
         })) || [],
     },
     operationType,
@@ -103,15 +101,11 @@ export function handleFirestoreError(
 export function formatReadableFirebaseError(err: unknown): string {
   const rawMsg = err instanceof Error ? err.message : String(err || '');
   let innerMsg = rawMsg;
-  let pathInfo = '';
 
   try {
     const parsed = JSON.parse(rawMsg) as Partial<FirestoreErrorInfo>;
     if (parsed && typeof parsed.error === 'string') {
       innerMsg = parsed.error;
-      if (parsed.operationType || parsed.path) {
-        pathInfo = ` [${parsed.operationType || ''}${parsed.path ? `: ${parsed.path}` : ''}]`;
-      }
     }
   } catch {
     // not JSON
@@ -122,8 +116,7 @@ export function formatReadableFirebaseError(err: unknown): string {
     return 'โควต้าการใช้งาน Cloud เต็มชั่วคราว กรุณาลองใหม่ภายหลัง';
   }
   if (lower.includes('permission') || lower.includes('insufficient')) {
-    const rtdbHost = RTDB_DATABASE_URL.replace(/^https?:\/\//, '');
-    return `สิทธิ์การเข้าถึงฐานข้อมูล Realtime Database ถูกปฏิเสธ${pathInfo} (rtdb=${rtdbHost} verified=${String(auth.currentUser?.emailVerified)}) กรุณาตรวจสอบว่าได้กด Publish Rules ของ Realtime Database ใน Firebase Console แล้ว หรือลองกด "ซิงค์ตอนนี้"`;
+    return 'สิทธิ์การเข้าถึงฐานข้อมูล Cloud ถูกปฏิเสธ กรุณาตรวจสอบบัญชี Google ที่เข้าสู่ระบบ หรือลองกด "ซิงค์ตอนนี้" อีกครั้ง';
   }
   if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network') || lower.includes('disconnected')) {
     return 'ไม่สามารถเชื่อมต่อฐานข้อมูล Realtime Database ได้ในขณะนี้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองกดซิงค์อีกครั้ง';

@@ -6,7 +6,12 @@ import {
   InstallmentPaymentStatus,
   ProposalKey,
 } from '../types';
-import { deleteApprovalDocFile, saveApprovalDocDataUrl } from './approvalDocsStorage';
+import {
+  clearAllApprovalDocs,
+  deleteApprovalDocFile,
+  sanitizePdfDataUrl,
+  saveApprovalDocDataUrl,
+} from './approvalDocsStorage';
 import { findModelByCode } from '../data/motorcycleModels';
 import { normalizeVehicleSerial } from './vehicleNumberUtils';
 import { sanitizeCustomerPhotoDataUrl } from './thaiIdUtils';
@@ -101,13 +106,16 @@ function emitLocalCasesChanged(): void {
 function stripHeavyApprovalDocDataUrl(cases: SavedCaseRecord[]): SavedCaseRecord[] {
   return cases.map((c) => {
     if (!c.approvalDoc?.dataUrl) return c;
-    void saveApprovalDocDataUrl(c.id, {
-      name: c.approvalDoc.name || 'เอกสารการอนุมัติ.pdf',
-      size: c.approvalDoc.size,
-      type: c.approvalDoc.type,
-      uploadedAt: c.approvalDoc.uploadedAt,
-      dataUrl: c.approvalDoc.dataUrl,
-    });
+    const safePdfUrl = sanitizePdfDataUrl(c.approvalDoc.dataUrl);
+    if (safePdfUrl) {
+      void saveApprovalDocDataUrl(c.id, {
+        name: c.approvalDoc.name || 'เอกสารการอนุมัติ.pdf',
+        size: c.approvalDoc.size,
+        type: c.approvalDoc.type,
+        uploadedAt: c.approvalDoc.uploadedAt,
+        dataUrl: safePdfUrl,
+      });
+    }
     const { dataUrl: _omitted, ...restDoc } = c.approvalDoc;
     return {
       ...c,
@@ -187,13 +195,16 @@ export function normalizeLocalCaseIdsForCloud(): SavedCaseRecord[] {
     let approvalDoc = c.approvalDoc;
     if (approvalDoc?.dataUrl) {
       changed = true;
-      void saveApprovalDocDataUrl(nextId, {
-        name: approvalDoc.name || 'เอกสารการอนุมัติ.pdf',
-        size: approvalDoc.size,
-        type: approvalDoc.type,
-        uploadedAt: approvalDoc.uploadedAt,
-        dataUrl: approvalDoc.dataUrl,
-      });
+      const safePdfUrl = sanitizePdfDataUrl(approvalDoc.dataUrl);
+      if (safePdfUrl) {
+        void saveApprovalDocDataUrl(nextId, {
+          name: approvalDoc.name || 'เอกสารการอนุมัติ.pdf',
+          size: approvalDoc.size,
+          type: approvalDoc.type,
+          uploadedAt: approvalDoc.uploadedAt,
+          dataUrl: safePdfUrl,
+        });
+      }
       const { dataUrl: _omitted, ...restDoc } = approvalDoc;
       approvalDoc = restDoc;
     }
@@ -803,22 +814,58 @@ export function updateCaseLineNotified(
   return finalizeUpdatedCase(updated, id);
 }
 
+function isAllowedMapsHost(parsed: URL): boolean {
+  const host = parsed.hostname.toLowerCase();
+  const path = parsed.pathname.toLowerCase();
+  if (host === 'maps.app.goo.gl' || host === 'maps.google.com' || host === 'maps.google.co.th') {
+    return true;
+  }
+  if (host === 'goo.gl' && path.startsWith('/maps')) {
+    return true;
+  }
+  if (
+    (host === 'google.com' || host === 'www.google.com' || host === 'www.google.co.th' || host === 'google.co.th') &&
+    (path.startsWith('/maps') || parsed.searchParams.has('q') || parsed.searchParams.has('query') || parsed.searchParams.has('ll'))
+  ) {
+    return true;
+  }
+  if (host === 'maps.apple.com') {
+    return true;
+  }
+  return false;
+}
+
 export function getGoogleMapsNavigationUrl(input?: string): string {
   if (!input || !input.trim()) return '';
-  const trimmed = input.trim();
+  const trimmed = input.trim().slice(0, 1500);
 
   // Extract an embedded http/https URL if user pasted share text from Google Maps app
-  const urlMatch = trimmed.match(/https?:\/\/[^\s]+/i);
+  const urlMatch = trimmed.match(/https?:\/\/[^\s"'<>]+/i);
   if (urlMatch) {
-    return urlMatch[0];
+    const candidate = urlMatch[0].replace(/[),.;]+$/, '');
+    try {
+      const parsed = new URL(candidate);
+      if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && isAllowedMapsHost(parsed)) {
+        return parsed.toString();
+      }
+    } catch {
+      // Fall through to safe Google Maps search query
+    }
   }
 
   // Handle schemeless Google Maps links like "maps.app.goo.gl/..." or "www.google.com/maps/..."
   if (/^(maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.|maps\.)?google\.com\/maps)\//i.test(trimmed)) {
-    return `https://${trimmed}`;
+    try {
+      const parsed = new URL(`https://${trimmed}`);
+      if (isAllowedMapsHost(parsed)) {
+        return parsed.toString();
+      }
+    } catch {
+      // Fall through to safe Google Maps search query
+    }
   }
 
-  // Otherwise format coordinates or address text as Google Maps search / navigation query
+  // Otherwise format coordinates or address text safely as a Google Maps search / navigation query
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(trimmed)}`;
 }
 
@@ -829,10 +876,12 @@ export function clearAllCaseRecords(): void {
   } catch (err) {
     console.error('Failed to clear cases in localStorage:', err);
   }
+  void clearAllApprovalDocs();
   if (existingIds.length > 0) {
     markPendingCloudDeletes(existingIds);
     activeCloudBridge?.deleteCases(existingIds);
   }
+  emitLocalCasesChanged();
 }
 
 export function exportCasesAsJson(): string {
@@ -969,13 +1018,14 @@ function normalizeImportedRecord(
       const uploadedAt = parseFlexTimestamp(docObj.uploadedAt, createdAt);
       const size = Math.max(0, parseFlexNumber(docObj.size, 0));
       const type = typeof docObj.type === 'string' && docObj.type ? docObj.type : undefined;
-      if (typeof docObj.dataUrl === 'string' && docObj.dataUrl) {
+      const safePdfUrl = sanitizePdfDataUrl(docObj.dataUrl);
+      if (safePdfUrl) {
         void saveApprovalDocDataUrl(finalId, {
           name: docName,
           size,
           type,
           uploadedAt,
-          dataUrl: docObj.dataUrl,
+          dataUrl: safePdfUrl,
         });
       }
       approvalDoc = {
@@ -992,9 +1042,9 @@ function normalizeImportedRecord(
     const clean: Record<number, InstallmentPaymentStatus> = {};
     let count = 0;
     for (const [k, v] of Object.entries(raw.installmentPayments as Record<string, unknown>)) {
-      if (count >= 12) break;
-      const idx = Number(k);
-      if (Number.isFinite(idx) && (v === 'paid' || v === 'unpaid')) {
+      if (count >= 120) break;
+      const idx = Math.round(Number(k));
+      if (Number.isFinite(idx) && idx >= 1 && idx <= 120 && (v === 'paid' || v === 'unpaid')) {
         clean[idx] = v;
         count++;
       }

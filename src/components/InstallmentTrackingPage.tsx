@@ -1275,8 +1275,8 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
         </div>
 
         {/* Brand Filter Chips + Copy & View Switcher */}
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 flex-1">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:flex-wrap">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 min-w-0 w-full sm:w-auto sm:flex-1">
             {availableBrands.map((b) => (
               <button
                 key={b}
@@ -1296,74 +1296,76 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setLineHubOpen(true);
-              }}
-              className="px-2.5 py-1 rounded-xl border text-[10.5px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-800/70"
-              title="ศูนย์เชื่อมต่อ LINE OA / รายชื่อ Webhook ลูกค้า"
-            >
-              <MessageCircle className="w-3 h-3 text-[#06C755]" />
-              <span>LINE OA</span>
-            </button>
-
-            {enrichedList.length > 0 && (
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-1.5 w-full sm:w-auto sm:shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => {
                   triggerHaptic('light');
-                  setLineGroupNotifyKey(
-                    selectedFirstDueMonth !== 'ALL'
-                      ? selectedFirstDueMonth
-                      : lineGroupOptions[0]?.monthKey || 'ALL'
-                  );
+                  setLineHubOpen(true);
                 }}
-                className="px-2.5 py-1 rounded-xl border text-[10.5px] font-extrabold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap bg-[#06C755] hover:bg-emerald-600 text-white border-emerald-600 shadow-2xs"
-                title="ส่งแจ้งเตือนค่างวดแบบเป็นกลุ่มตามเดือนงวดแรก"
+                className="flex-1 sm:flex-initial justify-center px-2.5 py-1.5 sm:py-1 rounded-xl border text-[10.5px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-800/70"
+                title="ศูนย์เชื่อมต่อ LINE OA / รายชื่อ Webhook ลูกค้า"
               >
-                <Users className="w-3 h-3" />
-                <span>แจ้งเตือนกลุ่ม</span>
+                <MessageCircle className="w-3 h-3 text-[#06C755] shrink-0" />
+                <span>LINE OA</span>
               </button>
-            )}
 
-            {filteredList.length > 0 && (
-              <button
-                type="button"
-                onClick={handleCopyAllSummary}
-                className={`px-2.5 py-1 rounded-xl border text-[10.5px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
-                  copiedAll
-                    ? 'bg-emerald-600 text-white border-emerald-600'
-                    : 'bg-white hover:bg-sky-50 text-slate-700 border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700'
-                }`}
-                title="คัดลอกสรุปกลุ่มงวดแรกส่ง LINE"
-              >
-                {copiedAll ? (
-                  <Check className="w-3 h-3" />
-                ) : (
-                  <Copy className="w-3 h-3 text-sky-600 dark:text-sky-400" />
-                )}
-                <span>{copiedAll ? 'คัดลอกแล้ว' : 'คัดลอกสรุป'}</span>
-              </button>
-            )}
+              {enrichedList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setLineGroupNotifyKey(
+                      selectedFirstDueMonth !== 'ALL'
+                        ? selectedFirstDueMonth
+                        : lineGroupOptions[0]?.monthKey || 'ALL'
+                    );
+                  }}
+                  className="flex-1 sm:flex-initial justify-center px-2.5 py-1.5 sm:py-1 rounded-xl border text-[10.5px] font-extrabold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap bg-[#06C755] hover:bg-emerald-600 text-white border-emerald-600 shadow-2xs"
+                  title="ส่งแจ้งเตือนค่างวดแบบเป็นกลุ่มตามเดือนงวดแรก"
+                >
+                  <Users className="w-3 h-3 shrink-0" />
+                  <span>แจ้งเตือนกลุ่ม</span>
+                </button>
+              )}
 
-            <div className="flex items-center p-0.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+              {filteredList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleCopyAllSummary}
+                  className={`flex-1 sm:flex-initial justify-center px-2.5 py-1.5 sm:py-1 rounded-xl border text-[10.5px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                    copiedAll
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-white hover:bg-sky-50 text-slate-700 border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700'
+                  }`}
+                  title="คัดลอกสรุปกลุ่มงวดแรกส่ง LINE"
+                >
+                  {copiedAll ? (
+                    <Check className="w-3 h-3 shrink-0" />
+                  ) : (
+                    <Copy className="w-3 h-3 text-sky-600 dark:text-sky-400 shrink-0" />
+                  )}
+                  <span>{copiedAll ? 'คัดลอกแล้ว' : 'คัดลอกสรุป'}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 sm:flex items-center p-0.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => {
                   triggerHaptic('light');
                   setViewStyle('cards');
                 }}
-                className={`px-2 py-1 rounded-lg text-[10.5px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
+                className={`px-2.5 sm:px-2 py-1.5 sm:py-1 rounded-lg text-[10.5px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer ${
                   viewStyle === 'cards'
                     ? 'bg-white text-sky-700 dark:bg-slate-900 dark:text-sky-300 shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                 }`}
                 title="มุมมองการ์ดแบ่งกลุ่ม"
               >
-                <LayoutGrid className="w-3 h-3" />
+                <LayoutGrid className="w-3 h-3 shrink-0" />
                 <span>การ์ด</span>
               </button>
               <button
@@ -1372,14 +1374,14 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
                   triggerHaptic('light');
                   setViewStyle('table');
                 }}
-                className={`px-2 py-1 rounded-lg text-[10.5px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
+                className={`px-2.5 sm:px-2 py-1.5 sm:py-1 rounded-lg text-[10.5px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer ${
                   viewStyle === 'table'
                     ? 'bg-white text-sky-700 dark:bg-slate-900 dark:text-sky-300 shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                 }`}
                 title="มุมมองตารางแบ่งกลุ่ม"
               >
-                <Table2 className="w-3 h-3" />
+                <Table2 className="w-3 h-3 shrink-0" />
                 <span>ตาราง</span>
               </button>
             </div>
