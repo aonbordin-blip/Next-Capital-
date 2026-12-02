@@ -28,7 +28,9 @@ import { useFirebase } from '../contexts/FirebaseContext';
 import { triggerHaptic } from '../utils/haptics';
 import { formatBaht } from '../data/proposals';
 import {
+  findCaseLinkedToLineUserId,
   getCustomerDisplayName,
+  getLinkedLineCaseMap,
   getLocalTodayDateStr,
   getNineInstallmentSchedule,
   updateCaseLineLink,
@@ -40,6 +42,7 @@ import {
   deleteLineOaContact,
   fetchLineOaContacts,
   fetchLineOaStatus,
+  filterUnlinkedLineContacts,
   LineNotifyDetails,
   LineNotifyType,
   LineOaContactRecord,
@@ -110,6 +113,7 @@ export const LineOaModal: React.FC<Props> = ({
   const [isLoadingContacts, setIsLoadingContacts] = useState(false);
   const [contactsError, setContactsError] = useState('');
   const [contactSearch, setContactSearch] = useState('');
+  const [casesRevision, setCasesRevision] = useState(0);
 
   const [showSetupGuide, setShowSetupGuide] = useState(false);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
@@ -236,7 +240,9 @@ export const LineOaModal: React.FC<Props> = ({
     try {
       const list = await fetchLineOaContacts();
       setContacts(list);
+      setCasesRevision((v) => v + 1);
     } catch (err) {
+      setContacts([]);
       setContactsError(
         err instanceof Error ? err.message : 'ไม่สามารถโหลดรายชื่อผู้ติดต่อ LINE OA ได้'
       );
@@ -247,7 +253,15 @@ export const LineOaModal: React.FC<Props> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    setContactsError('');
+    setCasesRevision((v) => v + 1);
     void loadServerData();
+
+    const handleSynced = () => setCasesRevision((v) => v + 1);
+    window.addEventListener('ncap-cases-synced', handleSynced);
+    return () => {
+      window.removeEventListener('ncap-cases-synced', handleSynced);
+    };
   }, [isOpen, user?.uid]);
 
   // Update preview default text when user changes message type / installment unless manually edited
@@ -293,16 +307,31 @@ export const LineOaModal: React.FC<Props> = ({
     setCustomText(buildDefaultLineMessageText(messageType, currentDetails));
   }, [hasSendContext, messageType, sendAsFlex, currentDetails, hasEditedCustomText]);
 
+  const linkedLineCaseMap = useMemo(
+    () => getLinkedLineCaseMap(),
+    [isOpen, caseRecord?.id, caseRecord?.lineUserId, casesRevision, contacts]
+  );
+
+  const unlinkedContacts = useMemo(
+    () => filterUnlinkedLineContacts(contacts, linkedLineCaseMap),
+    [contacts, linkedLineCaseMap]
+  );
+
+  const hiddenLinkedCount = useMemo(
+    () => contacts.filter((c) => linkedLineCaseMap.has(c.userId)).length,
+    [contacts, linkedLineCaseMap]
+  );
+
   const filteredContacts = useMemo(() => {
     const q = contactSearch.trim().toLowerCase();
-    if (!q) return contacts;
-    return contacts.filter(
+    if (!q) return unlinkedContacts;
+    return unlinkedContacts.filter(
       (c) =>
         c.displayName.toLowerCase().includes(q) ||
         c.userId.toLowerCase().includes(q) ||
         (c.lastMessageText || '').toLowerCase().includes(q)
     );
-  }, [contacts, contactSearch]);
+  }, [unlinkedContacts, contactSearch]);
 
   const handleCopyWebhook = async () => {
     try {
@@ -318,20 +347,41 @@ export const LineOaModal: React.FC<Props> = ({
 
   const handleSelectOrLinkContact = (contact: LineOaContactRecord) => {
     if (caseRecord) {
-      triggerHaptic('success');
-      const updated = updateCaseLineLink(caseRecord.id, {
-        lineUserId: contact.userId,
-        lineDisplayName: contact.displayName,
-        linePictureUrl: contact.pictureUrl,
-      });
-      setSelectedQuoteRecipient(null);
-      onCaseUpdated?.(updated);
-      onNotify(`✓ ผูก LINE "${contact.displayName}" กับเคสเรียบร้อย`);
-      setActiveTab('send');
+      const conflictCase = findCaseLinkedToLineUserId(contact.userId, caseRecord.id);
+      if (conflictCase) {
+        triggerHaptic('warning');
+        const msg = `บัญชี LINE "${contact.displayName}" ถูกผูกไว้กับเคส "${getCustomerDisplayName(
+          conflictCase
+        )}" แล้ว กรุณายกเลิกการผูกจากเคสเดิมก่อนเพื่อป้องกันข้อมูลซ้ำ`;
+        setContactsError(msg);
+        onNotify(msg);
+        return;
+      }
+
+      try {
+        const updated = updateCaseLineLink(caseRecord.id, {
+          lineUserId: contact.userId,
+          lineDisplayName: contact.displayName,
+          linePictureUrl: contact.pictureUrl,
+        });
+        triggerHaptic('success');
+        setContactsError('');
+        setSelectedQuoteRecipient(null);
+        setCasesRevision((v) => v + 1);
+        onCaseUpdated?.(updated);
+        onNotify(`✓ ผูก LINE "${contact.displayName}" กับเคสเรียบร้อย`);
+        setActiveTab('send');
+      } catch (err) {
+        triggerHaptic('warning');
+        const msg = err instanceof Error ? err.message : 'ไม่สามารถผูกบัญชี LINE นี้ได้';
+        setContactsError(msg);
+        onNotify(msg);
+      }
       return;
     }
     if (quoteDetails) {
       triggerHaptic('success');
+      setContactsError('');
       setSelectedQuoteRecipient(contact);
       onNotify(`✓ เลือกผู้รับ LINE "${contact.displayName}" แล้ว`);
       setActiveTab('send');
@@ -349,6 +399,8 @@ export const LineOaModal: React.FC<Props> = ({
     triggerHaptic('light');
     const updated = updateCaseLineLink(caseRecord.id, null);
     setSelectedQuoteRecipient(null);
+    setContactsError('');
+    setCasesRevision((v) => v + 1);
     onCaseUpdated?.(updated);
     onNotify('ยกเลิกการผูก LINE OA กับเคสนี้แล้ว');
     setActiveTab('link');
@@ -362,6 +414,18 @@ export const LineOaModal: React.FC<Props> = ({
     setContactsError('');
     try {
       const contact = await lookupLineOaProfile(cleaned);
+      const conflictCase = findCaseLinkedToLineUserId(contact.userId, caseRecord?.id);
+      if (conflictCase) {
+        triggerHaptic('warning');
+        const ownerName = getCustomerDisplayName(conflictCase);
+        const msg = caseRecord
+          ? `บัญชี LINE "${contact.displayName}" ถูกผูกไว้กับเคส "${ownerName}" แล้ว ไม่สามารถผูกซ้ำกับเคสอื่นได้ (หากต้องการย้าย กรุณายกเลิกการผูกจากเคสเดิมก่อน)`
+          : `บัญชี LINE "${contact.displayName}" ถูกผูกไว้กับเคส "${ownerName}" เรียบร้อยแล้ว`;
+        setContactsError(msg);
+        onNotify(msg);
+        return;
+      }
+
       setContacts((prev) => [contact, ...prev.filter((c) => c.userId !== contact.userId)]);
       setManualUserId('');
       triggerHaptic('success');
@@ -737,7 +801,20 @@ export const LineOaModal: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                {activeTab === 'link' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setActiveTab('send');
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-[#06C755] hover:bg-emerald-600 text-white font-extrabold text-[11px] inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+                  >
+                    <Send className="w-3 h-3" />
+                    <span>ไปหน้าส่งข้อความ</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -777,7 +854,11 @@ export const LineOaModal: React.FC<Props> = ({
                 }`}
               >
                 <Link2 className="w-3.5 h-3.5" />
-                <span>{caseRecord ? `เลือก/ผูกบัญชี LINE (${contacts.length})` : `เลือกผู้รับ LINE (${contacts.length})`}</span>
+                <span>
+                  {caseRecord
+                    ? `เลือก/ผูกบัญชี LINE (${unlinkedContacts.length})`
+                    : `เลือกผู้รับ LINE (${unlinkedContacts.length})`}
+                </span>
               </button>
               <button
                 type="button"
@@ -833,6 +914,13 @@ export const LineOaModal: React.FC<Props> = ({
                 </div>
               )}
 
+              {hiddenLinkedCount > 0 && unlinkedContacts.length > 0 && (
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5 tabular-nums">
+                  แสดงเฉพาะบัญชีที่ยังไม่ได้ผูกกับเคส ({unlinkedContacts.length} ราย · ซ่อนที่ผูกแล้ว{' '}
+                  {hiddenLinkedCount} รายเพื่อป้องกันการผูกซ้ำ)
+                </p>
+              )}
+
               {/* Contact List */}
               {!user ? (
                 <div className="p-6 text-center rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
@@ -845,12 +933,16 @@ export const LineOaModal: React.FC<Props> = ({
               ) : filteredContacts.length === 0 ? (
                 <div className="p-5 text-center rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 space-y-1.5">
                   <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                    {contacts.length === 0
-                      ? 'ยังไม่มีรายชื่อลูกค้าที่ทักเข้ามาผ่าน Webhook'
+                    {unlinkedContacts.length === 0
+                      ? hiddenLinkedCount > 0
+                        ? 'ลูกค้าที่ทักเข้ามาทั้งหมดถูกผูกกับเคสเรียบร้อยแล้ว'
+                        : 'ยังไม่มีรายชื่อลูกค้าที่ทักเข้ามาผ่าน Webhook'
                       : 'ไม่พบรายชื่อที่ตรงกับคำค้นหา'}
                   </p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    เมื่อตั้งค่า Webhook เสร็จแล้ว ให้ลูกค้าแอดเพื่อนหรือส่งข้อความเข้ามาที่ LINE OA รายชื่อจะแสดงที่นี่โดยอัตโนมัติ
+                    {unlinkedContacts.length === 0 && hiddenLinkedCount > 0
+                      ? `ซ่อนรายชื่อที่ผูกบัญชีแล้ว ${hiddenLinkedCount} รายเพื่อป้องกันการผูกซ้ำ (หากยกเลิกการผูกในเคสเดิม รายชื่อจะกลับมาแสดงที่นี่อีกครั้ง)`
+                      : 'เมื่อตั้งค่า Webhook เสร็จแล้ว ให้ลูกค้าแอดเพื่อนหรือส่งข้อความเข้ามาที่ LINE OA รายชื่อจะแสดงที่นี่โดยอัตโนมัติ'}
                   </p>
                 </div>
               ) : (
@@ -866,7 +958,12 @@ export const LineOaModal: React.FC<Props> = ({
                             : 'bg-white dark:bg-slate-800/70 border-slate-200/90 dark:border-slate-700/80 hover:border-emerald-300 dark:hover:border-emerald-700'
                         }`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          onClick={hasSendContext ? () => handleSelectOrLinkContact(c) : undefined}
+                          className={`flex items-center gap-2.5 min-w-0 flex-1 ${
+                            hasSendContext ? 'cursor-pointer' : ''
+                          }`}
+                        >
                           {c.pictureUrl ? (
                             <img
                               src={c.pictureUrl}
@@ -909,14 +1006,14 @@ export const LineOaModal: React.FC<Props> = ({
                               onClick={() => handleSelectOrLinkContact(c)}
                               className={`px-2.5 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer transition-all ${
                                 isLinkedToThis
-                                  ? 'bg-emerald-600 text-white'
+                                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                                   : 'bg-[#06C755] hover:bg-emerald-600 text-white shadow-2xs'
                               }`}
                             >
                               {isLinkedToThis ? (
                                 <>
                                   <Check className="w-3 h-3" />
-                                  <span>{caseRecord ? 'ผูกอยู่แล้ว' : 'เลือกแล้ว'}</span>
+                                  <span>{caseRecord ? 'ผูกแล้ว · ส่งเลย' : 'เลือกแล้ว · ส่งเลย'}</span>
                                 </>
                               ) : (
                                 <>
@@ -940,6 +1037,10 @@ export const LineOaModal: React.FC<Props> = ({
                   })}
                 </div>
               )}
+
+              <div className="px-3 py-2 rounded-xl bg-sky-50/75 dark:bg-sky-950/35 border border-sky-200/80 dark:border-sky-800/60 text-[10.5px] text-sky-900 dark:text-sky-200 leading-relaxed">
+                💡 <strong>เหตุใดรายชื่อเก่าก่อนหน้าไม่ขึ้น:</strong> LINE จะส่งข้อมูลให้เว็บเฉพาะลูกค้าที่ทักแชท/ส่งสติกเกอร์/แอดเพื่อนเข้ามา <strong>หลังจาก</strong> เปิดใช้งาน Webhook แล้วเท่านั้น — หากลูกค้าเคยทักมาก่อนหน้านั้น ให้ลูกค้าส่งข้อความหรือสติกเกอร์มาใหม่อีก 1 ครั้ง รายชื่อจะเด้งขึ้นมาให้ผูกทันทีครับ
+              </div>
 
               {/* Collapsible Manual User ID Input */}
               <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 overflow-hidden">

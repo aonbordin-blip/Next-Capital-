@@ -349,6 +349,19 @@ export async function fetchLineOaStatus(): Promise<LineOaStatus> {
   return data;
 }
 
+export function filterUnlinkedLineContacts(
+  serverContacts: LineOaContactRecord[],
+  linkedCaseMap: Map<string, SavedCaseRecord>
+): LineOaContactRecord[] {
+  const byId = new Map<string, LineOaContactRecord>();
+  for (const c of serverContacts) {
+    if (c && c.userId && !linkedCaseMap.has(c.userId)) {
+      byId.set(c.userId, c);
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => b.lastInteractionAt - a.lastInteractionAt);
+}
+
 export async function fetchLineOaContacts(): Promise<LineOaContactRecord[]> {
   const headers = await getAuthHeaders();
   const res = await fetch('/api/line/contacts', {

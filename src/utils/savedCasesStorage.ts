@@ -703,6 +703,34 @@ export function sanitizeLinePictureUrl(raw?: unknown): string | undefined {
   }
 }
 
+export function getLinkedLineCaseMap(): Map<string, SavedCaseRecord> {
+  const map = new Map<string, SavedCaseRecord>();
+  const cases = getSavedCases();
+  for (const c of cases) {
+    const uid = sanitizeLineUserId(c.lineUserId);
+    if (uid && !map.has(uid)) {
+      map.set(uid, c);
+    }
+  }
+  return map;
+}
+
+export function findCaseLinkedToLineUserId(
+  lineUserId?: unknown,
+  excludeCaseId?: string
+): SavedCaseRecord | null {
+  const cleanUserId = sanitizeLineUserId(lineUserId);
+  if (!cleanUserId) return null;
+  const cases = getSavedCases();
+  return (
+    cases.find(
+      (c) =>
+        (!excludeCaseId || c.id !== excludeCaseId) &&
+        sanitizeLineUserId(c.lineUserId) === cleanUserId
+    ) || null
+  );
+}
+
 export function updateCaseLineLink(
   id: string,
   link: {
@@ -719,6 +747,17 @@ export function updateCaseLineLink(
       ? link.lineDisplayName.trim().slice(0, 120)
       : undefined;
   const cleanPic = link ? sanitizeLinePictureUrl(link.linePictureUrl) : undefined;
+
+  if (cleanUserId) {
+    const conflict = cases.find(
+      (c) => c.id !== id && sanitizeLineUserId(c.lineUserId) === cleanUserId
+    );
+    if (conflict) {
+      throw new Error(
+        `บัญชี LINE นี้ถูกผูกไว้กับเคส "${getCustomerDisplayName(conflict)}" แล้ว ไม่สามารถผูกซ้ำได้`
+      );
+    }
+  }
 
   const updated = cases.map((c) => {
     if (c.id !== id) return c;

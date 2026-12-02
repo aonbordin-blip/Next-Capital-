@@ -20,11 +20,18 @@ import { SavedCaseRecord } from '../types';
 import { useModalTransition } from '../hooks/useModalTransition';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { triggerHaptic } from '../utils/haptics';
-import { updateCaseLineLink, updateCaseLineNotified } from '../utils/savedCasesStorage';
+import {
+  findCaseLinkedToLineUserId,
+  getCustomerDisplayName,
+  getLinkedLineCaseMap,
+  updateCaseLineLink,
+  updateCaseLineNotified,
+} from '../utils/savedCasesStorage';
 import {
   buildDefaultDocumentNoteText,
   fetchLineOaContacts,
   fetchLineOaStatus,
+  filterUnlinkedLineContacts,
   LineDocumentType,
   LineNotifyDetails,
   LineOaContactRecord,
@@ -89,6 +96,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
   const [isLoadingContacts, setIsLoadingContacts] = useState(false);
   const [contactsError, setContactsError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [casesRevision, setCasesRevision] = useState(0);
 
   const [showPicker, setShowPicker] = useState(false);
   const [selectedContact, setSelectedContact] = useState<LineOaContactRecord | null>(null);
@@ -133,6 +141,8 @@ export const LineSendDocumentModal: React.FC<Props> = ({
     setShowManualLookup(false);
     setManualUserId('');
     setSearchQuery('');
+    setContactsError('');
+    setCasesRevision((v) => v + 1);
     setLinkToCase(true);
     setSendMode(initialMode);
     setAttachSummaryCard(true);
@@ -142,6 +152,15 @@ export const LineSendDocumentModal: React.FC<Props> = ({
       initialMode === 'flex_only' ? '' : buildDefaultDocumentNoteText(docType, details)
     );
   }, [isOpen, caseRecord?.id, caseRecord?.lineUserId, docType, initialMode]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleSynced = () => setCasesRevision((v) => v + 1);
+    window.addEventListener('ncap-cases-synced', handleSynced);
+    return () => {
+      window.removeEventListener('ncap-cases-synced', handleSynced);
+    };
+  }, [isOpen]);
 
   // Fetch status (re-run when modal opens or active user changes)
   useEffect(() => {
@@ -166,7 +185,9 @@ export const LineSendDocumentModal: React.FC<Props> = ({
     try {
       const list = await fetchLineOaContacts();
       setContacts(list);
+      setCasesRevision((v) => v + 1);
     } catch (err) {
+      setContacts([]);
       setContactsError(
         err instanceof Error ? err.message : 'ไม่สามารถโหลดรายชื่อผู้ติดต่อ LINE OA ได้'
       );
@@ -187,16 +208,31 @@ export const LineSendDocumentModal: React.FC<Props> = ({
     }
   }, [isOpen, user, status?.authChecked, status?.isAdmin, showPicker, caseRecord?.lineUserId]);
 
+  const linkedLineCaseMap = useMemo(
+    () => getLinkedLineCaseMap(),
+    [isOpen, caseRecord?.id, caseRecord?.lineUserId, casesRevision, contacts]
+  );
+
+  const unlinkedContacts = useMemo(
+    () => filterUnlinkedLineContacts(contacts, linkedLineCaseMap),
+    [contacts, linkedLineCaseMap]
+  );
+
+  const hiddenLinkedCount = useMemo(
+    () => contacts.filter((c) => linkedLineCaseMap.has(c.userId)).length,
+    [contacts, linkedLineCaseMap]
+  );
+
   const filteredContacts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return contacts;
-    return contacts.filter(
+    if (!q) return unlinkedContacts;
+    return unlinkedContacts.filter(
       (c) =>
         c.displayName.toLowerCase().includes(q) ||
         c.userId.toLowerCase().includes(q) ||
         (c.lastMessageText || '').toLowerCase().includes(q)
     );
-  }, [contacts, searchQuery]);
+  }, [unlinkedContacts, searchQuery]);
 
   if (!shouldRender) return null;
 
@@ -210,6 +246,18 @@ export const LineSendDocumentModal: React.FC<Props> = ({
     setContactsError('');
     try {
       const profile = await lookupLineOaProfile(uid);
+      if (caseRecord) {
+        const conflictCase = findCaseLinkedToLineUserId(profile.userId, caseRecord.id);
+        if (conflictCase) {
+          triggerHaptic('warning');
+          setContactsError(
+            `บัญชี LINE "${profile.displayName}" ถูกผูกไว้กับเคส "${getCustomerDisplayName(
+              conflictCase
+            )}" แล้ว ไม่สามารถผูกซ้ำกับเคสอื่นได้`
+          );
+          return;
+        }
+      }
       setContacts((prev) => [profile, ...prev.filter((c) => c.userId !== profile.userId)]);
       setSelectedContact(profile);
       setShowPicker(false);
@@ -236,6 +284,19 @@ export const LineSendDocumentModal: React.FC<Props> = ({
     if (!sendSummaryOnly && (!imageBlob || isPreparingImage)) {
       setSendError('กรุณารอสักครู่ ระบบกำลังสร้างไฟล์รูปภาพเอกสาร');
       return;
+    }
+
+    if (caseRecord && selectedContact && linkToCase) {
+      const conflictCase = findCaseLinkedToLineUserId(selectedContact.userId, caseRecord.id);
+      if (conflictCase) {
+        triggerHaptic('warning');
+        setSendError(
+          `บัญชี LINE "${selectedContact.displayName}" ถูกผูกไว้กับเคส "${getCustomerDisplayName(
+            conflictCase
+          )}" แล้ว ไม่สามารถผูกซ้ำกับเคสนี้ได้`
+        );
+        return;
+      }
     }
 
     setIsSending(true);
@@ -272,6 +333,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
             lineDisplayName: selectedContact.displayName,
             linePictureUrl: selectedContact.pictureUrl,
           });
+          setCasesRevision((v) => v + 1);
         }
         const labelPrefix =
           docType === 'approval_cert'
@@ -955,6 +1017,13 @@ export const LineSendDocumentModal: React.FC<Props> = ({
                   </div>
                 )}
 
+                {hiddenLinkedCount > 0 && unlinkedContacts.length > 0 && (
+                  <p className="text-[10.5px] font-medium text-slate-500 px-0.5 tabular-nums">
+                    แสดงเฉพาะบัญชีที่ยังไม่ได้ผูกกับเคส ({unlinkedContacts.length} ราย · ซ่อนที่ผูกแล้ว{' '}
+                    {hiddenLinkedCount} รายเพื่อป้องกันซ้ำ)
+                  </p>
+                )}
+
                 <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
                   {isLoadingContacts ? (
                     <div className="py-5 text-center text-xs text-slate-500">
@@ -962,8 +1031,10 @@ export const LineSendDocumentModal: React.FC<Props> = ({
                     </div>
                   ) : filteredContacts.length === 0 ? (
                     <div className="py-5 text-center text-xs text-slate-500 px-3">
-                      {contacts.length === 0
-                        ? 'ยังไม่มีรายชื่อลูกค้าทัก LINE OA (ให้ลูกค้าทักแชท/เพิ่มเพื่อน OA ก่อน หรือกรอก User ID)'
+                      {unlinkedContacts.length === 0
+                        ? hiddenLinkedCount > 0
+                          ? `ลูกค้าที่ทักเข้ามาทั้งหมดถูกผูกกับเคสแล้ว (ซ่อนที่ผูกแล้ว ${hiddenLinkedCount} รายเพื่อป้องกันการผูกซ้ำ)`
+                          : 'ยังไม่มีรายชื่อลูกค้าทัก LINE OA (ให้ลูกค้าทักแชท/เพิ่มเพื่อน OA ก่อน หรือกรอก User ID)'
                         : 'ไม่พบรายชื่อที่ตรงกับคำค้นหา'}
                     </div>
                   ) : (
@@ -974,6 +1045,22 @@ export const LineSendDocumentModal: React.FC<Props> = ({
                           key={c.userId}
                           type="button"
                           onClick={() => {
+                            if (caseRecord) {
+                              const conflictCase = findCaseLinkedToLineUserId(
+                                c.userId,
+                                caseRecord.id
+                              );
+                              if (conflictCase) {
+                                triggerHaptic('warning');
+                                setContactsError(
+                                  `บัญชี LINE "${c.displayName}" ถูกผูกไว้กับเคส "${getCustomerDisplayName(
+                                    conflictCase
+                                  )}" แล้ว ไม่สามารถผูกซ้ำได้`
+                                );
+                                return;
+                              }
+                            }
+                            setContactsError('');
                             setSelectedContact(c);
                             setShowPicker(false);
                             triggerHaptic('light');
