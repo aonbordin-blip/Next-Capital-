@@ -1692,7 +1692,7 @@ export const LineOaModal: React.FC<Props> = ({
                           if (messageType === 'rejection') {
                             const reasonText =
                               rejectionReason.trim() ||
-                              'คุณสมบัติหรือข้อมูลประกอบการพิจารณายังไม่สอดคล้องกับเงื่อนไขของบริษัทในรอบนี้';
+                              'ผลการตรวจสอบข้อมูลเครดิตยังไม่ผ่านเกณฑ์การพิจารณาของบริษัทในขณะนี้';
                             return (
                               <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-sm bg-white text-xs">
                                 <div className="p-4 bg-[#475569] text-white">
@@ -1714,7 +1714,7 @@ export const LineOaModal: React.FC<Props> = ({
                                   <div className="flex items-baseline justify-between gap-3">
                                     <span className="text-[#64748B] shrink-0">ผลการพิจารณา</span>
                                     <span className="font-bold text-[#BE123C] text-right">
-                                      ยังไม่ผ่านการอนุมัติในรอบนี้
+                                      ยังไม่ผ่านการอนุมัติ
                                     </span>
                                   </div>
                                   <div className="flex items-baseline justify-between gap-3">

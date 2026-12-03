@@ -687,7 +687,7 @@ function buildLineMessagesPayload(params: {
     const reasonText = cleanText(details.rejectionReason, 600);
     const defaultFallback =
       messageType === 'rejection'
-        ? `เรียนคุณ${customerName} ขอแจ้งผลการพิจารณาสินเชื่อรถจักรยานยนต์ ${bikeDisplay} ในรอบนี้ยังไม่ผ่านการอนุมัติครับ${
+        ? `เรียนคุณ${customerName} ขอแจ้งผลการพิจารณาสินเชื่อรถจักรยานยนต์ ${bikeDisplay} ยังไม่ผ่านการอนุมัติครับ${
             reasonText ? `\nเหตุผล/แนวทาง: ${reasonText}` : ''
           }\nขอขอบคุณที่ไว้วางใจ Next Capital หากต้องการปรึกษาแนวทางเพิ่มเติมสามารถทักแชทสอบถามเจ้าหน้าที่ได้ตลอดครับ`
         : `สวัสดีคุณ ${customerName} แจ้งข้อมูลสัญญาเช่าซื้อรถจักรยานยนต์ ${bikeDisplay} จาก Next Capital`;
@@ -911,16 +911,16 @@ function buildLineMessagesPayload(params: {
   if (messageType === 'rejection') {
     const rejectionReason =
       cleanText(details.rejectionReason, 600) ||
-      'คุณสมบัติหรือข้อมูลประกอบการพิจารณายังไม่สอดคล้องกับเงื่อนไขของบริษัทในรอบนี้';
+      'ผลการตรวจสอบข้อมูลเครดิตยังไม่ผ่านเกณฑ์การพิจารณาของบริษัทในขณะนี้';
     const totalTerms =
       typeof details.totalTerms === 'number' && Number.isFinite(details.totalTerms)
         ? Math.max(1, Math.round(details.totalTerms))
         : 36;
-    const altText = `แจ้งผลการพิจารณาสินเชื่อ คุณ${customerName} (${bikeDisplay}) — ยังไม่ผ่านการอนุมัติในรอบนี้`;
+    const altText = `แจ้งผลการพิจารณาสินเชื่อ คุณ${customerName} (${bikeDisplay}) — ยังไม่ผ่านการอนุมัติ`;
 
     const rows: Array<Record<string, unknown>> = [
       buildLineFlexRow('ลูกค้า', `คุณ${customerName}`, '#0F172A', true),
-      buildLineFlexRow('ผลการพิจารณา', 'ยังไม่ผ่านการอนุมัติในรอบนี้', '#BE123C', true),
+      buildLineFlexRow('ผลการพิจารณา', 'ยังไม่ผ่านการอนุมัติ', '#BE123C', true),
       buildLineFlexRow('รุ่นรถ', bikeModel, '#1E293B', true),
       ...(bikeModelCode ? [buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true)] : []),
       ...(dealerName ? [buildLineFlexRow('ร้านตัวแทน', dealerName, '#334155')] : []),
