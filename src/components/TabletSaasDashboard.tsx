@@ -50,6 +50,7 @@ import { CheckerCommissionSummary } from '../utils/checkerCommission';
 import type { KpiMiniBucket } from './KpiSummaryChartCard';
 import { GasolineAllowanceCard } from './GasolineAllowanceCard';
 import { useModalTransition } from '../hooks/useModalTransition';
+import { MarqueeText } from './MarqueeText';
 
 interface PeriodStatsShape {
   totalCases: number;
@@ -1222,8 +1223,8 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                     <div className="text-xl font-black text-slate-900 dark:text-white tabular-nums leading-tight">
                       {stats.totalCases}
                     </div>
-                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      เคสทั้งหมด · อนุมัติ {stats.approvedTotalCount}
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
+                      <MarqueeText>เคสทั้งหมด · อนุมัติ {stats.approvedTotalCount}</MarqueeText>
                     </div>
                   </div>
                 </div>
@@ -1239,17 +1240,17 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
 
               {/* Bottom Interactive 3D Crystal Capsules Chart */}
               <div className="relative pt-2 border-t border-slate-100/90 dark:border-slate-800/80 space-y-1">
-                <div className="flex items-center justify-between gap-1 text-[10px] tabular-nums">
-                  <span className="font-semibold text-slate-400 dark:text-slate-500 truncate">
+                <div className="flex items-center justify-between gap-1 text-[10px] tabular-nums min-w-0">
+                  <MarqueeText fitContent className="font-semibold text-slate-400 dark:text-slate-500 max-w-[48%]">
                     {activeBucket ? `ช่วง ${activeBucket.label}` : 'สถิติ 6 ช่วง'}
-                  </span>
-                  <span className="font-bold text-indigo-600 dark:text-sky-300 truncate">
+                  </MarqueeText>
+                  <MarqueeText fitContent className="font-bold text-indigo-600 dark:text-sky-300 max-w-[52%]">
                     {activeBucket
                       ? `${activeBucket.casesCount} เคส · อนุมัติ ${activeBucket.approvedCount}`
                       : peakBucket && peakBucket.casesCount > 0
                         ? `สูงสุด ${peakBucket.casesCount} เคส`
                         : 'รอข้อมูลเคส'}
-                  </span>
+                  </MarqueeText>
                 </div>
 
                 <div className="h-[52px] w-full">
@@ -1452,8 +1453,8 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                     <div className="text-xl font-black text-slate-900 dark:text-white tabular-nums leading-tight">
                       {stats.deliveredCount}
                     </div>
-                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      รับรถแล้ว · {formatCompactBaht(stats.deliveredFinance)}
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
+                      <MarqueeText>รับรถแล้ว · {formatCompactBaht(stats.deliveredFinance)}</MarqueeText>
                     </div>
                   </div>
                 </div>
@@ -1469,15 +1470,15 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
 
               {/* Bottom Interactive 3D Smooth Area Sparkline */}
               <div className="relative pt-2 border-t border-slate-100/90 dark:border-slate-800/80 space-y-1">
-                <div className="flex items-center justify-between gap-1 text-[10px] tabular-nums">
-                  <span className="font-semibold text-slate-400 dark:text-slate-500 truncate">
+                <div className="flex items-center justify-between gap-1 text-[10px] tabular-nums min-w-0">
+                  <MarqueeText fitContent className="font-semibold text-slate-400 dark:text-slate-500 max-w-[46%]">
                     {activeBucket ? `ช่วง ${activeBucket.label}` : 'แนวโน้มส่งมอบ'}
-                  </span>
-                  <span className="font-bold text-emerald-600 dark:text-emerald-300 truncate">
+                  </MarqueeText>
+                  <MarqueeText fitContent className="font-bold text-emerald-600 dark:text-emerald-300 max-w-[54%]">
                     {activeBucket
                       ? `รับรถ ${activeBucket.deliveredCount} คัน`
                       : `รอรับรถ ${stats.approvedPendingDeliveryCount} คัน`}
-                  </span>
+                  </MarqueeText>
                 </div>
 
                 <div className="h-[52px] w-full">
@@ -1654,12 +1655,12 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                   <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center shadow-sm shadow-amber-500/25 ring-1 ring-white/50 dark:ring-white/15 group-hover:scale-105 transition-transform duration-200">
                     <Banknote className="w-4 h-4" />
                   </span>
-                  <div>
-                    <div className="text-lg xl:text-xl font-black text-slate-900 dark:text-white tabular-nums leading-tight truncate">
-                      {formatCompactBaht(stats.totalFinance)}
+                  <div className="min-w-0">
+                    <div className="text-lg xl:text-xl font-black text-slate-900 dark:text-white tabular-nums leading-tight">
+                      <MarqueeText>{formatCompactBaht(stats.totalFinance)}</MarqueeText>
                     </div>
-                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      ยอดจัดรวม · เฉลี่ย {formatCompactBaht(stats.avgFinance)}
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
+                      <MarqueeText>ยอดจัดรวม · เฉลี่ย {formatCompactBaht(stats.avgFinance)}</MarqueeText>
                     </div>
                   </div>
                 </div>
@@ -1675,15 +1676,15 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
 
               {/* Bottom Interactive 3D Isometric Finance Prisms */}
               <div className="relative pt-2 border-t border-slate-100/90 dark:border-slate-800/80 space-y-1">
-                <div className="flex items-center justify-between gap-1 text-[10px] tabular-nums">
-                  <span className="font-semibold text-slate-400 dark:text-slate-500 truncate">
+                <div className="flex items-center justify-between gap-1 text-[10px] tabular-nums min-w-0">
+                  <MarqueeText fitContent className="font-semibold text-slate-400 dark:text-slate-500 max-w-[44%]">
                     {activeBucket ? `ช่วง ${activeBucket.label}` : 'ยอดจัด 6 ช่วง'}
-                  </span>
-                  <span className="font-bold text-amber-600 dark:text-amber-300 truncate">
+                  </MarqueeText>
+                  <MarqueeText fitContent className="font-bold text-amber-600 dark:text-amber-300 max-w-[56%]">
                     {activeBucket
                       ? formatCompactBaht(activeBucket.financeAmount)
                       : `รับรถแล้ว ${formatCompactBaht(stats.deliveredFinance)}`}
-                  </span>
+                  </MarqueeText>
                 </div>
 
                 <div className="h-[52px] w-full">
@@ -1875,24 +1876,24 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
               {/* Top Row: 3-Line PA Breakdown + Glowing Tier Ring */}
               <div className="relative flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1 space-y-1.5 text-[11px] font-semibold">
-                  <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
+                  <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-200 min-w-0">
                     <span className="w-2 h-2 rounded-full bg-indigo-500 shrink-0" />
-                    <span className="truncate">PA ปกติ</span>
-                    <span className="font-mono font-extrabold text-slate-900 dark:text-white tabular-nums ml-auto">
+                    <MarqueeText className="flex-1 min-w-0">PA ปกติ</MarqueeText>
+                    <span className="font-mono font-extrabold text-slate-900 dark:text-white tabular-nums ml-auto shrink-0">
                       {commissionSummary.paCount}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
+                  <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-200 min-w-0">
                     <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
-                    <span className="truncate">PA Plus</span>
-                    <span className="font-mono font-extrabold text-slate-900 dark:text-white tabular-nums ml-auto">
+                    <MarqueeText className="flex-1 min-w-0">PA Plus</MarqueeText>
+                    <span className="font-mono font-extrabold text-slate-900 dark:text-white tabular-nums ml-auto shrink-0">
                       {commissionSummary.paPlusCount}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
+                  <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-200 min-w-0">
                     <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-                    <span className="truncate">ไม่ทำ PA</span>
-                    <span className="font-mono font-extrabold text-slate-900 dark:text-white tabular-nums ml-auto">
+                    <MarqueeText className="flex-1 min-w-0">ไม่ทำ PA</MarqueeText>
+                    <span className="font-mono font-extrabold text-slate-900 dark:text-white tabular-nums ml-auto shrink-0">
                       {commissionSummary.totalNoInsuranceContracts}
                     </span>
                   </div>
@@ -1909,15 +1910,15 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
 
               {/* Bottom Interactive PA Mix Ribbon + 6-Period Penetration Chart */}
               <div className="relative pt-2 border-t border-slate-100/90 dark:border-slate-800/80 space-y-1">
-                <div className="flex items-center justify-between gap-1 text-[10px] tabular-nums">
-                  <span className="font-semibold text-slate-400 dark:text-slate-500 truncate">
+                <div className="flex items-center justify-between gap-1 text-[10px] tabular-nums min-w-0">
+                  <MarqueeText fitContent className="font-semibold text-slate-400 dark:text-slate-500 max-w-[46%]">
                     {activeBucket ? `ช่วง ${activeBucket.label}` : 'สัดส่วน PA 6 ช่วง'}
-                  </span>
-                  <span className="font-bold text-violet-600 dark:text-violet-300 truncate">
+                  </MarqueeText>
+                  <MarqueeText fitContent className="font-bold text-violet-600 dark:text-violet-300 max-w-[54%]">
                     {activeBucket
                       ? `ทำ PA ${activeBucket.paInsuredCount}/${activeBucket.paDeliveredCount}`
                       : `คอม ${formatBaht(commissionSummary.totalCommissionBaht)}`}
-                  </span>
+                  </MarqueeText>
                 </div>
 
                 {/* Proportional 3D Stacked Mix Ribbon */}
@@ -2498,12 +2499,12 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
           />
 
           <div className="relative flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-indigo-500 to-sky-500 text-white flex items-center justify-center shadow-sm shadow-indigo-500/25 ring-1 ring-white/50 dark:ring-white/15 shrink-0">
                 <BarChart3 className="w-3.5 h-3.5" />
               </span>
-              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
-                กราฟสถิติผลงาน
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white min-w-0 flex-1">
+                <MarqueeText>กราฟสถิติผลงาน</MarqueeText>
               </h3>
             </div>
 
@@ -2595,18 +2596,18 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
 
           {/* Interactive Spotlight Readout Bar */}
           {savedCases.length > 0 && (
-            <div className="relative flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-[11px] tabular-nums">
+            <div className="relative flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-[11px] tabular-nums min-w-0">
               {spotlightPerfItem ? (
                 <>
-                  <div className="flex items-center gap-2 min-w-0 truncate">
-                    <span className="font-extrabold text-indigo-600 dark:text-sky-300 shrink-0">
+                  <MarqueeText className="flex-1 min-w-0">
+                    <span className="font-extrabold text-indigo-600 dark:text-sky-300">
                       {spotlightPerfItem.fullLabel}
                     </span>
-                    <span className="text-slate-300 dark:text-slate-600">·</span>
+                    <span className="text-slate-300 dark:text-slate-600 mx-1.5">·</span>
                     <span className="font-bold text-slate-700 dark:text-slate-200">
                       เคส {spotlightPerfItem.total}
                     </span>
-                    <span className="text-slate-300 dark:text-slate-600">·</span>
+                    <span className="text-slate-300 dark:text-slate-600 mx-1.5">·</span>
                     <span className="font-bold text-emerald-600 dark:text-emerald-400">
                       รับรถ {spotlightPerfItem.delivered} (
                       {spotlightPerfItem.total > 0
@@ -2614,7 +2615,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                         : 0}
                       %)
                     </span>
-                  </div>
+                  </MarqueeText>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="font-extrabold text-slate-900 dark:text-white">
                       {formatCompactBaht(spotlightPerfItem.finance)}
@@ -2632,11 +2633,9 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                 </>
               ) : (
                 <>
-                  <div className="flex items-center gap-2 min-w-0 truncate text-slate-600 dark:text-slate-300">
-                    <span className="font-semibold">
-                      รวม {perfSummary.sumTotal} เคส · รับรถ {perfSummary.sumDelivered} คัน
-                    </span>
-                  </div>
+                  <MarqueeText className="flex-1 min-w-0 text-slate-600 dark:text-slate-300 font-semibold">
+                    รวม {perfSummary.sumTotal} เคส · รับรถ {perfSummary.sumDelivered} คัน
+                  </MarqueeText>
                   <span className="font-bold text-indigo-600 dark:text-sky-300 shrink-0">
                     {perfSummary.peakItem && perfSummary.peakItem.total > 0
                       ? `สูงสุด ${perfSummary.peakItem.fullLabel} (${perfSummary.peakItem.total})`
@@ -2954,12 +2953,14 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                           size="sm"
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                            {c.customerName?.trim() || c.caseTitle || 'คุณลูกค้า'}
+                          <div className="text-xs font-bold text-slate-900 dark:text-white">
+                            <MarqueeText>{c.customerName?.trim() || c.caseTitle || 'คุณลูกค้า'}</MarqueeText>
                           </div>
-                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
-                            {c.bikeModelName || c.snapshot?.proposalCode || '-'}
-                            {c.dealerName ? ` · ${c.dealerName}` : ''}
+                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                            <MarqueeText>
+                              {c.bikeModelName || c.snapshot?.proposalCode || '-'}
+                              {c.dealerName ? ` · ${c.dealerName}` : ''}
+                            </MarqueeText>
                           </div>
                         </div>
                         <span
@@ -3052,13 +3053,13 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
 
                 {/* Top Dealer Snapshot Row */}
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px]">
-                  <span className="text-slate-500 dark:text-slate-400 truncate">
+                  <MarqueeText className="flex-1 min-w-0 text-slate-500 dark:text-slate-400">
                     ร้านตัวแทนสูงสุด:{' '}
                     <strong className="text-slate-800 dark:text-slate-100">
                       {dealerSummaryList[0]?.name || 'ยังไม่มีข้อมูล'}
                     </strong>
                     {dealerSummaryList[0] ? ` (${dealerSummaryList[0].total} เคส)` : ''}
-                  </span>
+                  </MarqueeText>
                   <button
                     type="button"
                     onClick={() => {
@@ -3167,13 +3168,15 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
             <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 via-teal-500 to-emerald-500 text-white flex items-center justify-center shadow-sm shadow-sky-500/25 ring-1 ring-white/60 dark:ring-white/15 shrink-0">
               <Building2 className="w-4 h-4" />
             </span>
-            <div className="min-w-0">
-              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
-                กราฟสรุปตามร้านตัวแทน (Dealers)
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                <MarqueeText>กราฟสรุปตามร้านตัวแทน (Dealers)</MarqueeText>
               </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                งวด {formatMonthLabel(selectedMonth)} · {dealerSummaryList.length} ร้าน · {stats.totalCases} เคส ·{' '}
-                {formatCompactBaht(stats.totalFinance)}
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                <MarqueeText>
+                  งวด {formatMonthLabel(selectedMonth)} · {dealerSummaryList.length} ร้าน · {stats.totalCases} เคส ·{' '}
+                  {formatCompactBaht(stats.totalFinance)}
+                </MarqueeText>
               </p>
             </div>
           </div>
@@ -3305,7 +3308,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                 return (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2 text-[10.5px]">
-                      <span className="font-bold text-slate-600 dark:text-slate-300 truncate">
+                      <MarqueeText className="flex-1 min-w-0 font-bold text-slate-600 dark:text-slate-300">
                         สัดส่วนรวมทุกร้าน ({sortedDealerList.length} ร้าน)
                         {focusedDealer && (
                           <span className="ml-1.5 font-extrabold text-sky-700 dark:text-sky-300 tabular-nums">
@@ -3319,7 +3322,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                             %
                           </span>
                         )}
-                      </span>
+                      </MarqueeText>
                       <div className="flex items-center gap-2.5 text-[10px] text-slate-500 dark:text-slate-400 shrink-0">
                         <span className="inline-flex items-center gap-1 font-semibold">
                           <span className="w-2 h-2 rounded-full bg-gradient-to-r from-teal-500 to-emerald-400" />
@@ -3543,15 +3546,15 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                           >
                             {/* Top Info Line */}
                             <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-1.5 min-w-0">
+                              <div className="flex items-center gap-1.5 min-w-0 flex-1">
                                 <span
                                   className={`w-4 h-4 rounded-md text-[9.5px] font-black tabular-nums flex items-center justify-center shrink-0 ${rankBadgeClass}`}
                                 >
                                   {rank}
                                 </span>
-                                <span className="text-[11.5px] font-bold text-slate-800 dark:text-slate-100 truncate">
+                                <MarqueeText className="flex-1 min-w-0 text-[11.5px] font-bold text-slate-800 dark:text-slate-100">
                                   {d.name}
-                                </span>
+                                </MarqueeText>
                               </div>
                               <span className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap shrink-0">
                                 รับรถ{' '}
@@ -3690,13 +3693,13 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
 
                       {/* Spotlight Header */}
                       <div className="relative flex items-start justify-between gap-2">
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <span className="text-[10px] font-bold text-sky-700 dark:text-sky-300 block">
                             อันดับ #{focusedDealerRank} ·{' '}
                             {focusedDealerName ? 'ร้านที่กำลังดู' : 'ผลงานสูงสุด'}
                           </span>
-                          <h4 className="text-sm font-black text-slate-900 dark:text-white truncate mt-0.5">
-                            {focusedDealer.name}
+                          <h4 className="text-sm font-black text-slate-900 dark:text-white mt-0.5">
+                            <MarqueeText>{focusedDealer.name}</MarqueeText>
                           </h4>
                         </div>
                         <span className="px-2 py-0.5 rounded-lg bg-gradient-to-r from-sky-600 to-teal-600 text-white text-[11px] font-black tabular-nums shrink-0 shadow-2xs">
@@ -3974,12 +3977,14 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                   <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-fuchsia-500 via-violet-500 to-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
                     <Fuel className="w-3.5 h-3.5" />
                   </span>
-                  <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">
-                      สรุปยอดค่าน้ำมัน Checker & จำลองเป้าหมาย
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+                      <MarqueeText>สรุปยอดค่าน้ำมัน Checker & จำลองเป้าหมาย</MarqueeText>
                     </div>
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                      {formatMonthLabel(selectedMonth)} · อ้างอิง {commissionSummary.totalDeliveredContracts} สัญญา
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                      <MarqueeText>
+                        {formatMonthLabel(selectedMonth)} · อ้างอิง {commissionSummary.totalDeliveredContracts} สัญญา
+                      </MarqueeText>
                     </div>
                   </div>
                 </div>

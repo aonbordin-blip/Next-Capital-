@@ -36,12 +36,16 @@ export const MarqueeText: React.FC<MarqueeTextProps> = ({
     const measure = measureRef.current;
     if (!container || !measure) return;
 
-    const availableWidth = container.clientWidth;
-    const contentWidth = measure.scrollWidth;
+    const availableWidth =
+      container.clientWidth || Math.floor(container.getBoundingClientRect().width);
+    const contentWidth = Math.max(
+      measure.scrollWidth,
+      Math.ceil(measure.getBoundingClientRect().width)
+    );
 
     if (availableWidth <= 0) return;
 
-    const overflow = contentWidth > availableWidth + 2;
+    const overflow = contentWidth > availableWidth + 1;
     setIsOverflowing(overflow);
 
     if (overflow) {
@@ -94,7 +98,7 @@ export const MarqueeText: React.FC<MarqueeTextProps> = ({
       <span
         ref={measureRef}
         aria-hidden="true"
-        className="pointer-events-none invisible absolute left-0 top-0 whitespace-nowrap"
+        className="pointer-events-none invisible absolute left-0 top-0 w-max whitespace-nowrap"
       >
         {children}
       </span>

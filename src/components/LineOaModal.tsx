@@ -28,6 +28,7 @@ import { useModalTransition } from '../hooks/useModalTransition';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { triggerHaptic } from '../utils/haptics';
 import { formatBaht } from '../data/proposals';
+import { MarqueeText } from './MarqueeText';
 import {
   findCaseLinkedToLineUserId,
   getCustomerDisplayName,
@@ -677,18 +678,18 @@ export const LineOaModal: React.FC<Props> = ({
 
         {/* Modal Header */}
         <div className="px-4 py-3.5 sm:px-5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3 bg-gradient-to-r from-emerald-50/90 via-white to-teal-50/70 dark:from-emerald-950/40 dark:via-slate-900 dark:to-teal-950/30 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#06C755] to-emerald-600 text-white flex items-center justify-center shadow-md shadow-emerald-500/25 shrink-0">
               <MessageCircle className="w-5 h-5" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate">
-                  LINE OA Messaging
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white min-w-0">
+                  <MarqueeText fitContent>LINE OA Messaging</MarqueeText>
                 </h3>
                 {status && (
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 ${
                       status.configured
                         ? 'bg-emerald-100/90 text-emerald-800 border-emerald-300 dark:bg-emerald-950/80 dark:text-emerald-300 dark:border-emerald-800'
                         : 'bg-amber-100/90 text-amber-800 border-amber-300 dark:bg-amber-950/80 dark:text-amber-300 dark:border-amber-800'
@@ -698,12 +699,14 @@ export const LineOaModal: React.FC<Props> = ({
                   </span>
                 )}
               </div>
-              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                {quoteDetails
-                  ? `สรุปค่างวด: ${quoteDetails.bikeModel || 'รถจักรยานยนต์'}${quoteDetails.bikeModelCode ? ` (${quoteDetails.bikeModelCode})` : ''} · ${formatBaht(quoteDetails.monthlyInstallment || 0)}/ด.`
-                  : caseRecord
-                  ? `ลูกค้า: คุณ${customerDisplayName} · ${caseRecord.bikeModelName || caseRecord.bikeModelCode || 'รถจักรยานยนต์'}${caseRecord.bikeModelName && caseRecord.bikeModelCode ? ` (${caseRecord.bikeModelCode})` : ''}`
-                  : 'ศูนย์รับรายชื่อ Webhook & ตั้งค่า LINE Official Account'}
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
+                <MarqueeText>
+                  {quoteDetails
+                    ? `สรุปค่างวด: ${quoteDetails.bikeModel || 'รถจักรยานยนต์'}${quoteDetails.bikeModelCode ? ` (${quoteDetails.bikeModelCode})` : ''} · ${formatBaht(quoteDetails.monthlyInstallment || 0)}/ด.`
+                    : caseRecord
+                    ? `ลูกค้า: คุณ${customerDisplayName} · ${caseRecord.bikeModelName || caseRecord.bikeModelCode || 'รถจักรยานยนต์'}${caseRecord.bikeModelName && caseRecord.bikeModelCode ? ` (${caseRecord.bikeModelCode})` : ''}`
+                    : 'ศูนย์รับรายชื่อ Webhook & ตั้งค่า LINE Official Account'}
+                </MarqueeText>
               </p>
             </div>
           </div>
@@ -772,17 +775,17 @@ export const LineOaModal: React.FC<Props> = ({
                       : 'text-amber-600 dark:text-amber-400'
                   }`}
                 />
-                <div className="min-w-0">
-                  <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100 block truncate">
+                <div className="min-w-0 flex-1">
+                  <MarqueeText className="text-xs font-extrabold text-slate-800 dark:text-slate-100 block">
                     ตั้งค่า Webhook URL & Secrets สำหรับ LINE OA
-                  </span>
-                  <span className="text-[10.5px] text-slate-500 dark:text-slate-400 block truncate">
+                  </MarqueeText>
+                  <MarqueeText className="text-[10.5px] text-slate-500 dark:text-slate-400 block">
                     {isLoadingStatus
                       ? 'กำลังตรวจสอบการเชื่อมต่อเซิร์ฟเวอร์...'
                       : status?.configured
                       ? 'ตั้งค่า Token & Secret เรียบร้อยแล้ว · แตะเพื่อดู Webhook URL'
                       : 'ต้องใส่ LINE_CHANNEL_ACCESS_TOKEN และ LINE_CHANNEL_SECRET ใน Settings > Secrets'}
-                  </span>
+                  </MarqueeText>
                 </div>
               </div>
               {showSetupGuide ? (
@@ -798,9 +801,9 @@ export const LineOaModal: React.FC<Props> = ({
                   <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 block">
                     Webhook URL (นำไปวางใน LINE Developers Console)
                   </span>
-                  <div className="flex items-center gap-1.5">
-                    <code className="flex-1 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[10.5px] text-sky-700 dark:text-sky-300 truncate select-all">
-                      {webhookUrl}
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <code className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[10.5px] text-sky-700 dark:text-sky-300 select-all overflow-hidden">
+                      <MarqueeText>{webhookUrl}</MarqueeText>
                     </code>
                     <button
                       type="button"
@@ -818,10 +821,10 @@ export const LineOaModal: React.FC<Props> = ({
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
-                  <div className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate">
+                  <div className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 min-w-0">
+                    <MarqueeText className="flex-1 min-w-0 font-mono text-[10px] font-bold text-slate-700 dark:text-slate-300">
                       LINE_CHANNEL_ACCESS_TOKEN
-                    </span>
+                    </MarqueeText>
                     <span
                       className={`text-[10px] font-extrabold shrink-0 ${
                         status?.hasToken
@@ -832,10 +835,10 @@ export const LineOaModal: React.FC<Props> = ({
                       {status?.hasToken ? '✓ ตั้งค่าแล้ว' : '✗ ยังไม่มี'}
                     </span>
                   </div>
-                  <div className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate">
+                  <div className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 min-w-0">
+                    <MarqueeText className="flex-1 min-w-0 font-mono text-[10px] font-bold text-slate-700 dark:text-slate-300">
                       LINE_CHANNEL_SECRET
-                    </span>
+                    </MarqueeText>
                     <span
                       className={`text-[10px] font-extrabold shrink-0 ${
                         status?.hasSecret
@@ -908,24 +911,26 @@ export const LineOaModal: React.FC<Props> = ({
                     L
                   </div>
                 )}
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-xs font-black text-slate-900 dark:text-white truncate">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <MarqueeText fitContent className="text-xs font-black text-slate-900 dark:text-white min-w-0">
                       {effectiveLineDisplayName}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9.5px] font-bold">
+                    </MarqueeText>
+                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9.5px] font-bold shrink-0">
                       {caseRecord?.lineUserId === effectiveLineUserId ? 'ผูกแล้ว' : 'ผู้รับที่เลือก'}
                     </span>
                   </div>
-                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 font-mono truncate">
-                    ID: {maskLineUserId(effectiveLineUserId)}
-                    {caseRecord?.lineLastNotifiedAt && caseRecord?.lineUserId === effectiveLineUserId
-                      ? ` · ส่งล่าสุด ${formatRelativeThaiTime(caseRecord.lineLastNotifiedAt)}`
-                      : ''}
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 font-mono">
+                    <MarqueeText>
+                      ID: {maskLineUserId(effectiveLineUserId)}
+                      {caseRecord?.lineLastNotifiedAt && caseRecord?.lineUserId === effectiveLineUserId
+                        ? ` · ส่งล่าสุด ${formatRelativeThaiTime(caseRecord.lineLastNotifiedAt)}`
+                        : ''}
+                    </MarqueeText>
                   </div>
                   {caseRecord?.lineLastNotifySummary && caseRecord?.lineUserId === effectiveLineUserId && (
-                    <div className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 truncate">
-                      ล่าสุด: {caseRecord.lineLastNotifySummary}
+                    <div className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      <MarqueeText>ล่าสุด: {caseRecord.lineLastNotifySummary}</MarqueeText>
                     </div>
                   )}
                 </div>
@@ -1182,13 +1187,13 @@ export const LineOaModal: React.FC<Props> = ({
                               {c.displayName.charAt(0) || 'L'}
                             </div>
                           )}
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                              <MarqueeText fitContent className="text-xs font-extrabold text-slate-900 dark:text-white max-w-full">
                                 {c.displayName}
-                              </span>
+                              </MarqueeText>
                               <span
-                                className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold ${
+                                className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 ${
                                   c.isFollowing
                                     ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300'
                                     : 'bg-rose-100 text-rose-700 dark:bg-rose-900/60 dark:text-rose-300'
@@ -1198,7 +1203,7 @@ export const LineOaModal: React.FC<Props> = ({
                               </span>
                               {!hasSendContext && (
                                 <span
-                                  className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold inline-flex items-center gap-0.5 ${
+                                  className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold inline-flex items-center gap-0.5 shrink-0 ${
                                     linkedCase
                                       ? 'bg-emerald-600 text-white'
                                       : 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
@@ -1215,19 +1220,21 @@ export const LineOaModal: React.FC<Props> = ({
                                 </span>
                               )}
                               {c.lastInteractionAt > 0 && (
-                                <span className="text-[10px] text-slate-400">
+                                <span className="text-[10px] text-slate-400 shrink-0">
                                   {formatRelativeThaiTime(c.lastInteractionAt)}
                                 </span>
                               )}
                             </div>
                             {linkedCase && !hasSendContext && (
-                              <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 truncate">
-                                เคส: {linkedCustomerName}
-                                {linkedCase.bikeModelName ? ` · ${linkedCase.bikeModelName}` : ''}
+                              <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                                <MarqueeText>
+                                  เคส: {linkedCustomerName}
+                                  {linkedCase.bikeModelName ? ` · ${linkedCase.bikeModelName}` : ''}
+                                </MarqueeText>
                               </p>
                             )}
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                              {c.lastMessageText || maskLineUserId(c.userId)}
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              <MarqueeText>{c.lastMessageText || maskLineUserId(c.userId)}</MarqueeText>
                             </p>
                           </div>
                         </div>
@@ -1628,13 +1635,13 @@ export const LineOaModal: React.FC<Props> = ({
                   {messageType !== 'custom' && (
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/60 text-xs">
-                        <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
                           <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                          <span className="font-bold text-emerald-900 dark:text-emerald-200 truncate">
+                          <MarqueeText className="flex-1 min-w-0 font-bold text-emerald-900 dark:text-emerald-200">
                             {sendAsFlex
                               ? `ส่งเป็น การ์ด LINE Flex Message (${formatBaht(currentDetails.monthlyInstallment || 0)}/ด.)`
                               : 'ส่งเป็น ข้อความตัวอักษรธรรมดา'}
-                          </span>
+                          </MarqueeText>
                         </div>
                         <button
                           type="button"

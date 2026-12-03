@@ -23,6 +23,7 @@ import {
   resetDealerCatalog,
   useDealerCatalog,
 } from '../utils/dealerCatalog';
+import { MarqueeText } from './MarqueeText';
 
 interface Props {
   value: string;
@@ -384,7 +385,7 @@ export const DealerDropdownSelector: React.FC<Props> = ({
           onClick={toggleDrawer}
           className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-white/65 hover:bg-white/90 dark:bg-slate-900/55 dark:hover:bg-slate-800/80 border border-sky-200/80 dark:border-sky-800/60 shadow-[0_4px_12px_-4px_rgba(2,132,199,0.14),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-between gap-2 text-left transition-all duration-200 active:scale-[0.99] cursor-pointer group"
         >
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <span className="w-5 h-5 rounded-lg bg-sky-100 dark:bg-sky-900/60 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
               {selectedMeta ? (
                 <Check className="w-3 h-3" />
@@ -392,7 +393,7 @@ export const DealerDropdownSelector: React.FC<Props> = ({
                 <Building2 className="w-3 h-3" />
               )}
             </span>
-            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">
+            <MarqueeText className="flex-1 min-w-0 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
               {value.trim() ? (
                 <>
                   ร้านที่เลือก:{' '}
@@ -404,7 +405,7 @@ export const DealerDropdownSelector: React.FC<Props> = ({
               ) : (
                 `แตะเพื่อสไลด์เลือก / เพิ่ม / แก้ไขรายชื่อร้าน (${catalogDealers.length} แห่ง)`
               )}
-            </span>
+            </MarqueeText>
           </div>
           <span className="text-[10.5px] font-bold text-sky-700 dark:text-sky-300 inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 group-hover:translate-y-0.5 transition-transform">
             <span>{value.trim() ? 'เปลี่ยน / แก้ไข' : 'เปิดดู'}</span>
@@ -717,22 +718,22 @@ export const DealerDropdownSelector: React.FC<Props> = ({
                             )}
                           </div>
 
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div
-                              className={`text-xs font-extrabold truncate ${
+                              className={`text-xs font-extrabold ${
                                 isSelected ? 'text-white' : 'text-slate-900 dark:text-slate-100'
                               }`}
                             >
-                              {item.name}
+                              <MarqueeText>{item.name}</MarqueeText>
                             </div>
                             <div
-                              className={`text-[10px] font-medium truncate ${
+                              className={`text-[10px] font-medium ${
                                 isSelected
                                   ? 'text-sky-100'
                                   : 'text-slate-500 dark:text-slate-400'
                               }`}
                             >
-                              {item.subtitle}
+                              <MarqueeText>{item.subtitle}</MarqueeText>
                             </div>
                           </div>
                         </div>

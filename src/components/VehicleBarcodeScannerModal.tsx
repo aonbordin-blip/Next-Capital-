@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useModalTransition } from '../hooks/useModalTransition';
 import { triggerHaptic } from '../utils/haptics';
+import { MarqueeText } from './MarqueeText';
 import {
   VehicleBarcodeScanResult,
   VehicleBarcodeTarget,
@@ -641,13 +642,15 @@ export const VehicleBarcodeScannerModal: React.FC<Props> = ({
               <Barcode className="w-5 h-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-100 truncate">
-                {targetTitle}
+              <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-100">
+                <MarqueeText>{targetTitle}</MarqueeText>
               </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {customerName
-                  ? `เคสลูกค้า: ${customerName}`
-                  : 'รองรับสแกนบาร์โค้ดกล้องสด ถ่ายภาพสติ๊กเกอร์ และพิมพ์แก้ไขเอง'}
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <MarqueeText>
+                  {customerName
+                    ? `เคสลูกค้า: ${customerName}`
+                    : 'รองรับสแกนบาร์โค้ดกล้องสด ถ่ายภาพสติ๊กเกอร์ และพิมพ์แก้ไขเอง'}
+                </MarqueeText>
               </p>
             </div>
           </div>
@@ -680,13 +683,13 @@ export const VehicleBarcodeScannerModal: React.FC<Props> = ({
                   setTarget(opt.key);
                   targetRef.current = opt.key;
                 }}
-                className={`py-1.5 rounded-lg transition-all cursor-pointer truncate px-1 ${
+                className={`py-1.5 rounded-lg transition-all cursor-pointer px-1 min-w-0 flex items-center justify-center ${
                   target === opt.key
                     ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 shadow-xs font-extrabold'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
-                {opt.label}
+                <MarqueeText fitContent>{opt.label}</MarqueeText>
               </button>
             ))}
           </div>
@@ -731,16 +734,16 @@ export const VehicleBarcodeScannerModal: React.FC<Props> = ({
                   <ScanLine className="w-6 h-6 text-white" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="font-black text-sm sm:text-base flex items-center justify-between gap-2">
-                    <span className="whitespace-nowrap truncate">สแกนบาร์โค้ดกล้องสด</span>
+                  <div className="font-black text-sm sm:text-base flex items-center justify-between gap-2 min-w-0">
+                    <MarqueeText fitContent className="min-w-0 flex-1">สแกนบาร์โค้ดกล้องสด</MarqueeText>
                     {hasNativeDetector && (
                       <span className="text-[9.5px] font-extrabold px-2 py-0.5 rounded-full bg-white/25 text-white whitespace-nowrap shrink-0">
                         จับอัตโนมัติ
                       </span>
                     )}
                   </div>
-                  <p className="text-[11px] text-sky-50/90 mt-0.5 truncate">
-                    ส่องสติ๊กเกอร์ข้างกล่อง เล่มทะเบียน หรือป้ายรถ
+                  <p className="text-[11px] text-sky-50/90 mt-0.5">
+                    <MarqueeText>ส่องสติ๊กเกอร์ข้างกล่อง เล่มทะเบียน หรือป้ายรถ</MarqueeText>
                   </p>
                 </div>
               </button>
@@ -756,11 +759,11 @@ export const VehicleBarcodeScannerModal: React.FC<Props> = ({
                     <Camera className="w-5 h-5" />
                   </div>
                   <div className="min-w-0 w-full">
-                    <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100 whitespace-nowrap">
-                      ถ่ายภาพจากกล้อง
+                    <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                      <MarqueeText fitContent>ถ่ายภาพจากกล้อง</MarqueeText>
                     </div>
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 whitespace-nowrap truncate">
-                      เหมาะกับเลขตอกเครื่อง
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      <MarqueeText fitContent>เหมาะกับเลขตอกเครื่อง</MarqueeText>
                     </div>
                   </div>
                 </button>
@@ -774,11 +777,11 @@ export const VehicleBarcodeScannerModal: React.FC<Props> = ({
                     <ImagePlus className="w-5 h-5" />
                   </div>
                   <div className="min-w-0 w-full">
-                    <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100 whitespace-nowrap">
-                      เลือกรูปจากอัลบั้ม
+                    <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                      <MarqueeText fitContent>เลือกรูปจากอัลบั้ม</MarqueeText>
                     </div>
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 whitespace-nowrap truncate">
-                      อ่านทั้งบาร์โค้ดและตัวอักษร
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      <MarqueeText fitContent>อ่านทั้งบาร์โค้ดและตัวอักษร</MarqueeText>
                     </div>
                   </div>
                 </button>

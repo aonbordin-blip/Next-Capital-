@@ -18,6 +18,7 @@ import { useModalTransition } from '../hooks/useModalTransition';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { triggerHaptic } from '../utils/haptics';
 import { formatBaht } from '../data/proposals';
+import { MarqueeText } from './MarqueeText';
 import {
   getCustomerDisplayName,
   getLocalTodayDateStr,
@@ -359,18 +360,18 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
 
         {/* Header */}
         <div className="px-4 py-3.5 sm:px-5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3 bg-gradient-to-r from-emerald-50/90 via-white to-sky-50/80 dark:from-emerald-950/40 dark:via-slate-900 dark:to-sky-950/30 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#06C755] to-sky-600 text-white flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0">
               <Users className="w-5 h-5" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate">
-                  ส่งแจ้งเตือนค่างวดแบบเป็นกลุ่ม (LINE OA)
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white min-w-0 flex-1">
+                  <MarqueeText>ส่งแจ้งเตือนค่างวดแบบเป็นกลุ่ม (LINE OA)</MarqueeText>
                 </h3>
                 {status && (
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 ${
                       status.configured
                         ? 'bg-emerald-100/90 text-emerald-800 border-emerald-300 dark:bg-emerald-950/80 dark:text-emerald-300 dark:border-emerald-800'
                         : 'bg-amber-100/90 text-amber-800 border-amber-300 dark:bg-amber-950/80 dark:text-amber-300 dark:border-amber-800'
@@ -380,10 +381,12 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
                   </span>
                 )}
               </div>
-              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                {activeGroupMeta
-                  ? `กลุ่มงวดแรก ${activeGroupMeta.firstDueLabelLong} · ${activeGroupMeta.records.length} ราย (ผูก LINE ${linkedRows.length} ราย)`
-                  : `ทุกกลุ่มงวดแรก · รวม ${activeRecords.length} ราย (ผูก LINE ${linkedRows.length} ราย)`}
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
+                <MarqueeText>
+                  {activeGroupMeta
+                    ? `กลุ่มงวดแรก ${activeGroupMeta.firstDueLabelLong} · ${activeGroupMeta.records.length} ราย (ผูก LINE ${linkedRows.length} ราย)`
+                    : `ทุกกลุ่มงวดแรก · รวม ${activeRecords.length} ราย (ผูก LINE ${linkedRows.length} ราย)`}
+                </MarqueeText>
               </p>
             </div>
           </div>
@@ -568,13 +571,13 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
           {/* Step 3: Flex Toggle & Group Note */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/75 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/60 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span className="font-bold text-emerald-900 dark:text-emerald-200 truncate">
+                <MarqueeText className="flex-1 min-w-0 font-bold text-emerald-900 dark:text-emerald-200">
                   {sendAsFlex
                     ? 'ส่งเป็น การ์ด LINE Flex Message (แยกข้อมูลตามรายบุคคลอัตโนมัติ)'
                     : 'ส่งเป็น ข้อความตัวอักษรธรรมดา'}
-                </span>
+                </MarqueeText>
               </div>
               <button
                 type="button"
@@ -756,12 +759,12 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
                           className="mt-1 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 disabled:opacity-40 cursor-pointer shrink-0"
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <MarqueeText className="flex-1 min-w-0 text-xs font-extrabold text-slate-900 dark:text-white">
                               {row.customerName}
-                            </span>
+                            </MarqueeText>
                             <span
-                              className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold ${
+                              className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 ${
                                 row.isPaidTarget
                                   ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300'
                                   : row.isOverdueTarget
@@ -779,14 +782,16 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
                                 : ''}
                             </span>
                           </div>
-                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                            {row.bikeModel} · {formatBaht(row.monthlyInstallment)}/ด.
-                            {row.isLinked && (
-                              <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
-                                {' '}
-                                · LINE: {row.record.lineDisplayName || 'ผูกแล้ว'}
-                              </span>
-                            )}
+                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            <MarqueeText>
+                              {row.bikeModel} · {formatBaht(row.monthlyInstallment)}/ด.
+                              {row.isLinked && (
+                                <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                                  {' '}
+                                  · LINE: {row.record.lineDisplayName || 'ผูกแล้ว'}
+                                </span>
+                              )}
+                            </MarqueeText>
                           </div>
                           {sendRes && (
                             <div

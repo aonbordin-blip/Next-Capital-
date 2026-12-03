@@ -199,7 +199,7 @@ function getGeminiClient(): GoogleGenAI {
       headers: {
         'User-Agent': 'aistudio-build',
       },
-      timeout: 22000,
+      timeout: 25000,
     },
   });
   cachedGeminiClient = { apiKey, client };
@@ -274,23 +274,29 @@ function isTransientError(error: unknown): boolean {
     msg.includes('fetch failed') ||
     msg.includes('network') ||
     msg.includes('timeout') ||
+    msg.includes('timed out') ||
+    msg.includes('aborted') ||
     msg.includes('econnreset') ||
-    msg.includes('unavailable')
+    msg.includes('unavailable') ||
+    msg.includes('overloaded') ||
+    msg.includes('internal') ||
+    msg.includes('503') ||
+    msg.includes('500')
   );
 }
 
 const ID_SCAN_SYSTEM_INSTRUCTION = [
-  'Thai National ID Card OCR & portrait locator (supports tilted/rotated photos, photocopies, ThaiD).',
+  'Fast, high-precision Thai National ID Card OCR & portrait locator (supports tilted/rotated cards, photocopies, ThaiD).',
   'Rules:',
-  '- idNumber: Exactly 13 digits (check 0/8, 1/7, 3/8, 5/6).',
-  '- fullNameTh: Thai title + first + last name after "ชื่อตัวและชื่อสกุล" (e.g. "นายสมชาย ใจดี").',
-  '- dateOfBirthIso: Birth date after "เกิดวันที่" converted BE (BE - 543) to YYYY-MM-DD (01 if day/month missing).',
+  '- idNumber: Exactly 13 digits (verify Mod-11 checksum; check 0/8, 1/7, 3/8, 5/6, 2/7).',
+  '- fullNameTh: Thai title + first + last name after "ชื่อตัวและชื่อสกุล" (e.g. "น.ส. สกาวเดือน อินคง").',
+  '- dateOfBirthIso: Birth date after "เกิดวันที่", convert BE (BE - 543) to YYYY-MM-DD (01 if day/month missing).',
   '- expiryDateIso & isLifetime: "ตลอดชีพ" -> isLifetime=true, expiryDateIso=""; else YYYY-MM-DD.',
   '- addressTh: Clean single-line Thai address after "ที่อยู่".',
   '- cardOrientationDeg: 0, 90, 180, or 270 clockwise deg to make card upright (0=upright, 90=top left, 180=upside down, 270=top right).',
   '- cardBox: Required 0-1000 {ymin,xmin,ymax,xmax} framing whole ID card rectangle in input orientation.',
-  '- faceBox: Required 0-1000 {ymin,xmin,ymax,xmax} framing ONLY the bottom-right solid portrait photo (excluding the 170/160/150/140 height scale numbers on its left edge), NEVER center watermark face.',
-  '- headBox: Required 0-1000 {ymin,xmin,ymax,xmax} tight head/hair-to-chin box inside faceBox.',
+  '- faceBox: Required 0-1000 {ymin,xmin,ymax,xmax} framing the ENTIRE solid bottom-right rectangular portrait photo block (from just above the 170 height line / hair down to shoulders/collar, strictly ABOVE the bottom laser serial digits and cleanly INSIDE left/right height-scale frame; NEVER overlap "เกิดวันที่"/"Date of Birth" text or center watermark face).',
+  '- headBox: 0-1000 {ymin,xmin,ymax,xmax} tight head/hair-to-chin box inside faceBox.',
   '- isThaiNationalId=false ONLY when clearly not a Thai ID / photocopy / ThaiD.',
 ].join('\n');
 
@@ -515,17 +521,17 @@ function refineThaiIdGeometry(parsed: RawScanResult): {
   let uFace = rawFaceBox ? rotateBoxClockwise(rawFaceBox, deg) : undefined;
   let uHead = rawHeadBox ? rotateBoxClockwise(rawHeadBox, deg) : undefined;
 
-  // Cross-validate against physical Thai National ID bottom-right portrait geometry
-  // (Portrait slot sits cleanly in 74.5%..97.6% width and 44.5%..92.0% height of the card)
+  // Cross-validate against physical Thai National ID bottom-right portrait rectangle
+  // (Portrait photo block sits cleanly in 74.4%..97.8% width and 48.0%..91.6% height of the upright card)
   if (uCard) {
     const cardW = uCard.xmax - uCard.xmin;
     const cardH = uCard.ymax - uCard.ymin;
     if (cardW >= 80 && cardH >= 80 && Math.max(cardW, cardH) >= 140) {
       const tmpl: NormalizedBox = {
-        xmin: Math.round(uCard.xmin + cardW * 0.745),
-        xmax: Math.round(uCard.xmin + cardW * 0.976),
-        ymin: Math.round(uCard.ymin + cardH * 0.445),
-        ymax: Math.round(uCard.ymin + cardH * 0.92),
+        xmin: Math.round(uCard.xmin + cardW * 0.744),
+        xmax: Math.round(uCard.xmin + cardW * 0.978),
+        ymin: Math.round(uCard.ymin + cardH * 0.48),
+        ymax: Math.round(uCard.ymin + cardH * 0.916),
       };
 
       const isFaceInPortraitZone = (b: NormalizedBox): boolean => {
@@ -535,12 +541,12 @@ function refineThaiIdGeometry(parsed: RawScanResult): {
         const bh = b.ymax - b.ymin;
         // Reject ghost watermark face (center-left of card) or whole-card mistakes
         return (
-          cx >= uCard.xmin + cardW * 0.6 &&
-          cx <= uCard.xmax + cardW * 0.05 &&
-          cy >= uCard.ymin + cardH * 0.28 &&
-          cy <= uCard.ymax + cardH * 0.05 &&
-          bw <= cardW * 0.42 &&
-          bh <= cardH * 0.75
+          cx >= uCard.xmin + cardW * 0.68 &&
+          cx <= uCard.xmax + cardW * 0.03 &&
+          cy >= uCard.ymin + cardH * 0.36 &&
+          cy <= uCard.ymax + cardH * 0.03 &&
+          bw <= cardW * 0.36 &&
+          bh <= cardH * 0.62
         );
       };
 
@@ -550,27 +556,32 @@ function refineThaiIdGeometry(parsed: RawScanResult): {
           uHead = undefined;
         }
       } else {
-        // Clamp against leaking left onto text or bottom onto laser digits,
-        // and fall back to tmpl if clamping collapses the box.
-        const minLeft = Math.round(uCard.xmin + cardW * 0.718);
-        const maxRight = Math.round(uCard.xmin + cardW * 0.99);
-        const minTop = Math.round(uCard.ymin + cardH * 0.38);
-        const maxBottom = Math.round(uCard.ymin + cardH * 0.945);
+        // Strictly prevent leaking left into "Date of Birth", up into text, or down into laser digits
+        const minLeft = Math.round(uCard.xmin + cardW * 0.728);
+        const maxRight = Math.round(uCard.xmin + cardW * 0.988);
+        const minTop = Math.round(uCard.ymin + cardH * 0.462);
+        const maxBottom = Math.round(uCard.ymin + cardH * 0.928);
 
         const clamped: NormalizedBox = {
-          xmin: Math.max(minLeft, uFace.xmin),
-          xmax: Math.min(maxRight, uFace.xmax),
-          ymin: Math.max(minTop, uFace.ymin),
-          ymax: Math.min(maxBottom, uFace.ymax),
+          xmin: Math.max(minLeft, Math.min(Math.round(uCard.xmin + cardW * 0.785), uFace.xmin)),
+          xmax: Math.min(maxRight, Math.max(Math.round(uCard.xmin + cardW * 0.94), uFace.xmax)),
+          ymin: Math.max(minTop, Math.min(Math.round(uCard.ymin + cardH * 0.535), uFace.ymin)),
+          ymax: Math.min(maxBottom, Math.max(Math.round(uCard.ymin + cardH * 0.865), uFace.ymax)),
         };
 
         const cw = clamped.xmax - clamped.xmin;
         const ch = clamped.ymax - clamped.ymin;
-        if (cw < Math.max(14, cardW * 0.08) || ch < Math.max(14, cardH * 0.14)) {
+        if (cw < Math.max(14, cardW * 0.14) || ch < Math.max(14, cardH * 0.28)) {
           uFace = tmpl;
           uHead = undefined;
         } else {
-          uFace = clamped;
+          // Gently stabilize toward physical slot proportions while keeping model's local card-perspective fit
+          uFace = {
+            xmin: Math.round(clamped.xmin * 0.65 + tmpl.xmin * 0.35),
+            xmax: Math.round(clamped.xmax * 0.65 + tmpl.xmax * 0.35),
+            ymin: Math.round(clamped.ymin * 0.65 + tmpl.ymin * 0.35),
+            ymax: Math.round(clamped.ymax * 0.65 + tmpl.ymax * 0.35),
+          };
         }
       }
     }
@@ -580,11 +591,14 @@ function refineThaiIdGeometry(parsed: RawScanResult): {
   if (uFace && uHead) {
     const hcx = (uHead.xmin + uHead.xmax) / 2;
     const hcy = (uHead.ymin + uHead.ymax) / 2;
+    const hw = uHead.xmax - uHead.xmin;
+    const fw = uFace.xmax - uFace.xmin;
     const insideFace =
-      hcx >= uFace.xmin - 15 &&
-      hcx <= uFace.xmax + 15 &&
-      hcy >= uFace.ymin - 15 &&
-      hcy <= uFace.ymax + 15;
+      hcx >= uFace.xmin - 12 &&
+      hcx <= uFace.xmax + 12 &&
+      hcy >= uFace.ymin - 12 &&
+      hcy <= uFace.ymax + 12 &&
+      hw <= fw * 0.95;
     if (!insideFace) {
       uHead = undefined;
     }
@@ -699,7 +713,7 @@ async function startServer() {
         );
         parsed = parseScanResult((fastResponse.text || '').trim());
       } catch (firstErr) {
-        if (!isTransientError(firstErr) || Date.now() - reqStart > 10000) {
+        if (!isTransientError(firstErr) || Date.now() - reqStart > 14000) {
           throw firstErr;
         }
         usedModel = 'gemini-4-hydrogen';
@@ -746,20 +760,21 @@ async function startServer() {
           return false;
         }
         const geo = refineThaiIdGeometry(candidate);
-        // Fast path succeeds immediately when all 13 digits pass Thai Mod-11, name & address/DOB exist, and portrait box exists
+        // Fast path succeeds in 1 call when all 13 digits pass Thai Mod-11, name, DOB & address exist, and portrait box exists
         return !(
           d.length === 13 &&
           isValidThaiMod11(d) &&
           Boolean(n) &&
-          Boolean(addr || dob) &&
+          Boolean(dob) &&
+          Boolean(addr) &&
           Boolean(geo.faceBox)
         );
       };
 
-      // Escalate to gemini-4-hydrogen (LOW) ONLY when fast pass fails Mod-11 / completeness / portrait localization
+      // Escalate to gemini-4-hydrogen (LOW) ONLY when fast pass fails Mod-11 / key fields / portrait localization
       if (
         usedModel === 'gemini-3.1-flash-lite' &&
-        Date.now() - reqStart < 10000 &&
+        Date.now() - reqStart < 8500 &&
         checkNeedsEscalation(parsed)
       ) {
         try {
@@ -858,11 +873,16 @@ async function startServer() {
       } else if (status === 429) {
         httpStatus = 429;
         msg = 'ขณะนี้มีผู้ใช้งานจำนวนมาก (Quota เต็มชั่วคราว) กรุณารอสักครู่แล้วลองใหม่อีกครั้ง';
-      } else if (status === 404) {
+      } else if (status === 404 || status === 502) {
         httpStatus = 502;
         msg = 'ไม่พบบริการโมเดลวิเคราะห์ภาพ กรุณาลองใหม่อีกครั้ง';
+      } else if (status === 503 || rawMessage.toLowerCase().includes('unavailable')) {
+        httpStatus = 503;
+        msg = 'ระบบวิเคราะห์ภาพมีผู้ใช้งานหนาแน่นชั่วคราว กรุณาลองใหม่อีกครั้ง';
       } else if (
+        (error instanceof Error && error.name === 'AbortError') ||
         rawMessage.toLowerCase().includes('timeout') ||
+        rawMessage.toLowerCase().includes('timed out') ||
         rawMessage.toLowerCase().includes('aborted')
       ) {
         httpStatus = 504;
@@ -946,7 +966,7 @@ async function startServer() {
             'Rules:',
             '- hasFace: true if a clear human portrait photo face is present (ignore translucent ghost watermarks or background digits).',
             '- headBox: Tight 0-1000 {ymin,xmin,ymax,xmax} enclosing ONLY the person head from top edge of hair/crown to bottom of chin, and outer ear/hair left-to-right.',
-            '- portraitBox: Clean 0-1000 {ymin,xmin,ymax,xmax} framing balanced ID avatar (headroom ~12% above hair, down to upper shoulders/collar, centered on the face). STRICTLY EXCLUDE the 170/160/150/140 height scale marks on the left edge, white card border, laser serial text below, or Thai text outside the portrait.',
+            '- portraitBox: Exact 0-1000 {ymin,xmin,ymax,xmax} framing the full solid rectangular ID portrait block (from just above the 170 height line/hair down to shoulders/collar, keeping the 170/160/150/140 height scale lines neatly inside left/right boundaries, strictly excluding "เกิดวันที่"/"Date of Birth" text, card border, or laser serial text below).',
             '- leftEye: 0-1000 {x,y} center of eye on the viewer left side.',
             '- rightEye: 0-1000 {x,y} center of eye on the viewer right side.',
           ].join('\n'),

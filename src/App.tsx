@@ -1744,12 +1744,12 @@ export default function App() {
                   </div>
                 </div>
                 {!isSidebarCollapsed && (
-                  <div className="min-w-0">
-                    <div className="text-xs font-black tracking-tight text-slate-900 dark:text-white uppercase truncate">
-                      NEXT CAPITAL
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-black tracking-tight text-slate-900 dark:text-white uppercase">
+                      <MarqueeText>NEXT CAPITAL</MarqueeText>
                     </div>
-                    <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 truncate">
-                      MotoLease Calc 2569
+                    <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                      <MarqueeText>MotoLease Calc 2569</MarqueeText>
                     </div>
                   </div>
                 )}
@@ -1800,11 +1800,11 @@ export default function App() {
                 {!isSidebarCollapsed && (
                   <>
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
-                        {officerName || 'เจ้าหน้าที่'}
+                      <div className="text-xs font-extrabold text-slate-900 dark:text-white">
+                        <MarqueeText>{officerName || 'เจ้าหน้าที่'}</MarqueeText>
                       </div>
-                      <div className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                        {officerCode ? `รหัส ${officerCode}` : 'แตะตั้งค่าเจ้าหน้าที่'}
+                      <div className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                        <MarqueeText>{officerCode ? `รหัส ${officerCode}` : 'แตะตั้งค่าเจ้าหน้าที่'}</MarqueeText>
                       </div>
                     </div>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-sky-600 dark:group-hover:text-sky-400" />
@@ -1860,9 +1860,9 @@ export default function App() {
                           <Icon className="w-4 h-4 shrink-0" />
                         </span>
                         {!isSidebarCollapsed && (
-                          <span className="truncate transition-transform duration-200 group-hover:translate-x-0.5">
+                          <MarqueeText className="flex-1 min-w-0 transition-transform duration-200 group-hover:translate-x-0.5">
                             {displayLabel}
-                          </span>
+                          </MarqueeText>
                         )}
                       </span>
                       {!isSidebarCollapsed && isActive && (
@@ -1893,11 +1893,11 @@ export default function App() {
                       : 'justify-between gap-2 px-2.5 text-left'
                   }`}
                 >
-                  <span className="inline-flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex items-center gap-2.5 min-w-0 flex-1">
                     <span className="w-7 h-7 rounded-lg bg-indigo-50/90 dark:bg-indigo-950/70 border border-indigo-200/60 dark:border-indigo-800/60 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-3">
                       <FolderArchive className="w-3.5 h-3.5 text-indigo-600 dark:text-sky-400 shrink-0" />
                     </span>
-                    {!isSidebarCollapsed && <span className="truncate">ตารางเคสทั้งหมด</span>}
+                    {!isSidebarCollapsed && <MarqueeText className="flex-1 min-w-0">ตารางเคสทั้งหมด</MarqueeText>}
                   </span>
                   {!isSidebarCollapsed && (
                     <span className="px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/80 border border-indigo-100 dark:border-indigo-800/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-extrabold tabular-nums">
@@ -1919,11 +1919,11 @@ export default function App() {
                       : 'justify-between gap-2 px-2.5 text-left'
                   }`}
                 >
-                  <span className="inline-flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex items-center gap-2.5 min-w-0 flex-1">
                     <span className="w-7 h-7 rounded-lg bg-sky-50/90 dark:bg-sky-950/70 border border-sky-200/60 dark:border-sky-800/60 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-3">
                       <Bike className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
                     </span>
-                    {!isSidebarCollapsed && <span className="truncate">เลือกรุ่นรถ</span>}
+                    {!isSidebarCollapsed && <MarqueeText className="flex-1 min-w-0">เลือกรุ่นรถ</MarqueeText>}
                   </span>
                   {!isSidebarCollapsed && (
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all shrink-0" />
@@ -1943,7 +1943,7 @@ export default function App() {
                       : 'justify-between gap-2 px-2.5 text-left'
                   }`}
                 >
-                  <span className="inline-flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex items-center gap-2.5 min-w-0 flex-1">
                     <span className="w-7 h-7 rounded-lg bg-emerald-50/90 dark:bg-emerald-950/70 border border-emerald-200/60 dark:border-emerald-800/60 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-3">
                       {firebaseUser && syncStatus === 'syncing' ? (
                         <RefreshCw className="w-3.5 h-3.5 text-sky-500 animate-spin shrink-0" />
@@ -1951,7 +1951,7 @@ export default function App() {
                         <Cloud className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       )}
                     </span>
-                    {!isSidebarCollapsed && <span className="truncate">ซิงค์ Cloud</span>}
+                    {!isSidebarCollapsed && <MarqueeText className="flex-1 min-w-0">ซิงค์ Cloud</MarqueeText>}
                   </span>
                   {!isSidebarCollapsed && firebaseUser && (
                     <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
@@ -2028,15 +2028,15 @@ export default function App() {
                   }}
                   className="flex-1 min-w-0 bg-slate-100/90 hover:bg-slate-100 dark:bg-slate-800/90 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer"
                 >
-                  <span className="flex items-center gap-2 min-w-0">
+                  <span className="flex items-center gap-2 min-w-0 flex-1">
                     <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span className="truncate font-semibold text-slate-700 dark:text-slate-200">
+                    <MarqueeText className="flex-1 min-w-0 font-semibold text-slate-700 dark:text-slate-200">
                       {selectedBike
                         ? `รุ่น: ${selectedBike.name}`
                         : bikeModelCode
                           ? `รหัสรุ่น: ${bikeModelCode}`
                           : 'ค้นหาหรือเลือกรุ่นรถจักรยานยนต์...'}
-                    </span>
+                    </MarqueeText>
                   </span>
                   <span className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-700 text-indigo-600 dark:text-sky-300 text-[10.5px] font-bold shadow-2xs shrink-0">
                     เลือกรุ่นรถ
@@ -2927,8 +2927,8 @@ export default function App() {
                           </div>
                         )}
                         {customerAddress && (
-                          <div className="text-[10.5px] text-slate-600 dark:text-slate-300 truncate">
-                            ที่อยู่: {customerAddress}
+                          <div className="text-[10.5px] text-slate-600 dark:text-slate-300">
+                            <MarqueeText>ที่อยู่: {customerAddress}</MarqueeText>
                           </div>
                         )}
                         {!customerIdCard && !customerAddress && customerPhotoUrl && (
@@ -3023,15 +3023,15 @@ export default function App() {
 
                       {customerPhotoUrl && (
                         <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/60">
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
                             <CustomerAvatar
                               photoUrl={customerPhotoUrl}
                               customerName={customerName}
                               size="sm"
                             />
-                            <span className="text-[10.5px] font-bold text-emerald-900 dark:text-emerald-200 truncate">
+                            <MarqueeText className="flex-1 min-w-0 text-[10.5px] font-bold text-emerald-900 dark:text-emerald-200">
                               รูปโปรไฟล์จากบัตร (พร้อมบันทึกเข้าเคส)
-                            </span>
+                            </MarqueeText>
                           </div>
                           <button
                             type="button"
@@ -3114,16 +3114,16 @@ export default function App() {
                   <div className="w-7 h-7 rounded-xl bg-blue-100 dark:bg-sky-950/80 text-blue-700 dark:text-sky-300 flex items-center justify-center shadow-2xs shrink-0">
                     <UserCheck className="w-4 h-4 text-blue-700 dark:text-sky-300" />
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <span className="text-[11px] sm:text-xs text-slate-800 dark:text-slate-100 font-bold block">
                       ข้อมูลเจ้าหน้าที่ / ผู้เสนอราคา
                     </span>
                     {!isOfficerExpanded && (
-                      <span className="text-[10px] text-slate-600 dark:text-slate-300 block truncate">
+                      <MarqueeText className="text-[10px] text-slate-600 dark:text-slate-300 block">
                         {officerName.trim() || 'ยังไม่ระบุชื่อ'}
                         {officerCode.trim() ? ` · รหัส ${officerCode.trim()}` : ''}
                         {officerLicense.trim() ? ` · นายหน้า ${officerLicense.trim()}` : ''}
-                      </span>
+                      </MarqueeText>
                     )}
                   </div>
                 </div>
@@ -4592,19 +4592,21 @@ export default function App() {
               className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 active:scale-[0.99] text-white font-extrabold text-xs sm:text-sm flex items-center justify-between gap-2.5 shadow-md shadow-emerald-600/20 cursor-pointer border border-white/25 transition-all"
               title="ส่งข้อความ LINE Flex แจ้งใบเสนอราคา (ข้อมูลครบเหมือนเอกสารเสนอราคา) ให้ลูกค้า"
             >
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
                   <MessageCircle className="w-4.5 h-4.5 text-white" />
                 </div>
-                <div className="text-left min-w-0">
+                <div className="text-left min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="truncate">ส่งข้อความ LINE Flex แจ้งใบเสนอราคาให้ลูกค้า</span>
+                    <MarqueeText fitContent className="min-w-0 flex-1">ส่งข้อความ LINE Flex แจ้งใบเสนอราคาให้ลูกค้า</MarqueeText>
                     <span className="px-2 py-0.5 rounded-md bg-white/20 text-[10px] font-black tracking-wide shrink-0">
                       LINE Flex
                     </span>
                   </div>
-                  <p className="text-[10.5px] text-emerald-50/90 font-normal truncate mt-0.5">
-                    แสดงรายละเอียดครบเหมือนเอกสารใบเสนอราคา (ราคารถ, ดาวน์, ยอดจัด, ดอกเบี้ย, ค่างวด)
+                  <p className="text-[10.5px] text-emerald-50/90 font-normal mt-0.5">
+                    <MarqueeText>
+                      แสดงรายละเอียดครบเหมือนเอกสารใบเสนอราคา (ราคารถ, ดาวน์, ยอดจัด, ดอกเบี้ย, ค่างวด)
+                    </MarqueeText>
                   </p>
                 </div>
               </div>
@@ -5107,16 +5109,16 @@ export default function App() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="shrink-0 flex items-center justify-between gap-2 px-4 sm:px-5 pt-4 pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <div className="w-8 h-8 rounded-xl bg-sky-100 dark:bg-sky-950/80 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
                   <Cloud className="w-4.5 h-4.5" />
                 </div>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 truncate">
-                    ซิงค์ข้อมูล Cloud อัตโนมัติ
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                    <MarqueeText>ซิงค์ข้อมูล Cloud อัตโนมัติ</MarqueeText>
                   </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                    เชื่อมต่อบัญชี Google เพื่อซิงค์ข้อมูลข้ามอุปกรณ์แบบเรียลไทม์
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <MarqueeText>เชื่อมต่อบัญชี Google เพื่อซิงค์ข้อมูลข้ามอุปกรณ์แบบเรียลไทม์</MarqueeText>
                   </p>
                 </div>
               </div>

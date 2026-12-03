@@ -570,11 +570,11 @@ export const CheckerCommissionCard: React.FC<Props> = ({
           {showCriteriaModal && (
             <div className="p-3 sm:p-4 bg-sky-50/60 dark:bg-sky-950/40 rounded-2xl border border-sky-200/80 dark:border-sky-800/60 space-y-2.5 animate-in fade-in duration-200">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
                   <ShieldCheck className="w-4 h-4 text-sky-700 dark:text-sky-400 shrink-0" />
-                  <span className="text-xs sm:text-sm font-bold text-sky-950 dark:text-sky-100 truncate">
+                  <MarqueeText className="flex-1 min-w-0 text-xs sm:text-sm font-bold text-sky-950 dark:text-sky-100">
                     เกณฑ์การจ่ายค่าแนะนำสำหรับ Checker
-                  </span>
+                  </MarqueeText>
                 </div>
                 <span className="text-[9.5px] bg-white dark:bg-slate-800 px-2 py-0.5 rounded-full font-semibold text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/70 shrink-0 whitespace-nowrap">
                   ประกาศทางการ
@@ -851,9 +851,9 @@ export const CheckerCommissionCard: React.FC<Props> = ({
           {/* Breakdown Table: ปรับตารางใหม่ให้พอดี ไม่ตกบรรทัด อ่านง่าย เป็นระเบียบ */}
           <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-700/80 space-y-3">
             <div className="flex flex-col xs:flex-row xs:items-center justify-between gap-1">
-              <h4 className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 min-w-0">
+              <h4 className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 min-w-0 flex-1">
                 <FileSpreadsheet className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />
-                <span className="truncate">สรุปยอดขายแยกตามแผนประกัน</span>
+                <MarqueeText className="flex-1 min-w-0">สรุปยอดขายแยกตามแผนประกัน</MarqueeText>
               </h4>
               <span className="text-[10.5px] font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/70 px-2.5 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800/70 self-start xs:self-auto shrink-0 whitespace-nowrap">
                 อัตราจ่ายตาม Tier {summary.tier}
@@ -969,10 +969,10 @@ export const CheckerCommissionCard: React.FC<Props> = ({
           {/* List of Approved & Delivered Cases for Transparency (ปรับการตัดบรรทัดและวันที่ให้ชัดเจน) */}
           <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-700/80 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <h4 className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 truncate">
-                  รายชื่อสัญญาที่นำมาคำนวณ ({summary.cases.length} เคส)
+                <h4 className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 min-w-0 flex-1">
+                  <MarqueeText>รายชื่อสัญญาที่นำมาคำนวณ ({summary.cases.length} เคส)</MarqueeText>
                 </h4>
               </div>
               {onOpenSavedCases && (

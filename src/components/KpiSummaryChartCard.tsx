@@ -46,7 +46,7 @@ const StageGreetCaption = React.forwardRef<
   useImperativeHandle(ref, () => ({ setStage }), []);
 
   return (
-    <span className="text-[10.5px] font-bold text-slate-600 dark:text-slate-300 truncate">
+    <MarqueeText className="flex-1 min-w-0 text-[10.5px] font-bold text-slate-600 dark:text-slate-300">
       {activeTitle
         ? `โฟกัส: ${activeTitle}`
         : stage === 'wai'
@@ -56,7 +56,7 @@ const StageGreetCaption = React.forwardRef<
             : chartMode === 'radial'
               ? 'แตะมาสคอตหรือวงแหวนเพื่อเจาะลึก'
               : 'เทียบสัดส่วน 4 ขั้นตอน (%)'}
-    </span>
+    </MarqueeText>
   );
 });
 
@@ -190,14 +190,14 @@ const UnifiedChartTooltip: React.FC<CustomTooltipProps> = ({ active, payload }) 
   return (
     <div className="rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-700/85 shadow-xl px-3 py-2.5 text-xs text-slate-800 dark:text-slate-100 min-w-[185px] max-w-[235px]">
       <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100 dark:border-slate-800">
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <span
             className="w-2.5 h-2.5 rounded-full shrink-0"
             style={{ backgroundColor: item.accentHex }}
           />
-          <span className="font-extrabold text-slate-900 dark:text-slate-50 truncate">
+          <MarqueeText className="flex-1 min-w-0 font-extrabold text-slate-900 dark:text-slate-50">
             {isBar ? item.fullTitle : item.name}
-          </span>
+          </MarqueeText>
         </div>
         <span
           className="font-mono font-black tabular-nums shrink-0"
@@ -2037,8 +2037,8 @@ export const KpiSummaryChartCard: React.FC<KpiSummaryChartCardProps> = ({
 
                     {/* Mini Interactive Gauge Bar inside each unified tile */}
                     <div className="space-y-0.5 pt-0.5">
-                      <div className="flex items-center justify-between text-[9.5px] text-slate-500 dark:text-slate-400 tabular-nums">
-                        <span className="truncate">{m.gaugeLabel}</span>
+                      <div className="flex items-center justify-between gap-1 text-[9.5px] text-slate-500 dark:text-slate-400 tabular-nums min-w-0">
+                        <MarqueeText className="flex-1 min-w-0">{m.gaugeLabel}</MarqueeText>
                         <span className="font-extrabold text-slate-700 dark:text-slate-200 shrink-0">
                           {m.percentDisplay}
                         </span>

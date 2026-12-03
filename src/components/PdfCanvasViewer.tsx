@@ -14,6 +14,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { downloadPdfFile, sanitizePdfDataUrl } from '../utils/approvalDocsStorage';
+import { MarqueeText } from './MarqueeText';
 
 // Configure bundled local PDF.js worker (no untrusted external CDN)
 if (typeof window !== 'undefined') {
@@ -255,11 +256,11 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       >
         {/* Inline Top Toolbar */}
         <div className="bg-slate-900 text-white px-3 py-1.5 flex items-center justify-between text-xs border-b border-slate-800">
-          <div className="flex items-center gap-1.5 font-bold truncate">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span className="text-[11px] text-slate-200">
+          <div className="flex items-center gap-1.5 font-bold min-w-0 flex-1 mr-2">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+            <MarqueeText className="text-[11px] text-slate-200 flex-1">
               ตัวอย่างเอกสาร (หน้า {currentPage}/{numPages})
-            </span>
+            </MarqueeText>
           </div>
 
           <div className="flex items-center gap-1">

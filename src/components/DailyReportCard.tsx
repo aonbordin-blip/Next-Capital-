@@ -16,6 +16,7 @@ import {
   CopyPlus,
 } from 'lucide-react';
 import { triggerHaptic } from '../utils/haptics';
+import { MarqueeText } from './MarqueeText';
 
 export interface FinanceEntry {
   id: string;
@@ -361,12 +362,12 @@ export const DailyReportCard: React.FC<Props> = ({
               )}
             </div>
             {!isExpanded ? (
-              <p className="text-[10.5px] text-indigo-900/80 font-medium truncate mt-0.5">
-                {dealers.length} ดีลเลอร์ | {nextCapitalCount || 'พร้อมส่งออก LINE'}
+              <p className="text-[10.5px] text-indigo-900/80 font-medium mt-0.5">
+                <MarqueeText>{dealers.length} ดีลเลอร์ | {nextCapitalCount || 'พร้อมส่งออก LINE'}</MarqueeText>
               </p>
             ) : (
-              <p className="text-[10.5px] text-slate-500 font-medium truncate">
-                บันทึกยอดแต่ละไฟแนนซ์ แยกตามดีลเลอร์ ส่งสรุปเข้า LINE รูปแบบมาตรฐาน
+              <p className="text-[10.5px] text-slate-500 font-medium">
+                <MarqueeText>บันทึกยอดแต่ละไฟแนนซ์ แยกตามดีลเลอร์ ส่งสรุปเข้า LINE รูปแบบมาตรฐาน</MarqueeText>
               </p>
             )}
           </div>

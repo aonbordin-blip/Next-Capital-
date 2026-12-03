@@ -177,10 +177,10 @@ export async function compressImageForIdScan(file: File): Promise<{
     throw new Error('ไม่พบไฟล์ภาพ');
   }
 
-  // 1024px fits optimal vision tile size (~100-150KB) for fast OCR,
-  // while 1800px keeps portrait pixels razor-sharp for face cropping.
+  // 1024px fits optimal single vision tile (~90-140KB) for fast OCR,
+  // while 1400px keeps portrait pixels sharp without slow mobile encoding.
   const MAX_DIMENSION = 1024;
-  const MAX_PORTRAIT_DIMENSION = 1800;
+  const MAX_PORTRAIT_DIMENSION = 1400;
   const JPEG_QUALITY = 0.8;
 
   let objectUrl: string | null = null;
@@ -242,16 +242,16 @@ export async function compressImageForIdScan(file: File): Promise<{
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, targetW, targetH);
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'medium';
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(source, 0, 0, targetW, targetH);
 
     let previewDataUrl = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
     if (previewDataUrl.length > 850_000) {
-      previewDataUrl = canvas.toDataURL('image/jpeg', 0.7);
+      previewDataUrl = canvas.toDataURL('image/jpeg', 0.72);
     }
 
     let portraitSourceDataUrl = previewDataUrl;
-    if (Math.max(naturalW, naturalH) > MAX_DIMENSION) {
+    if (Math.max(naturalW, naturalH) > MAX_DIMENSION + 120) {
       const pScale = Math.min(1, MAX_PORTRAIT_DIMENSION / Math.max(naturalW, naturalH));
       const pW = Math.max(1, Math.round(naturalW * pScale));
       const pH = Math.max(1, Math.round(naturalH * pScale));
@@ -265,8 +265,8 @@ export async function compressImageForIdScan(file: File): Promise<{
         pCtx.imageSmoothingEnabled = true;
         pCtx.imageSmoothingQuality = 'high';
         pCtx.drawImage(source, 0, 0, pW, pH);
-        const hiRes = pCanvas.toDataURL('image/jpeg', 0.9);
-        if (hiRes.length > 0 && hiRes.length <= 4_500_000) {
+        const hiRes = pCanvas.toDataURL('image/jpeg', 0.85);
+        if (hiRes.length > 0 && hiRes.length <= 3_500_000) {
           portraitSourceDataUrl = hiRes;
         }
       }
@@ -380,10 +380,10 @@ export function deriveFaceBoxFromCardBox(
   if (cardW < 60 || cardH < 60) return null;
 
   const uPortrait: FaceBoundingBox = {
-    xmin: Math.round(uCard.xmin + cardW * 0.745),
-    xmax: Math.round(uCard.xmin + cardW * 0.976),
-    ymin: Math.round(uCard.ymin + cardH * 0.445),
-    ymax: Math.round(uCard.ymin + cardH * 0.92),
+    xmin: Math.round(uCard.xmin + cardW * 0.744),
+    xmax: Math.round(uCard.xmin + cardW * 0.978),
+    ymin: Math.round(uCard.ymin + cardH * 0.48),
+    ymax: Math.round(uCard.ymin + cardH * 0.916),
   };
 
   return rotateNormBoxClockwise(uPortrait, invDeg);
@@ -492,10 +492,10 @@ export async function detectFaceBoxViaBrowser(
     const fw = chosen.xmax - chosen.xmin;
     const fh = chosen.ymax - chosen.ymin;
     const expandedUpright: FaceBoundingBox = {
-      xmin: Math.max(0, Math.round(chosen.xmin - fw * 0.36)),
-      xmax: Math.min(1000, Math.round(chosen.xmax + fw * 0.36)),
-      ymin: Math.max(0, Math.round(chosen.ymin - fh * 0.42)),
-      ymax: Math.min(1000, Math.round(chosen.ymax + fh * 0.68)),
+      xmin: Math.max(0, Math.round(chosen.xmin - fw * 0.5)),
+      xmax: Math.min(1000, Math.round(chosen.xmax + fw * 0.5)),
+      ymin: Math.max(0, Math.round(chosen.ymin - fh * 0.5)),
+      ymax: Math.min(1000, Math.round(chosen.ymax + fh * 0.76)),
     };
 
     return rotateNormBoxClockwise(expandedUpright, invDeg);
@@ -785,7 +785,7 @@ export async function cropIdCardFacePortrait(
 
     let baseSide = Math.min(ibw, ibh);
     let centerX = (ix1 + ix2) / 2;
-    let sy = iy1 + Math.max(0, (ibh - baseSide) * 0.08);
+    let sy = iy1 + Math.max(0, (ibh - baseSide) * 0.14);
 
     if (hasValidHead && uHeadNorm) {
       const hx1 = (uHeadNorm.xmin / 1000) * uW;
@@ -797,27 +797,26 @@ export async function cropIdCardFacePortrait(
       const headCx = (hx1 + hx2) / 2;
 
       if (hw >= 6 && hh >= 8) {
-        // Balanced passport/avatar composition: ~14% headroom, full face, neck & upper shoulders
-        const idealHeadFramedSide = Math.max(hh * 2.05, hw * 1.9);
+        // Balanced passport/avatar framing inside portrait rectangle without over-zooming
+        const idealHeadFramedSide = Math.max(hh * 2.15, hw * 2.05);
         baseSide = Math.max(
-          Math.min(ibw, ibh) * 0.85,
+          Math.min(ibw, ibh) * 0.92,
           Math.min(Math.max(ibw, ibh), idealHeadFramedSide)
         );
-        // Keep square inside horizontal portrait bounds so card text/ruler marks stay out
-        baseSide = Math.min(baseSide, ibw * 1.04, ibh * 1.04);
+        baseSide = Math.min(baseSide, ibw, ibh);
       }
 
-      if (headCx >= ix1 - ibw * 0.12 && headCx <= ix2 + ibw * 0.12) {
-        centerX = headCx * 0.82 + centerX * 0.18;
+      if (headCx >= ix1 - ibw * 0.1 && headCx <= ix2 + ibw * 0.1) {
+        centerX = headCx * 0.7 + centerX * 0.3;
       }
 
       const targetSide = Math.max(20, Math.min(Math.min(uW, uH), baseSide / zoom));
-      // Leave ~14% headroom above top of hair so head + shoulders frame cleanly
-      const candidateSy = hy1 - targetSide * 0.14;
-      if (candidateSy >= iy1 - bh * 0.08 && candidateSy <= iy2 - targetSide * 0.45) {
+      // Leave clean headroom (~12%) above hair so face, neck & shoulders frame evenly
+      const candidateSy = hy1 - targetSide * 0.12;
+      if (candidateSy >= iy1 - bh * 0.04 && candidateSy <= iy2 - targetSide * 0.45) {
         sy = candidateSy;
       } else {
-        sy = iy1 + Math.max(0, (ibh - targetSide) * 0.08);
+        sy = iy1 + Math.max(0, (ibh - targetSide) * 0.14);
       }
       baseSide = targetSide * zoom;
     }

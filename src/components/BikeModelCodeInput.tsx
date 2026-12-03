@@ -709,8 +709,8 @@ export const BikeModelCodeInput: React.FC<Props> = ({
                               </span>
                             </div>
 
-                            <div className="font-bold text-xs sm:text-[13px] text-slate-800 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-sky-300 transition-colors truncate">
-                              {m.name}
+                            <div className="font-bold text-xs sm:text-[13px] text-slate-800 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-sky-300 transition-colors">
+                              <MarqueeText>{m.name}</MarqueeText>
                             </div>
                           </div>
 

@@ -345,11 +345,11 @@ export const DealPipelineAndDealersChartCard: React.FC<
                 <TrendingUp className="w-4 h-4" />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-50 truncate">
-                  สัดส่วนสถานะดีล & ร้านตัวแทน
+                <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-50">
+                  <MarqueeText>สัดส่วนสถานะดีล & ร้านตัวแทน</MarqueeText>
                 </div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                  {periodLabel} · แตะกราฟเพื่อดูรายละเอียด
+                <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                  <MarqueeText>{periodLabel} · แตะกราฟเพื่อดูรายละเอียด</MarqueeText>
                 </div>
               </div>
             </div>
@@ -372,13 +372,13 @@ export const DealPipelineAndDealersChartCard: React.FC<
             <div className="glass-inner-surface rounded-2xl p-2.5 sm:p-3 space-y-2.5">
               {/* Top Sub-bar + Reset when filtered */}
               <div className="flex items-center justify-between gap-2 text-[10.5px]">
-                <span className="font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1 min-w-0 truncate">
+                <span className="font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1 min-w-0 flex-1">
                   <PieChartIcon className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                  <span className="truncate">
+                  <MarqueeText className="flex-1 min-w-0">
                     {activeStatusObj
                       ? `โฟกัส: ${activeStatusObj.label}`
                       : 'กราฟสัดส่วนสถานะเคส'}
-                  </span>
+                  </MarqueeText>
                 </span>
                 {selectedStatus !== 'all' && (
                   <button
@@ -573,12 +573,12 @@ export const DealPipelineAndDealersChartCard: React.FC<
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className={`font-bold flex items-center gap-1.5 min-w-0 ${row.textColor}`}>
+                          <span className={`font-bold flex items-center gap-1.5 min-w-0 flex-1 ${row.textColor}`}>
                             <span
                               className="w-2 h-2 rounded-full shrink-0"
                               style={{ backgroundColor: row.accentHex }}
                             />
-                            <span className="truncate">{row.label}</span>
+                            <MarqueeText className="flex-1 min-w-0">{row.label}</MarqueeText>
                           </span>
                           <span className="font-bold text-slate-800 dark:text-slate-100 tabular-nums whitespace-nowrap shrink-0">
                             {row.count} เคส ({row.percent.toFixed(0)}%)
@@ -640,9 +640,9 @@ export const DealPipelineAndDealersChartCard: React.FC<
         <div className="relative pt-2.5 border-t border-white/75 dark:border-slate-700/75 space-y-2.5">
           {/* Header + Metric & View Switchers */}
           <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-            <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-slate-800 dark:text-slate-100 min-w-0">
+            <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-slate-800 dark:text-slate-100 min-w-0 flex-1">
               <Building2 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-              <span className="truncate">สรุปตามร้านตัวแทน ({dealers.length} ร้าน)</span>
+              <MarqueeText className="flex-1 min-w-0">สรุปตามร้านตัวแทน ({dealers.length} ร้าน)</MarqueeText>
             </div>
 
             {dealers.length > 0 && (
@@ -763,8 +763,8 @@ export const DealPipelineAndDealersChartCard: React.FC<
 
                       return (
                         <div className="space-y-1.5">
-                          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
-                            <span className="font-bold text-slate-600 dark:text-slate-300 truncate max-w-full">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] min-w-0">
+                            <MarqueeText className="font-bold text-slate-600 dark:text-slate-300 max-w-full">
                               สัดส่วนรวม
                               {focusedDealer && (
                                 <span className="ml-1 font-extrabold text-sky-700 dark:text-sky-300 tabular-nums">
@@ -779,7 +779,7 @@ export const DealPipelineAndDealersChartCard: React.FC<
                                   %
                                 </span>
                               )}
-                            </span>
+                            </MarqueeText>
                             <div className="flex items-center gap-2 text-[9.5px] text-slate-500 dark:text-slate-400 shrink-0">
                               <span className="inline-flex items-center gap-1 font-semibold">
                                 <span className="w-2 h-2 rounded-full bg-gradient-to-r from-teal-500 to-emerald-400" />
@@ -1140,13 +1140,13 @@ export const DealPipelineAndDealersChartCard: React.FC<
                       return (
                         <div className="rounded-2xl bg-gradient-to-br from-sky-50/95 via-white/95 to-teal-50/90 dark:from-sky-950/70 dark:via-slate-900/95 dark:to-teal-950/60 border border-sky-200/85 dark:border-sky-700/75 p-3 space-y-2.5 shadow-xs">
                           <div className="flex items-center justify-between gap-2">
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                               <span className="text-[9.5px] font-bold text-sky-700 dark:text-sky-300 block">
                                 อันดับ #{focusedDealerRank} ·{' '}
                                 {focusedDealerName ? 'ร้านที่เลือกดู' : 'ผลงานสูงสุด'}
                               </span>
-                              <div className="text-xs font-black text-slate-900 dark:text-white truncate">
-                                {focusedDealer.name}
+                              <div className="text-xs font-black text-slate-900 dark:text-white">
+                                <MarqueeText>{focusedDealer.name}</MarqueeText>
                               </div>
                             </div>
                             <span className="px-2 py-0.5 rounded-lg bg-gradient-to-r from-sky-600 to-teal-600 text-white text-[10.5px] font-black tabular-nums shrink-0 shadow-2xs">

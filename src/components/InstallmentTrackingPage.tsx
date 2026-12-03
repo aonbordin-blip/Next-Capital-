@@ -965,9 +965,9 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
             <div className="w-7 h-7 rounded-xl bg-sky-100/90 text-sky-700 dark:bg-sky-950/80 dark:text-sky-300 flex items-center justify-center shrink-0 shadow-2xs">
               <CalendarDays className="w-3.5 h-3.5" />
             </div>
-            <h4 className="text-xs sm:text-[13px] font-extrabold text-slate-800 dark:text-slate-100 leading-tight truncate">
+            <MarqueeText className="text-xs sm:text-[13px] font-extrabold text-slate-800 dark:text-slate-100 leading-tight flex-1 min-w-0">
               เลือกกลุ่มเดือนกำหนดชำระงวดแรก
-            </h4>
+            </MarqueeText>
           </div>
 
           <button
@@ -1135,10 +1135,10 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
             <Banknote className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <MarqueeText>รวมยอดค่างวด/เดือน</MarqueeText>
           </div>
-          <div className="mt-1 flex items-baseline gap-1">
-            <span className="text-base sm:text-lg font-black text-emerald-700 dark:text-emerald-300 truncate tabular-nums">
+          <div className="mt-1 flex items-baseline gap-1 min-w-0">
+            <MarqueeText fitContent className="text-base sm:text-lg font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
               {formatBaht(summaryStats.totalMonthlySum)}
-            </span>
+            </MarqueeText>
             <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">บ.</span>
           </div>
         </div>
@@ -1543,126 +1543,19 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
                       key={record.id}
                       className={`glass-card-primary rounded-2xl p-3 sm:p-3.5 border ${statusBadgeConfig.cardBorder} shadow-xs space-y-2.5 relative overflow-hidden min-w-0`}
                     >
-                      {/* Customer Header */}
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                          <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-xl bg-gradient-to-br from-sky-500 to-cyan-600 text-white font-black text-[11px] flex items-center justify-center shrink-0 shadow-2xs mt-0.5 tabular-nums">
+                      {/* Customer Header (Full-Width Row: Index + Name + Actions) */}
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-xl bg-gradient-to-br from-sky-500 to-cyan-600 text-white font-black text-[11px] flex items-center justify-center shrink-0 shadow-2xs tabular-nums">
                             {idx + 1}
                           </span>
-
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                              <span
-                                className={`w-2.5 h-2.5 rounded-full shrink-0 ${statusBadgeConfig.dot}`}
-                                title={paymentHealth.badgeLabel}
-                              />
-                              <MarqueeText fitContent className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-slate-100">
-                                {customerName}
-                              </MarqueeText>
-                              <span
-                                className={`inline-flex items-center gap-1 text-[9.5px] font-extrabold px-2 py-0.5 rounded-full border shrink-0 whitespace-nowrap tabular-nums ${statusBadgeConfig.pill}`}
-                              >
-                                <span
-                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                    paymentHealth.statusKey === 'overdue'
-                                      ? 'bg-rose-500'
-                                      : paymentHealth.statusKey === 'paid_up'
-                                      ? 'bg-emerald-500'
-                                      : 'bg-amber-400'
-                                  }`}
-                                />
-                                {paymentHealth.badgeLabel}
-                              </span>
-                              <span className="text-[9.5px] font-bold px-2 py-0.2 rounded-full bg-teal-50 text-teal-800 border border-teal-200 dark:bg-teal-950/70 dark:text-teal-200 dark:border-teal-800/70 shrink-0 whitespace-nowrap">
-                                รับรถ {deliveryDateShort}
-                              </span>
-                            </div>
-
-                            {/* Brand & Model */}
-                            <div className="flex items-center gap-1.5 flex-wrap text-[10.5px]">
-                              <span
-                                className={`text-[9.5px] font-extrabold px-2 py-0.5 rounded-md border shrink-0 ${getBrandBadgeStyle(
-                                  brand
-                                )}`}
-                              >
-                                ยี่ห้อ: {brand}
-                              </span>
-                              <div className="flex items-center gap-1 min-w-0 flex-1">
-                                <Bike className="w-3 h-3 text-slate-400 dark:text-slate-500 shrink-0" />
-                                <MarqueeText fitContent className="font-bold text-slate-800 dark:text-slate-200">
-                                  {modelName}
-                                </MarqueeText>
-                              </div>
-                            </div>
-
-                            {/* Model Code, Phone, Monthly Amount */}
-                            <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
-                              <span className="inline-flex items-center gap-1 font-mono font-bold text-blue-900 bg-blue-50/90 border border-blue-200/80 dark:text-blue-200 dark:bg-blue-950/70 dark:border-blue-800/70 px-2 py-0.5 rounded-md max-w-full">
-                                <Tag className="w-2.5 h-2.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                                <MarqueeText fitContent>รหัสรถ: {modelCode}</MarqueeText>
-                              </span>
-
-                              {record.customerPhone && (
-                                <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 font-medium">
-                                  <Phone className="w-2.5 h-2.5 text-slate-400 dark:text-slate-500 shrink-0" />
-                                  {record.customerPhone}
-                                </span>
-                              )}
-
-                              {record.snapshot?.monthlyInstallment > 0 && (
-                                <span className="font-bold text-emerald-800 bg-emerald-50 border border-emerald-200/80 dark:text-emerald-200 dark:bg-emerald-950/70 dark:border-emerald-800/70 px-2 py-0.5 rounded-md tabular-nums">
-                                  {formatBaht(record.snapshot.monthlyInstallment)} บ./ด.
-                                </span>
-                              )}
-
-                              {/* Open Saved Customer Location Link Button */}
-                              {item.mapsUrl ? (
-                                <a
-                                  href={item.mapsUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  onClick={() => triggerHaptic('selection')}
-                                  className="inline-flex items-center gap-1 font-extrabold text-white bg-gradient-to-r from-rose-500 to-pink-600 hover:from-rose-600 hover:to-pink-700 px-2.5 py-0.5 rounded-md border border-rose-400/50 shadow-xs transition-all active:scale-95"
-                                  title={`เปิดดูที่อยู่บน Google Maps: ${record.googleMapsLocation}`}
-                                >
-                                  <MapPin className="w-3 h-3 shrink-0" />
-                                  <span>ดูที่อยู่</span>
-                                  <ExternalLink className="w-2.5 h-2.5 opacity-90 shrink-0" />
-                                </a>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    triggerHaptic('light');
-                                    onNotify('ยังไม่มีลิงก์ที่อยู่ในเคสที่บันทึก กรุณาวางลิงก์ในช่องด้านล่าง');
-                                    handleOpenEditModal(item);
-                                  }}
-                                  className="inline-flex items-center gap-1 font-semibold text-slate-500 hover:text-sky-700 bg-slate-100/90 hover:bg-sky-50 border border-slate-200/90 dark:text-slate-300 dark:hover:text-sky-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border-slate-700 px-2 py-0.5 rounded-md transition-all cursor-pointer"
-                                  title="ยังไม่มีลิงก์ที่อยู่ แตะเพื่อเพิ่มลิงก์ Google Maps"
-                                >
-                                  <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
-                                  <span>เพิ่มที่อยู่</span>
-                                </button>
-                              )}
-                            </div>
-
-                            {(record.engineNumber || record.chassisNumber) && (
-                              <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-mono font-bold pt-0.5">
-                                {record.engineNumber && (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50/90 text-teal-800 border border-teal-200/80 dark:bg-teal-950/60 dark:text-teal-200 dark:border-teal-800/70">
-                                    <Barcode className="w-2.5 h-2.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                                    <span>เครื่อง: {record.engineNumber}</span>
-                                  </span>
-                                )}
-                                {record.chassisNumber && (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-50/90 text-cyan-800 border border-cyan-200/80 dark:bg-cyan-950/60 dark:text-cyan-200 dark:border-cyan-800/70">
-                                    <Barcode className="w-2.5 h-2.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
-                                    <span>ถัง: {record.chassisNumber}</span>
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                          </div>
+                          <span
+                            className={`w-2.5 h-2.5 rounded-full shrink-0 ${statusBadgeConfig.dot}`}
+                            title={paymentHealth.badgeLabel}
+                          />
+                          <MarqueeText className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-slate-100 flex-1 min-w-0">
+                            {customerName}
+                          </MarqueeText>
                         </div>
 
                         {/* Quick Card Actions */}
@@ -1670,7 +1563,7 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => handleOpenLineForCustomer(item)}
-                            className={`px-2 py-1.5 rounded-xl border text-[10px] font-bold transition-all cursor-pointer inline-flex items-center gap-1 ${
+                            className={`px-2 py-1.5 rounded-xl border text-[10px] font-bold transition-all cursor-pointer inline-flex items-center gap-1 whitespace-nowrap ${
                               record.lineUserId
                                 ? 'bg-[#06C755] hover:bg-emerald-600 text-white border-emerald-600 shadow-2xs'
                                 : 'bg-emerald-50/90 hover:bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-800/70'
@@ -1715,19 +1608,145 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
                         </div>
                       </div>
 
+                      {/* Full-Width Organized Metadata Body */}
+                      <div className="space-y-1.5">
+                        {/* Row 1: Payment Status + Delivery Date + Monthly Installment */}
+                        <div className="flex items-center justify-between gap-2 min-w-0 text-[10.5px]">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                            <span
+                              className={`inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full border shrink-0 whitespace-nowrap tabular-nums ${statusBadgeConfig.pill}`}
+                            >
+                              {paymentHealth.badgeLabel}
+                            </span>
+                            <span className="text-slate-300 dark:text-slate-600 shrink-0" aria-hidden="true">·</span>
+                            <MarqueeText
+                              fitContent
+                              className="text-[10px] font-bold text-teal-800 dark:text-teal-300"
+                            >
+                              รับรถ {deliveryDateShort}
+                            </MarqueeText>
+                          </div>
+
+                          {record.snapshot?.monthlyInstallment > 0 && (
+                            <span className="font-extrabold text-emerald-700 dark:text-emerald-300 bg-emerald-50/90 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800/70 px-2 py-0.5 rounded-lg text-[10.5px] tabular-nums whitespace-nowrap shrink-0">
+                              {formatBaht(record.snapshot.monthlyInstallment)} บ./ด.
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Row 2: Brand + Bike Model + Model Code */}
+                        <div className="flex items-center gap-1.5 min-w-0 px-2.5 py-1.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/75 dark:border-slate-700/75 text-[10.5px]">
+                          <span
+                            className={`text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-md border shrink-0 whitespace-nowrap ${getBrandBadgeStyle(
+                              brand
+                            )}`}
+                          >
+                            {brand}
+                          </span>
+                          <div className="flex items-center gap-1 min-w-0 flex-1">
+                            <Bike className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+                            <MarqueeText className="font-bold text-slate-800 dark:text-slate-100 flex-1 min-w-0">
+                              {modelName}
+                            </MarqueeText>
+                          </div>
+                          {modelCode && (
+                            <span className="inline-flex items-center gap-1 font-mono text-[9.5px] font-bold text-blue-900 bg-blue-50/95 border border-blue-200/80 dark:text-blue-200 dark:bg-blue-950/70 dark:border-blue-800/70 px-1.5 py-0.5 rounded-md max-w-[40%] min-w-0 shrink-0">
+                              <Tag className="w-2.5 h-2.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                              <MarqueeText fitContent>{modelCode}</MarqueeText>
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Row 3: Phone & Maps Location Action */}
+                        <div className="flex items-center justify-between gap-2 min-w-0 text-[10.5px]">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-1 text-slate-600 dark:text-slate-300">
+                            <Phone className="w-3 h-3 text-slate-400 dark:text-slate-500 shrink-0" />
+                            {record.customerPhone ? (
+                              <MarqueeText fitContent className="font-semibold tabular-nums">
+                                {record.customerPhone}
+                              </MarqueeText>
+                            ) : (
+                              <span className="text-slate-400 dark:text-slate-500 text-[10px]">
+                                ยังไม่ระบุเบอร์โทร
+                              </span>
+                            )}
+                          </div>
+
+                          {item.mapsUrl ? (
+                            <a
+                              href={item.mapsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => triggerHaptic('selection')}
+                              className="inline-flex items-center gap-1 font-extrabold text-[10px] text-white bg-gradient-to-r from-rose-500 to-pink-600 hover:from-rose-600 hover:to-pink-700 px-2.5 py-1 rounded-lg border border-rose-400/50 shadow-2xs transition-all active:scale-95 shrink-0 whitespace-nowrap"
+                              title={`เปิดดูที่อยู่บน Google Maps: ${record.googleMapsLocation}`}
+                            >
+                              <MapPin className="w-3 h-3 shrink-0" />
+                              <span>ดูที่อยู่</span>
+                              <ExternalLink className="w-2.5 h-2.5 opacity-90 shrink-0" />
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('light');
+                                onNotify('ยังไม่มีลิงก์ที่อยู่ในเคสที่บันทึก กรุณาวางลิงก์ในช่องด้านล่าง');
+                                handleOpenEditModal(item);
+                              }}
+                              className="inline-flex items-center gap-1 font-semibold text-[10px] text-slate-500 hover:text-sky-700 bg-slate-100/90 hover:bg-sky-50 border border-slate-200/90 dark:text-slate-300 dark:hover:text-sky-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border-slate-700 px-2.5 py-1 rounded-lg transition-all cursor-pointer shrink-0 whitespace-nowrap"
+                              title="ยังไม่มีลิงก์ที่อยู่ แตะเพื่อเพิ่มลิงก์ Google Maps"
+                            >
+                              <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                              <span>เพิ่มที่อยู่</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Row 4: Engine & Chassis Serials (Side-by-side 2-col grid with R->L marquee) */}
+                        {(record.engineNumber || record.chassisNumber) && (
+                          <div
+                            className={`grid gap-1.5 text-[10px] font-mono font-bold ${
+                              record.engineNumber && record.chassisNumber ? 'grid-cols-2' : 'grid-cols-1'
+                            }`}
+                          >
+                            {record.engineNumber && (
+                              <div className="flex items-center gap-1 min-w-0 px-2 py-1 rounded-lg bg-teal-50/90 text-teal-800 border border-teal-200/80 dark:bg-teal-950/60 dark:text-teal-200 dark:border-teal-800/70">
+                                <Barcode className="w-2.5 h-2.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                                <span className="shrink-0">เครื่อง:</span>
+                                <MarqueeText className="flex-1 min-w-0">
+                                  {record.engineNumber}
+                                </MarqueeText>
+                              </div>
+                            )}
+                            {record.chassisNumber && (
+                              <div className="flex items-center gap-1 min-w-0 px-2 py-1 rounded-lg bg-cyan-50/90 text-cyan-800 border border-cyan-200/80 dark:bg-cyan-950/60 dark:text-cyan-200 dark:border-cyan-800/70">
+                                <Barcode className="w-2.5 h-2.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                                <span className="shrink-0">ถัง:</span>
+                                <MarqueeText className="flex-1 min-w-0">
+                                  {record.chassisNumber}
+                                </MarqueeText>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
                       {/* First Payment Highlight Strip + 9-Dot Status Progress */}
                       <div className="rounded-xl bg-gradient-to-r from-sky-50/90 via-white to-cyan-50/80 dark:from-sky-950/60 dark:via-slate-900 dark:to-cyan-950/50 border border-sky-200/90 dark:border-sky-800/60 px-3 py-2 space-y-1.5 text-[11px]">
                         <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <div className="flex items-center gap-1.5 min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-1">
                             <span className="px-2 py-0.5 rounded-md bg-sky-600 text-white font-black text-[10px] shrink-0">
                               งวดแรก
                             </span>
-                            <span className="font-extrabold text-sky-950 dark:text-sky-100 whitespace-nowrap">
+                            <span className="font-extrabold text-sky-950 dark:text-sky-100 whitespace-nowrap shrink-0">
                               {firstDueLabelShort}
                             </span>
-                            <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                            <MarqueeText
+                              fitContent
+                              className="text-[10px] text-slate-500 dark:text-slate-400 min-w-0 flex-1"
+                            >
                               ({cycleRangeText})
-                            </span>
+                            </MarqueeText>
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0">
@@ -1920,9 +1939,9 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
               <div className="bg-gradient-to-r from-sky-600 via-sky-700 to-cyan-600 text-white px-3.5 py-2 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <CalendarDays className="w-4 h-4 shrink-0" />
-                  <span className="text-xs font-black truncate">
+                  <MarqueeText className="text-xs font-black flex-1 min-w-0">
                     กำหนดชำระงวดแรก: {group.firstDueLabelLong}
-                  </span>
+                  </MarqueeText>
                   <span className="text-[10px] text-sky-100 hidden sm:inline">
                     ({group.cycleRangeText})
                   </span>

@@ -1197,14 +1197,12 @@ export const SavedCasesModal: React.FC<Props> = ({
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-br from-sky-500 to-cyan-600 text-white flex items-center justify-center shadow-md shadow-sky-500/25 shrink-0">
               <FolderArchive className="w-5 h-5 text-white" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-black text-slate-800 dark:text-slate-100 tracking-tight truncate">
-                  เคสที่บันทึกไว้ในอุปกรณ์
-                </h2>
-              </div>
-              <p className="text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                บันทึกลงในเครื่อง เรียกดูหรือนำกลับมาใช้งานได้ตลอดเวลา
+            <div className="min-w-0 flex-1">
+              <h2 className="text-base sm:text-lg font-black text-slate-800 dark:text-slate-100 tracking-tight leading-snug">
+                <MarqueeText>เคสที่บันทึกไว้ในอุปกรณ์</MarqueeText>
+              </h2>
+              <p className="text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400">
+                <MarqueeText>บันทึกลงในเครื่อง เรียกดูหรือนำกลับมาใช้งานได้ตลอดเวลา</MarqueeText>
               </p>
             </div>
           </div>
@@ -1959,17 +1957,19 @@ export const SavedCasesModal: React.FC<Props> = ({
                                       />
                                       <div className="min-w-0 flex-1">
                                         <div className="flex items-center gap-1 min-w-0">
-                                          <span className="font-extrabold text-xs text-slate-900 dark:text-slate-100 group-hover:text-sky-700 dark:group-hover:text-sky-300 truncate">
+                                          <MarqueeText className="flex-1 min-w-0 font-extrabold text-xs text-slate-900 dark:text-slate-100 group-hover:text-sky-700 dark:group-hover:text-sky-300">
                                             {custName}
-                                          </span>
+                                          </MarqueeText>
                                           {isCurrentEditing && (
                                             <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-amber-100 dark:bg-amber-900/70 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 shrink-0">
                                               แก้ไข
                                             </span>
                                           )}
                                         </div>
-                                        <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">
-                                          {record.customerPhone ? record.customerPhone : formatThaiDateOnly(record.createdAt)}
+                                        <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                                          <MarqueeText>
+                                            {record.customerPhone ? record.customerPhone : formatThaiDateOnly(record.createdAt)}
+                                          </MarqueeText>
                                         </div>
                                       </div>
                                     </div>
@@ -2029,20 +2029,28 @@ export const SavedCasesModal: React.FC<Props> = ({
 
                                   {/* รุ่นรถ / ดีลเลอร์ */}
                                   <td className="py-2.5 px-2.5 max-w-[190px] align-middle">
-                                    <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
-                                      {record.bikeModelName || 'ไม่ระบุรุ่นรถ'}
+                                    <div className="font-semibold text-slate-800 dark:text-slate-200">
+                                      <MarqueeText>{record.bikeModelName || 'ไม่ระบุรุ่นรถ'}</MarqueeText>
                                     </div>
-                                    <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                                      {record.dealerName ? (
-                                        <span className="text-sky-700 dark:text-sky-300 font-medium">{record.dealerName}</span>
-                                      ) : (
-                                        <span>{record.snapshot.proposalCode}</span>
-                                      )}
+                                    <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                      <MarqueeText>
+                                        {record.dealerName ? (
+                                          <span className="text-sky-700 dark:text-sky-300 font-medium">{record.dealerName}</span>
+                                        ) : (
+                                          <span>{record.snapshot.proposalCode}</span>
+                                        )}
+                                      </MarqueeText>
                                     </div>
                                     {isApproved && isDelivered && (record.engineNumber || record.chassisNumber) && (
-                                      <div className="flex items-center gap-1 mt-0.5 flex-wrap font-mono text-[9.5px] font-bold text-teal-800 dark:text-teal-300 truncate">
-                                        {record.engineNumber && <span>E:{record.engineNumber}</span>}
-                                        {record.chassisNumber && <span>C:{record.chassisNumber}</span>}
+                                      <div className="mt-0.5 font-mono text-[9.5px] font-bold text-teal-800 dark:text-teal-300">
+                                        <MarqueeText>
+                                          {[
+                                            record.engineNumber ? `E:${record.engineNumber}` : '',
+                                            record.chassisNumber ? `C:${record.chassisNumber}` : '',
+                                          ]
+                                            .filter(Boolean)
+                                            .join(' · ')}
+                                        </MarqueeText>
                                       </div>
                                     )}
                                   </td>
@@ -2295,17 +2303,17 @@ export const SavedCasesModal: React.FC<Props> = ({
                             </div>
 
                             {isApproved && isDelivered && (record.engineNumber || record.chassisNumber) && (
-                              <div className="pl-[46px] flex items-center gap-1.5 flex-wrap text-[10px] font-mono font-bold">
+                              <div className={`pl-[46px] grid ${record.engineNumber && record.chassisNumber ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5 text-[10px] font-mono font-bold min-w-0`}>
                                 {record.engineNumber && (
-                                  <span className="px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 border border-teal-200/80 dark:border-teal-800/70 inline-flex items-center gap-1">
+                                  <span className="px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 border border-teal-200/80 dark:border-teal-800/70 flex items-center gap-1 min-w-0">
                                     <Barcode className="w-2.5 h-2.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                                    <span>เครื่อง: {record.engineNumber}</span>
+                                    <MarqueeText className="flex-1 min-w-0">เครื่อง: {record.engineNumber}</MarqueeText>
                                   </span>
                                 )}
                                 {record.chassisNumber && (
-                                  <span className="px-1.5 py-0.5 rounded-md bg-cyan-50 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-200 border border-cyan-200/80 dark:border-cyan-800/70 inline-flex items-center gap-1">
+                                  <span className="px-1.5 py-0.5 rounded-md bg-cyan-50 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-200 border border-cyan-200/80 dark:border-cyan-800/70 flex items-center gap-1 min-w-0">
                                     <Barcode className="w-2.5 h-2.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
-                                    <span>ถัง: {record.chassisNumber}</span>
+                                    <MarqueeText className="flex-1 min-w-0">ถัง: {record.chassisNumber}</MarqueeText>
                                   </span>
                                 )}
                               </div>
@@ -2561,10 +2569,10 @@ export const SavedCasesModal: React.FC<Props> = ({
         </div>
 
         {/* Modal Footer */}
-        <div className="p-3 sm:px-5 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 shrink-0">
-          <span className="text-[11px] truncate pr-2">
+        <div className="p-3 sm:px-5 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 shrink-0">
+          <MarqueeText className="flex-1 min-w-0 text-[11px] pr-2">
             บันทึกลงในเครื่อง (LocalStorage) ปลอดภัย เป็นส่วนตัว
-          </span>
+          </MarqueeText>
           <button
             type="button"
             onClick={onClose}
@@ -2613,8 +2621,8 @@ export const SavedCasesModal: React.FC<Props> = ({
               </button>
 
               {/* Quiet unboxed status indicator */}
-              <div className="min-w-0 flex items-center justify-center gap-1.5 text-xs font-extrabold truncate">
-                <span className={`inline-flex items-center gap-1 truncate ${statusMeta.iconColorClass}`}>
+              <div className="min-w-0 flex-1 flex items-center justify-center gap-1.5 text-xs font-extrabold">
+                <span className={`inline-flex items-center gap-1 min-w-0 max-w-full ${statusMeta.iconColorClass}`}>
                   {statusMeta.key === 'delivered' ? (
                     <PackageCheck className="w-3.5 h-3.5 shrink-0" />
                   ) : statusMeta.key === 'approved_pending' ? (
@@ -2626,15 +2634,11 @@ export const SavedCasesModal: React.FC<Props> = ({
                   ) : (
                     <Clock className="w-3.5 h-3.5 shrink-0" />
                   )}
-                  <span className="text-slate-800 dark:text-slate-100 truncate">
+                  <MarqueeText fitContent className="text-slate-800 dark:text-slate-100">
                     {statusMeta.label}
-                  </span>
+                    {statusMeta.subLabel ? ` · ${statusMeta.subLabel}` : ''}
+                  </MarqueeText>
                 </span>
-                {statusMeta.subLabel && (
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate hidden xs:inline sm:inline">
-                    · {statusMeta.subLabel}
-                  </span>
-                )}
               </div>
 
               <button
@@ -2765,9 +2769,9 @@ export const SavedCasesModal: React.FC<Props> = ({
                         alt={getCustomerDisplayName(detailCase)}
                         className="w-20 h-20 rounded-2xl object-cover object-top border-2 border-emerald-400 dark:border-emerald-500 shadow-md shrink-0"
                       />
-                      <div className="min-w-0 space-y-1">
-                        <div className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
-                          {getCustomerDisplayName(detailCase)}
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-xs font-black text-slate-900 dark:text-slate-100">
+                          <MarqueeText>{getCustomerDisplayName(detailCase)}</MarqueeText>
                         </div>
                         <div className="text-[10.5px] text-emerald-800 dark:text-emerald-300 font-semibold">
                           รูปโปรไฟล์จากบัตรประชาชน (เก็บในเคสเท่านั้น)
@@ -3293,11 +3297,11 @@ export const SavedCasesModal: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  <div className="relative mt-3 pt-2.5 border-t border-white/15 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-sky-100/90">
-                    <span className="font-bold truncate">
+                  <div className="relative mt-3 pt-2.5 border-t border-white/15 flex items-center justify-between gap-x-3 gap-y-1 text-[11px] text-sky-100/90 min-w-0">
+                    <MarqueeText className="flex-1 min-w-0 font-bold">
                       {detailCase.snapshot.proposalCode}
                       {detailCase.snapshot.proposalName ? ` · ${detailCase.snapshot.proposalName}` : ''}
-                    </span>
+                    </MarqueeText>
                     <span className="font-extrabold text-white tabular-nums shrink-0">
                       {detailCase.snapshot.rateDisplayText}
                     </span>
@@ -3670,17 +3674,17 @@ export const SavedCasesModal: React.FC<Props> = ({
                             L
                           </div>
                         )}
-                        <div className="min-w-0">
-                          <span className="font-extrabold text-slate-900 dark:text-white text-xs block truncate">
+                        <div className="min-w-0 flex-1">
+                          <MarqueeText className="font-extrabold text-slate-900 dark:text-white text-xs block">
                             {detailCase.lineDisplayName || 'ลูกค้า LINE OA'}
-                          </span>
-                          <span className="text-[10.5px] text-slate-500 dark:text-slate-400 block truncate">
+                          </MarqueeText>
+                          <MarqueeText className="text-[10.5px] text-slate-500 dark:text-slate-400 block">
                             {detailCase.lineLastNotifySummary
                               ? `${detailCase.lineLastNotifySummary}${detailCase.lineLastNotifiedAt ? ` · ${formatThaiDateTime(detailCase.lineLastNotifiedAt)}` : ''}`
                               : detailCase.approvalStatus === 'rejected'
                               ? 'พร้อมส่งแจ้งผลไม่ผ่านพร้อมเหตุผลสุภาพ (ส่งด้วยตนเอง)'
                               : 'พร้อมส่งข้อความแจ้งเตือนค่างวด / แจ้งผลอนุมัติ'}
-                          </span>
+                          </MarqueeText>
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">

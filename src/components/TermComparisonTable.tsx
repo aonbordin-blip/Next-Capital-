@@ -3,6 +3,7 @@ import { Layers, CheckCircle2, ShieldCheck, HelpCircle, ChevronDown, ChevronUp }
 import { TermComparisonItem } from '../types';
 import { formatBaht } from '../data/proposals';
 import { triggerHaptic } from '../utils/haptics';
+import { MarqueeText } from './MarqueeText';
 
 interface Props {
   comparisons: TermComparisonItem[];
@@ -63,11 +64,13 @@ export const TermComparisonTable: React.FC<Props> = ({
               <Layers className="w-4 h-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <h3 className="text-[13px] sm:text-sm font-extrabold text-slate-800 dark:text-slate-100 tracking-tight leading-tight truncate">
-                ตารางเปรียบเทียบระยะเวลางวดผ่อน
+              <h3 className="text-[13px] sm:text-sm font-extrabold text-slate-800 dark:text-slate-100 tracking-tight leading-tight">
+                <MarqueeText>ตารางเปรียบเทียบระยะเวลางวดผ่อน</MarqueeText>
               </h3>
-              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 leading-tight truncate">
-                {comparisons.length} ตัวเลือกระยะเวลา • {isExpanded ? 'แตะแถวเพื่อเลือกงวดผ่อน' : 'แตะเพื่อเปิดตารางเปรียบเทียบ'}
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 leading-tight">
+                <MarqueeText>
+                  {comparisons.length} ตัวเลือกระยะเวลา • {isExpanded ? 'แตะแถวเพื่อเลือกงวดผ่อน' : 'แตะเพื่อเปิดตารางเปรียบเทียบ'}
+                </MarqueeText>
               </p>
             </div>
           </div>
@@ -91,7 +94,7 @@ export const TermComparisonTable: React.FC<Props> = ({
             {hasAnyInsurance ? (
               <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold text-amber-800 dark:text-amber-200 bg-amber-50/95 dark:bg-amber-950/70 px-2.5 py-1 rounded-lg border border-amber-200/90 dark:border-amber-700/70 shadow-2xs max-w-full">
                 <ShieldCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                <span className="truncate">ประกัน {activePlanName}</span>
+                <MarqueeText fitContent className="min-w-0 flex-1">ประกัน {activePlanName}</MarqueeText>
               </span>
             ) : (
               <span className="inline-flex items-center text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-300 bg-slate-100/90 dark:bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-200/80 dark:border-slate-700">

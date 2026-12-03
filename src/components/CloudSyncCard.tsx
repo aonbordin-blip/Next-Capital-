@@ -11,6 +11,7 @@ import {
 import { useFirebase } from '../contexts/FirebaseContext';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { triggerHaptic } from '../utils/haptics';
+import { MarqueeText } from './MarqueeText';
 
 interface CloudSyncCardProps {
   compact?: boolean;
@@ -118,14 +119,16 @@ export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
               <div className="w-7 h-7 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
                 <Cloud className="w-4 h-4" />
               </div>
-              <div className="min-w-0">
-                <div className="text-[11.5px] font-extrabold text-sky-950 dark:text-sky-100 truncate">
-                  ซิงค์เคสขึ้น Cloud อัตโนมัติ
+              <div className="min-w-0 flex-1">
+                <div className="text-[11.5px] font-extrabold text-sky-950 dark:text-sky-100">
+                  <MarqueeText>ซิงค์เคสขึ้น Cloud อัตโนมัติ</MarqueeText>
                 </div>
-                <div className="text-[10px] text-slate-600 dark:text-slate-300 truncate">
-                  {typeof localCount === 'number' && localCount > 0
-                    ? `มี ${localCount} เคสในเครื่อง พร้อมสำรองข้ามอุปกรณ์ทันทีที่ล็อกอิน`
-                    : 'เข้าสู่ระบบด้วย Google เพื่อสำรองและเปิดใช้งานข้อมูลข้ามเครื่อง'}
+                <div className="text-[10px] text-slate-600 dark:text-slate-300">
+                  <MarqueeText>
+                    {typeof localCount === 'number' && localCount > 0
+                      ? `มี ${localCount} เคสในเครื่อง พร้อมสำรองข้ามอุปกรณ์ทันทีที่ล็อกอิน`
+                      : 'เข้าสู่ระบบด้วย Google เพื่อสำรองและเปิดใช้งานข้อมูลข้ามเครื่อง'}
+                  </MarqueeText>
                 </div>
               </div>
             </div>
@@ -221,9 +224,9 @@ export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
             )}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-[11.5px] font-extrabold text-slate-900 dark:text-slate-100 truncate">
+                <MarqueeText fitContent className="min-w-0 flex-1 text-[11.5px] font-extrabold text-slate-900 dark:text-slate-100">
                   {displayName}
-                </span>
+                </MarqueeText>
                 {isSyncing ? (
                   <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950/80 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-700/70 inline-flex items-center gap-1 shrink-0">
                     <RefreshCw className="w-2.5 h-2.5 animate-spin" />
@@ -241,13 +244,15 @@ export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
                   </span>
                 )}
               </div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                {user.email}
-                {` • Realtime DB ${cloudCaseCount} เคส`}
-                {typeof localCount === 'number' && localCount > cloudCaseCount && !isSyncing
-                  ? ` (ในเครื่อง ${localCount})`
-                  : ''}
-                {syncedClock ? ` • ล่าสุด ${syncedClock}` : ''}
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                <MarqueeText>
+                  {user.email}
+                  {` • Realtime DB ${cloudCaseCount} เคส`}
+                  {typeof localCount === 'number' && localCount > cloudCaseCount && !isSyncing
+                    ? ` (ในเครื่อง ${localCount})`
+                    : ''}
+                  {syncedClock ? ` • ล่าสุด ${syncedClock}` : ''}
+                </MarqueeText>
               </div>
             </div>
           </div>
@@ -316,11 +321,13 @@ export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
               {avatarInitial}
             </div>
           )}
-          <div className="min-w-0">
-            <div className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-slate-100 truncate">
-              {displayName}
+          <div className="min-w-0 flex-1">
+            <div className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-slate-100">
+              <MarqueeText>{displayName}</MarqueeText>
             </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{user.email}</div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              <MarqueeText>{user.email}</MarqueeText>
+            </div>
           </div>
         </div>
 

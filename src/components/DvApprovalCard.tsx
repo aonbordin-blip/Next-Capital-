@@ -862,7 +862,7 @@ export function DvApprovalCard({
               }`}
             >
               <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">แบบฟอร์มขอ DV</span>
+              <MarqueeText fitContent>แบบฟอร์มขอ DV</MarqueeText>
             </button>
             <button
               type="button"
@@ -877,7 +877,7 @@ export function DvApprovalCard({
               }`}
             >
               <Database className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">รายการที่บันทึก</span>
+              <MarqueeText fitContent>รายการที่บันทึก</MarqueeText>
               <span
                 className={`px-1.5 py-0.2 rounded-full text-[9.5px] font-extrabold tabular-nums ${
                   modalTab === 'saved'
@@ -1010,12 +1010,12 @@ export function DvApprovalCard({
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <h4 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 truncate">
-                                {item.customerName}
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <h4 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 min-w-0 flex-1">
+                                <MarqueeText>{item.customerName}</MarqueeText>
                               </h4>
                               <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${
                                   item.status === 'approved'
                                     ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-900/60 dark:text-emerald-200 dark:border-emerald-700/70'
                                     : item.status === 'rejected'
@@ -1030,10 +1030,12 @@ export function DvApprovalCard({
                                   : 'รออนุมัติ DV'}
                               </span>
                             </div>
-                            <div className="flex items-center gap-1.5 text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            <div className="flex items-center gap-1.5 text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 min-w-0">
                               <Clock className="w-3 h-3 shrink-0" />
-                              <span>อัปเดต {formatSavedDateTime(item.updatedAt)}</span>
-                              {item.dealer && <span>• {item.dealer}</span>}
+                              <MarqueeText className="flex-1 min-w-0">
+                                อัปเดต {formatSavedDateTime(item.updatedAt)}
+                                {item.dealer ? ` • ${item.dealer}` : ''}
+                              </MarqueeText>
                             </div>
                           </div>
 
@@ -1069,27 +1071,35 @@ export function DvApprovalCard({
                         </div>
 
                         <div className="grid grid-cols-2 gap-1.5 text-[11px] bg-slate-50/90 dark:bg-slate-800/70 p-2.5 rounded-xl border border-slate-100 dark:border-slate-700/80">
-                          <div className="truncate">
-                            <span className="text-slate-400 dark:text-slate-400">รุ่นรถ: </span>
-                            <span className="font-bold text-slate-800 dark:text-slate-100">
-                              {item.bikeModel || '-'}
-                            </span>
+                          <div className="min-w-0">
+                            <MarqueeText>
+                              <span className="text-slate-400 dark:text-slate-400">รุ่นรถ: </span>
+                              <span className="font-bold text-slate-800 dark:text-slate-100">
+                                {item.bikeModel || '-'}
+                              </span>
+                            </MarqueeText>
                           </div>
-                          <div className="truncate">
-                            <span className="text-slate-400 dark:text-slate-400">เงินดาวน์: </span>
-                            <span className="font-bold text-slate-800 dark:text-slate-100">
-                              {item.downPayment || '-'}
-                            </span>
+                          <div className="min-w-0">
+                            <MarqueeText>
+                              <span className="text-slate-400 dark:text-slate-400">เงินดาวน์: </span>
+                              <span className="font-bold text-slate-800 dark:text-slate-100">
+                                {item.downPayment || '-'}
+                              </span>
+                            </MarqueeText>
                           </div>
-                          <div className="truncate">
-                            <span className="text-slate-400 dark:text-slate-400">รายได้: </span>
-                            <span className="font-bold text-slate-800 dark:text-slate-100">
-                              {item.income || '-'}
-                            </span>
+                          <div className="min-w-0">
+                            <MarqueeText>
+                              <span className="text-slate-400 dark:text-slate-400">รายได้: </span>
+                              <span className="font-bold text-slate-800 dark:text-slate-100">
+                                {item.income || '-'}
+                              </span>
+                            </MarqueeText>
                           </div>
-                          <div className="truncate">
-                            <span className="text-slate-400 dark:text-slate-400">NCB: </span>
-                            <span className="font-bold text-slate-800 dark:text-slate-100">{item.ncb || '-'}</span>
+                          <div className="min-w-0">
+                            <MarqueeText>
+                              <span className="text-slate-400 dark:text-slate-400">NCB: </span>
+                              <span className="font-bold text-slate-800 dark:text-slate-100">{item.ncb || '-'}</span>
+                            </MarqueeText>
                           </div>
                         </div>
 

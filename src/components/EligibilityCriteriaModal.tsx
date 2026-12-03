@@ -19,6 +19,7 @@ import {
   EligibilityTierKey,
 } from '../data/eligibilityCriteria';
 import { triggerHaptic } from '../utils/haptics';
+import { MarqueeText } from './MarqueeText';
 
 interface EligibilityCriteriaModalProps {
   isOpen: boolean;
@@ -75,17 +76,17 @@ export const EligibilityCriteriaModal: React.FC<EligibilityCriteriaModalProps> =
       accentBarClass="bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600"
     >
       {/* Header */}
-      <div className="shrink-0 flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-800/80">
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+      <div className="shrink-0 flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-800/80">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
           <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-sm flex items-center justify-center shrink-0">
             <ClipboardCheck className="w-5 h-5" />
           </div>
-          <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-extrabold text-slate-800 dark:text-slate-100 truncate">
-              เกณฑ์คุณสมบัติลูกค้า & ช่องทางการขาย
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm sm:text-base font-extrabold text-slate-800 dark:text-slate-100">
+              <MarqueeText>เกณฑ์คุณสมบัติลูกค้า & ช่องทางการขาย</MarqueeText>
             </h2>
-            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
-              ตารางเงื่อนไขการรับพิจารณาตามกลุ่มรถ และเกณฑ์พิเศษกรณีลูกค้า ACE
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+              <MarqueeText>ตารางเงื่อนไขการรับพิจารณาตามกลุ่มรถ และเกณฑ์พิเศษกรณีลูกค้า ACE</MarqueeText>
             </p>
           </div>
         </div>

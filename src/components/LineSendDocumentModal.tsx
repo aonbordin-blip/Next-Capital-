@@ -20,6 +20,7 @@ import { SavedCaseRecord } from '../types';
 import { useModalTransition } from '../hooks/useModalTransition';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { triggerHaptic } from '../utils/haptics';
+import { MarqueeText } from './MarqueeText';
 import {
   findCaseLinkedToLineUserId,
   getCustomerDisplayName,
@@ -400,17 +401,19 @@ export const LineSendDocumentModal: React.FC<Props> = ({
       >
         {/* Header */}
         <div className="shrink-0 px-4 sm:px-5 py-3.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center shrink-0">
               <MessageCircle className="w-5 h-5 text-white" />
             </div>
-            <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-black truncate">
-                ส่งเอกสารเข้า LINE OA
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm sm:text-base font-black">
+                <MarqueeText>ส่งเอกสารเข้า LINE OA</MarqueeText>
               </h3>
-              <p className="text-[11px] text-emerald-100 truncate">
-                {docTitle}
-                {docNumber ? ` • ${docNumber}` : ''}
+              <p className="text-[11px] text-emerald-100">
+                <MarqueeText>
+                  {docTitle}
+                  {docNumber ? ` • ${docNumber}` : ''}
+                </MarqueeText>
               </p>
             </div>
           </div>
@@ -509,7 +512,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
               }`}
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">ส่งการ์ด LINE Flex</span>
+              <MarqueeText fitContent>ส่งการ์ด LINE Flex</MarqueeText>
             </button>
             <button
               type="button"
@@ -518,14 +521,14 @@ export const LineSendDocumentModal: React.FC<Props> = ({
                 setSendMode('image_and_flex');
                 if (!hasEditedNote) setCustomNote(buildDefaultDocumentNoteText(docType, details));
               }}
-              className={`py-2 px-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              className={`py-2 px-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer min-w-0 ${
                 sendMode === 'image_and_flex'
                   ? 'bg-white text-emerald-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <FileImage className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">ส่งรูปเอกสาร + การ์ด</span>
+              <MarqueeText fitContent>ส่งรูปเอกสาร + การ์ด</MarqueeText>
             </button>
           </div>
 
@@ -938,15 +941,15 @@ export const LineSendDocumentModal: React.FC<Props> = ({
                       LINE
                     </div>
                   )}
-                  <div className="min-w-0">
-                    <div className="text-xs font-black text-slate-900 truncate flex items-center gap-1.5">
-                      <span className="truncate">{effectiveDisplayName}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-black text-slate-900 flex items-center gap-1.5 min-w-0">
+                      <MarqueeText fitContent className="min-w-0 flex-1">{effectiveDisplayName}</MarqueeText>
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0">
                         {isUsingCaseLinked ? 'ผูกกับเคสแล้ว' : 'เลือกผู้รับแล้ว'}
                       </span>
                     </div>
                     <div className="text-[10.5px] font-mono text-slate-500">
-                      ID: {maskLineUserId(effectiveRecipientId)}
+                      <MarqueeText>ID: {maskLineUserId(effectiveRecipientId)}</MarqueeText>
                     </div>
                   </div>
                 </div>
@@ -1099,12 +1102,12 @@ export const LineSendDocumentModal: React.FC<Props> = ({
                                 {c.displayName.slice(0, 2)}
                               </div>
                             )}
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold text-slate-900 truncate">
-                                {c.displayName}
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-bold text-slate-900">
+                                <MarqueeText>{c.displayName}</MarqueeText>
                               </div>
-                              <div className="text-[10.5px] text-slate-500 truncate">
-                                {c.lastMessageText || maskLineUserId(c.userId)}
+                              <div className="text-[10.5px] text-slate-500">
+                                <MarqueeText>{c.lastMessageText || maskLineUserId(c.userId)}</MarqueeText>
                               </div>
                             </div>
                           </div>

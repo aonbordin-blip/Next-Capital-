@@ -507,11 +507,11 @@ export const GasolineAllowanceCard: React.FC<GasolineAllowanceCardProps> = ({
                       : 'hover:bg-sky-50/70 dark:hover:bg-slate-800/70 text-slate-700 dark:text-slate-200'
                   }`}
                 >
-                  <span className="flex items-center gap-1.5 min-w-0">
+                  <span className="flex items-center gap-1.5 min-w-0 flex-1">
                     {isCurrent && (
                       <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
                     )}
-                    <span className="truncate">{tier.rangeLabel}</span>
+                    <MarqueeText fitContent className="min-w-0 flex-1">{tier.rangeLabel}</MarqueeText>
                     {isCurrent && (
                       <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500 text-white font-bold shrink-0">
                         ปัจจุบัน

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { MarqueeText } from './MarqueeText';
 
 function formatTenureThai(totalMonths: number, compact = false): string {
   const safe = Math.max(0, Math.round(totalMonths));
@@ -126,10 +127,12 @@ export const YearsMonthsInput: React.FC<YearsMonthsInputProps> = ({
 
   return (
     <div>
-      <div className="flex items-center justify-between gap-1.5 mb-1">
-        <label className="text-[10px] text-slate-600 dark:text-slate-300 font-medium truncate">
-          {label}{' '}
-          <span className="text-[9px] text-slate-400">({criteriaHint})</span>
+      <div className="flex items-center justify-between gap-1.5 mb-1 min-w-0">
+        <label className="text-[10px] text-slate-600 dark:text-slate-300 font-medium min-w-0 flex-1">
+          <MarqueeText>
+            {label}{' '}
+            <span className="text-[9px] text-slate-400">({criteriaHint})</span>
+          </MarqueeText>
         </label>
         {summaryLabel && (
           <span className={`text-[9.5px] font-bold shrink-0 ${summaryBadgeClass}`}>

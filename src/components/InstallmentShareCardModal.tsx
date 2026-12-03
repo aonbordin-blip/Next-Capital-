@@ -14,6 +14,7 @@ import { NextCapitalLogo } from './NextCapitalLogo';
 import { downloadElementAsImage, generateElementPngBlob } from '../utils/exportImage';
 import { triggerHaptic } from '../utils/haptics';
 import { useModalTransition } from '../hooks/useModalTransition';
+import { MarqueeText } from './MarqueeText';
 
 type CardThemeKey = 'ocean' | 'midnight' | 'bright';
 
@@ -955,17 +956,17 @@ export const InstallmentShareCardModal: React.FC<Props> = ({
 
         {/* Header */}
         <div className="p-3.5 sm:p-4 border-b border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between gap-2 bg-gradient-to-b from-sky-50/80 to-white dark:from-slate-900 dark:to-slate-900 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-sky-600 via-blue-700 to-cyan-600 text-white flex items-center justify-center shadow-md shadow-sky-600/20 shrink-0">
               <ImageIcon className="w-4.5 h-4.5 text-white" />
             </div>
-            <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-100 truncate flex items-center gap-1.5">
-                <span>การ์ดสรุปค่างวด (รูปภาพ HD)</span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-100 flex items-center gap-1.5 min-w-0">
+                <MarqueeText fitContent className="min-w-0 flex-1">การ์ดสรุปค่างวด (รูปภาพ HD)</MarqueeText>
                 <Sparkles className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />
               </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                เลือกสไตล์การ์ด แล้วกดแชร์เข้า LINE หรือบันทึกรูปภาพได้ทันที
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <MarqueeText>เลือกสไตล์การ์ด แล้วกดแชร์เข้า LINE หรือบันทึกรูปภาพได้ทันที</MarqueeText>
               </p>
             </div>
           </div>
