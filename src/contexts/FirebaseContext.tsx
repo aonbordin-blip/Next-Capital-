@@ -14,11 +14,13 @@ import {
   pushLocalDvRequestsToCloud,
   subscribeUserCases,
   subscribeUserDvRequests,
+  subscribeUserLineContacts,
   updateUserProfilePrefs,
   upsertCloudCases,
   upsertCloudDvRequest,
   UserProfilePrefs,
 } from '../utils/cloudSync';
+import { fetchLineOaContacts, fetchLineOaStatus } from '../utils/lineOaClient';
 import {
   registerCloudSyncBridge,
   resetCloudSyncTracking,
@@ -117,6 +119,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const activeUserRef = useRef<User | null>(null);
   const unsubscribeCasesRef = useRef<(() => void) | null>(null);
   const unsubscribeDvRequestsRef = useRef<(() => void) | null>(null);
+  const unsubscribeLineContactsRef = useRef<(() => void) | null>(null);
 
   const attachBridgeAndSubscription = useCallback(
     async (targetUser: User, forceTokenRefresh = false) => {
@@ -208,6 +211,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         unsubscribeDvRequestsRef.current();
         unsubscribeDvRequestsRef.current = null;
       }
+      if (unsubscribeLineContactsRef.current) {
+        unsubscribeLineContactsRef.current();
+        unsubscribeLineContactsRef.current = null;
+      }
 
       // Attach real-time RTDB listener (only when auth is ready & authenticated)
       unsubscribeCasesRef.current = subscribeUserCases(
@@ -243,6 +250,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       );
 
+      unsubscribeLineContactsRef.current = subscribeUserLineContacts(targetUser, () => {});
+
       if (pushErr) {
         throw pushErr;
       }
@@ -261,6 +270,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (unsubscribeDvRequestsRef.current) {
         unsubscribeDvRequestsRef.current();
         unsubscribeDvRequestsRef.current = null;
+      }
+      if (unsubscribeLineContactsRef.current) {
+        unsubscribeLineContactsRef.current();
+        unsubscribeLineContactsRef.current = null;
       }
       cloudCreatedAtMapRef.current.clear();
       cloudRecordCreatedAtMapRef.current.clear();
@@ -314,9 +327,67 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         unsubscribeDvRequestsRef.current();
         unsubscribeDvRequestsRef.current = null;
       }
+      if (unsubscribeLineContactsRef.current) {
+        unsubscribeLineContactsRef.current();
+        unsubscribeLineContactsRef.current = null;
+      }
       registerCloudSyncBridge(null);
     };
   }, [attachBridgeAndSubscription]);
+
+  // Background capture & server re-hydration for LINE OA contacts while admin has app open
+  useEffect(() => {
+    if (!user || !user.emailVerified) return;
+    let cancelled = false;
+    let isEligibleAdmin: boolean | null = null;
+    let lastSyncedAtMs = 0;
+
+    const runLineBackgroundSync = async (force = false) => {
+      if (cancelled) return;
+      if (!force && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (!force && now - lastSyncedAtMs < 15000) return;
+
+      if (isEligibleAdmin === null) {
+        try {
+          const st = await fetchLineOaStatus();
+          if (cancelled) return;
+          isEligibleAdmin = Boolean(st.configured && st.isAdmin);
+        } catch {
+          return;
+        }
+      }
+      if (!isEligibleAdmin) return;
+
+      lastSyncedAtMs = Date.now();
+      try {
+        await fetchLineOaContacts();
+      } catch {
+        // non-fatal background sync
+      }
+    };
+
+    void runLineBackgroundSync(true);
+
+    const intervalId = window.setInterval(() => {
+      void runLineBackgroundSync(false);
+    }, 45000);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void runLineBackgroundSync(false);
+      }
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [user?.uid, user?.emailVerified]);
 
   const signInWithGoogle = useCallback(async (): Promise<boolean> => {
     setIsSigningIn(true);
@@ -385,6 +456,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (unsubscribeDvRequestsRef.current) {
       unsubscribeDvRequestsRef.current();
       unsubscribeDvRequestsRef.current = null;
+    }
+    if (unsubscribeLineContactsRef.current) {
+      unsubscribeLineContactsRef.current();
+      unsubscribeLineContactsRef.current = null;
     }
     registerCloudSyncBridge(null);
     resetCloudSyncTracking();

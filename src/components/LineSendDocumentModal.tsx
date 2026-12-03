@@ -28,6 +28,10 @@ import {
   updateCaseLineNotified,
 } from '../utils/savedCasesStorage';
 import {
+  getLocalLineContacts,
+  LINE_CONTACTS_UPDATED_EVENT,
+} from '../utils/lineContactsStorage';
+import {
   buildDefaultDocumentNoteText,
   fetchLineOaContacts,
   fetchLineOaStatus,
@@ -92,7 +96,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
   const { user, isSigningIn, signInWithGoogle, signOut } = useFirebase();
 
   const [status, setStatus] = useState<LineOaStatus | null>(null);
-  const [contacts, setContacts] = useState<LineOaContactRecord[]>([]);
+  const [contacts, setContacts] = useState<LineOaContactRecord[]>(() => getLocalLineContacts());
   const [isLoadingContacts, setIsLoadingContacts] = useState(false);
   const [contactsError, setContactsError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -156,9 +160,18 @@ export const LineSendDocumentModal: React.FC<Props> = ({
   useEffect(() => {
     if (!isOpen) return;
     const handleSynced = () => setCasesRevision((v) => v + 1);
+    const handleContactsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<LineOaContactRecord[]>).detail;
+      if (Array.isArray(detail)) {
+        setContacts(detail);
+        setCasesRevision((v) => v + 1);
+      }
+    };
     window.addEventListener('ncap-cases-synced', handleSynced);
+    window.addEventListener(LINE_CONTACTS_UPDATED_EVENT, handleContactsUpdated);
     return () => {
       window.removeEventListener('ncap-cases-synced', handleSynced);
+      window.removeEventListener(LINE_CONTACTS_UPDATED_EVENT, handleContactsUpdated);
     };
   }, [isOpen]);
 
@@ -187,7 +200,12 @@ export const LineSendDocumentModal: React.FC<Props> = ({
       setContacts(list);
       setCasesRevision((v) => v + 1);
     } catch (err) {
-      setContacts([]);
+      const cached = getLocalLineContacts();
+      if (cached.length > 0) {
+        setContacts(cached);
+      } else {
+        setContacts([]);
+      }
       setContactsError(
         err instanceof Error ? err.message : 'ไม่สามารถโหลดรายชื่อผู้ติดต่อ LINE OA ได้'
       );

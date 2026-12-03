@@ -7,6 +7,18 @@ import {
   getCustomerDisplayName,
   updateCaseLineNotified,
 } from './savedCasesStorage';
+import {
+  areLineContactListsEqual,
+  getLocalDeletedLineContacts,
+  getLocalLineContacts,
+  LineDeletedMap,
+  markLocalLineContactDeleted,
+  mergeDeletedMaps,
+  mergeLineContactLists,
+  persistLocalDeletedLineContacts,
+  persistLocalLineContacts,
+} from './lineContactsStorage';
+import { syncLineContactsWithRtdb } from './cloudSync';
 
 export type LineNotifyType =
   | 'payment_reminder'
@@ -388,6 +400,38 @@ export function filterUnlinkedLineContacts(
   return Array.from(byId.values()).sort((a, b) => b.lastInteractionAt - a.lastInteractionAt);
 }
 
+let lastFollowersApiSupported: boolean | null = null;
+
+export function getLastFollowersApiSupported(): boolean | null {
+  return lastFollowersApiSupported;
+}
+
+async function pushContactsToServerCache(
+  headers: Record<string, string>,
+  contacts: LineOaContactRecord[],
+  deletedIds: LineDeletedMap
+): Promise<LineOaContactRecord[] | null> {
+  try {
+    const res = await fetch('/api/line/contacts/sync', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ contacts, deletedIds }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      ok?: boolean;
+      contacts?: LineOaContactRecord[];
+      followersApiSupported?: boolean | null;
+    };
+    if (typeof data.followersApiSupported === 'boolean' || data.followersApiSupported === null) {
+      lastFollowersApiSupported = data.followersApiSupported;
+    }
+    return data.ok && Array.isArray(data.contacts) ? data.contacts : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchLineOaContacts(): Promise<LineOaContactRecord[]> {
   const headers = await getAuthHeaders();
   const res = await fetch('/api/line/contacts', {
@@ -397,12 +441,107 @@ export async function fetchLineOaContacts(): Promise<LineOaContactRecord[]> {
   const data = (await res.json()) as {
     ok?: boolean;
     contacts?: LineOaContactRecord[];
+    deletedIds?: LineDeletedMap;
+    followersApiSupported?: boolean | null;
     error?: string;
   };
   if (!res.ok || !data.ok) {
     throw new Error(data?.error || 'ไม่สามารถโหลดรายชื่อผู้ติดต่อ LINE OA ได้');
   }
-  return Array.isArray(data.contacts) ? data.contacts : [];
+
+  if (typeof data.followersApiSupported === 'boolean' || data.followersApiSupported === null) {
+    lastFollowersApiSupported = data.followersApiSupported;
+  }
+
+  const serverContacts = Array.isArray(data.contacts) ? data.contacts : [];
+  const serverDeleted = data.deletedIds || {};
+  const currentUser = auth.currentUser;
+
+  let mergedContacts: LineOaContactRecord[];
+  let mergedDeleted: LineDeletedMap;
+
+  if (currentUser && currentUser.emailVerified) {
+    const rtdbSynced = await syncLineContactsWithRtdb(currentUser, serverContacts, serverDeleted);
+    mergedContacts = rtdbSynced.contacts;
+    mergedDeleted = rtdbSynced.deletedMap;
+  } else {
+    mergedDeleted = mergeDeletedMaps(getLocalDeletedLineContacts(), serverDeleted);
+    mergedContacts = mergeLineContactLists([getLocalLineContacts(), serverContacts], mergedDeleted);
+    persistLocalDeletedLineContacts(mergedDeleted);
+    persistLocalLineContacts(mergedContacts);
+  }
+
+  // Re-hydrate server cache cleanly if Cloud Run container restarted or lagged behind Firebase/local cache
+  const serverNeedsHydration =
+    !areLineContactListsEqual(serverContacts, mergedContacts) ||
+    Object.keys(mergedDeleted).some((uid) => (serverDeleted[uid] || 0) < mergedDeleted[uid]);
+
+  if (serverNeedsHydration && (mergedContacts.length > 0 || Object.keys(mergedDeleted).length > 0)) {
+    const syncedBack = await pushContactsToServerCache(headers, mergedContacts, mergedDeleted);
+    if (syncedBack && syncedBack.length > 0) {
+      mergedContacts = syncedBack;
+      if (currentUser && currentUser.emailVerified) {
+        const finalSync = await syncLineContactsWithRtdb(currentUser, syncedBack, mergedDeleted);
+        mergedContacts = finalSync.contacts;
+      } else {
+        persistLocalLineContacts(syncedBack);
+      }
+    }
+  }
+
+  return mergedContacts;
+}
+
+export async function syncLineOaFollowers(): Promise<{
+  followersApiSupported: boolean;
+  addedCount: number;
+  totalFollowers: number;
+  contacts: LineOaContactRecord[];
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/line/sync-followers', {
+    method: 'POST',
+    headers,
+  });
+  const data = (await res.json()) as {
+    ok?: boolean;
+    followersApiSupported?: boolean;
+    addedCount?: number;
+    totalFollowers?: number;
+    contacts?: LineOaContactRecord[];
+    error?: string;
+  };
+  if (!res.ok || !data.ok) {
+    throw new Error(data?.error || 'ไม่สามารถซิงค์รายชื่อผู้ติดตาม LINE OA ได้');
+  }
+
+  const supported = Boolean(data.followersApiSupported);
+  lastFollowersApiSupported = supported;
+
+  const serverContacts = Array.isArray(data.contacts) ? data.contacts : [];
+  const currentUser = auth.currentUser;
+  let finalContacts = serverContacts;
+
+  if (currentUser && currentUser.emailVerified) {
+    const synced = await syncLineContactsWithRtdb(currentUser, serverContacts);
+    finalContacts = synced.contacts;
+    if (!areLineContactListsEqual(serverContacts, finalContacts)) {
+      await pushContactsToServerCache(headers, finalContacts, synced.deletedMap);
+    }
+  } else {
+    finalContacts = mergeLineContactLists(
+      [getLocalLineContacts(), serverContacts],
+      getLocalDeletedLineContacts()
+    );
+    persistLocalLineContacts(finalContacts);
+  }
+
+  return {
+    followersApiSupported: supported,
+    addedCount: Number(data.addedCount) || 0,
+    totalFollowers: Number(data.totalFollowers) || 0,
+    contacts: finalContacts,
+  };
 }
 
 export async function lookupLineOaProfile(lineUserId: string): Promise<LineOaContactRecord> {
@@ -420,12 +559,26 @@ export async function lookupLineOaProfile(lineUserId: string): Promise<LineOaCon
   if (!res.ok || !data.ok || !data.contact) {
     throw new Error(data?.error || 'ไม่พบข้อมูลบัญชี LINE นี้');
   }
+
+  const currentUser = auth.currentUser;
+  if (currentUser && currentUser.emailVerified) {
+    await syncLineContactsWithRtdb(currentUser, [data.contact]);
+  } else {
+    const merged = mergeLineContactLists(
+      [getLocalLineContacts(), [data.contact]],
+      getLocalDeletedLineContacts()
+    );
+    persistLocalLineContacts(merged);
+  }
+
   return data.contact;
 }
 
 export async function deleteLineOaContact(lineUserId: string): Promise<LineOaContactRecord[]> {
+  const cleanId = lineUserId.trim();
+  const nextDeleted = markLocalLineContactDeleted(cleanId, Date.now());
   const headers = await getAuthHeaders();
-  const res = await fetch(`/api/line/contacts/${encodeURIComponent(lineUserId.trim())}`, {
+  const res = await fetch(`/api/line/contacts/${encodeURIComponent(cleanId)}`, {
     method: 'DELETE',
     headers,
   });
@@ -437,7 +590,17 @@ export async function deleteLineOaContact(lineUserId: string): Promise<LineOaCon
   if (!res.ok || !data.ok) {
     throw new Error(data?.error || 'ไม่สามารถลบรายชื่อผู้ติดต่อ LINE ได้');
   }
-  return Array.isArray(data.contacts) ? data.contacts : [];
+
+  const serverContacts = Array.isArray(data.contacts) ? data.contacts : [];
+  const currentUser = auth.currentUser;
+  if (currentUser && currentUser.emailVerified) {
+    const synced = await syncLineContactsWithRtdb(currentUser, serverContacts, nextDeleted);
+    return synced.contacts;
+  }
+
+  const merged = mergeLineContactLists([getLocalLineContacts(), serverContacts], nextDeleted);
+  persistLocalLineContacts(merged);
+  return merged;
 }
 
 export async function sendLineOaMessage(params: {

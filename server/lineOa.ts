@@ -31,8 +31,10 @@ const LINE_API_BASE = 'https://api.line.me/v2/bot';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const CONTACTS_FILE_PATH = path.resolve(DATA_DIR, 'line-contacts.json');
+const DELETED_FILE_PATH = path.resolve(DATA_DIR, 'line-deleted.json');
 const DOCS_DIR = path.resolve(DATA_DIR, 'line-docs');
 const DOC_IMAGE_TTL_MS = 24 * 60 * 60 * 1000;
+const LINE_FOLLOWER_SYNC_CAP = 150;
 
 export interface LineOaContactRecord {
   userId: string;
@@ -185,6 +187,10 @@ function formatBahtDecimal(val?: unknown): string {
 
 let contactsLoaded = false;
 let contactsCache: LineOaContactRecord[] = [];
+let deletedLoaded = false;
+let deletedMapCache: Record<string, number> = {};
+let followersApiSupportedCache: boolean | null = null;
+let followersAutoSyncedOnBoot = false;
 let writeQueue: Promise<void> = Promise.resolve();
 
 function ensureConfinedDataPath(targetFile: string): string {
@@ -363,6 +369,73 @@ function createLineRateLimiter(options: {
   };
 }
 
+function sanitizeContactInput(raw: unknown): LineOaContactRecord | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const item = raw as Record<string, unknown>;
+  if (!isValidLineUserId(item.userId)) return null;
+  const userId = item.userId.trim();
+  const displayName = cleanSingleLine(item.displayName, 120) || 'ลูกค้า LINE OA';
+  const pictureUrl = sanitizeLinePictureUrl(item.pictureUrl);
+  const statusMessage = cleanSingleLine(item.statusMessage, 200);
+  const lastMessageText = cleanSingleLine(item.lastMessageText, 240);
+  const lastEventType: LineOaContactRecord['lastEventType'] =
+    item.lastEventType === 'follow' ||
+    item.lastEventType === 'unfollow' ||
+    item.lastEventType === 'manual'
+      ? item.lastEventType
+      : 'message';
+  const lastInteractionAt =
+    typeof item.lastInteractionAt === 'number' &&
+    Number.isFinite(item.lastInteractionAt) &&
+    item.lastInteractionAt > 0
+      ? Math.round(item.lastInteractionAt)
+      : Date.now();
+  return {
+    userId,
+    displayName,
+    ...(pictureUrl ? { pictureUrl } : {}),
+    ...(statusMessage ? { statusMessage } : {}),
+    ...(lastMessageText ? { lastMessageText } : {}),
+    lastEventType,
+    lastInteractionAt,
+    isFollowing: item.isFollowing !== false,
+  };
+}
+
+function sanitizeDeletedMapInput(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const entries = Object.entries(raw as Record<string, unknown>)
+    .filter(([uid, ts]) => isValidLineUserId(uid) && typeof ts === 'number' && Number.isFinite(ts) && ts > 0)
+    .sort((a, b) => Number(b[1]) - Number(a[1]))
+    .slice(0, 500);
+  for (const [uid, ts] of entries) {
+    out[uid.trim()] = Math.round(Number(ts));
+  }
+  return out;
+}
+
+async function loadDeletedOnce(): Promise<Record<string, number>> {
+  if (deletedLoaded) return deletedMapCache;
+  try {
+    const safePath = ensureConfinedDataPath(DELETED_FILE_PATH);
+    const raw = await fs.promises.readFile(safePath, 'utf8');
+    deletedMapCache = sanitizeDeletedMapInput(JSON.parse(raw));
+  } catch {
+    deletedMapCache = {};
+  }
+  deletedLoaded = true;
+  return deletedMapCache;
+}
+
+async function saveDeletedAtomic(nextMap: Record<string, number>): Promise<void> {
+  const safePath = ensureConfinedDataPath(DELETED_FILE_PATH);
+  const tmpPath = ensureConfinedDataPath(path.join(DATA_DIR, `line-deleted.${process.pid}.tmp`));
+  await fs.promises.mkdir(DATA_DIR, { recursive: true });
+  await fs.promises.writeFile(tmpPath, JSON.stringify(nextMap, null, 2), 'utf8');
+  await fs.promises.rename(tmpPath, safePath);
+}
+
 async function loadContactsOnce(): Promise<LineOaContactRecord[]> {
   if (contactsLoaded) return contactsCache;
   try {
@@ -371,32 +444,8 @@ async function loadContactsOnce(): Promise<LineOaContactRecord[]> {
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
       contactsCache = parsed
-        .filter((item): item is LineOaContactRecord => Boolean(item && isValidLineUserId(item.userId)))
-        .map((item) => ({
-          userId: item.userId.trim(),
-          displayName: cleanSingleLine(item.displayName, 120) || 'ลูกค้า LINE OA',
-          ...(sanitizeLinePictureUrl(item.pictureUrl)
-            ? { pictureUrl: sanitizeLinePictureUrl(item.pictureUrl) }
-            : {}),
-          ...(cleanSingleLine(item.statusMessage, 200)
-            ? { statusMessage: cleanSingleLine(item.statusMessage, 200) }
-            : {}),
-          ...(cleanSingleLine(item.lastMessageText, 240)
-            ? { lastMessageText: cleanSingleLine(item.lastMessageText, 240) }
-            : {}),
-          lastEventType: (
-            item.lastEventType === 'follow' ||
-            item.lastEventType === 'unfollow' ||
-            item.lastEventType === 'manual'
-              ? item.lastEventType
-              : 'message'
-          ) as LineOaContactRecord['lastEventType'],
-          lastInteractionAt:
-            typeof item.lastInteractionAt === 'number' && Number.isFinite(item.lastInteractionAt)
-              ? item.lastInteractionAt
-              : Date.now(),
-          isFollowing: item.isFollowing !== false,
-        }))
+        .map(sanitizeContactInput)
+        .filter((item): item is LineOaContactRecord => item !== null)
         .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
         .slice(0, 500);
     }
@@ -415,20 +464,36 @@ async function saveContactsAtomic(nextList: LineOaContactRecord[]): Promise<void
   await fs.promises.rename(tmpPath, safePath);
 }
 
+function mergeTwoContacts(a: LineOaContactRecord, b: LineOaContactRecord): LineOaContactRecord {
+  const newer = a.lastInteractionAt >= b.lastInteractionAt ? a : b;
+  const older = newer === a ? b : a;
+  return {
+    userId: newer.userId,
+    displayName:
+      newer.displayName && newer.displayName !== 'ลูกค้า LINE OA'
+        ? newer.displayName
+        : older.displayName || 'ลูกค้า LINE OA',
+    pictureUrl: newer.pictureUrl || older.pictureUrl,
+    statusMessage: newer.statusMessage ?? older.statusMessage,
+    lastMessageText: newer.lastMessageText ?? older.lastMessageText,
+    lastEventType: newer.lastEventType,
+    lastInteractionAt: Math.max(newer.lastInteractionAt, older.lastInteractionAt),
+    isFollowing: newer.isFollowing,
+  };
+}
+
 async function upsertContact(record: LineOaContactRecord): Promise<LineOaContactRecord[]> {
   writeQueue = writeQueue.then(async () => {
     const existing = await loadContactsOnce();
+    const deletedMap = await loadDeletedOnce();
     const prev = existing.find((c) => c.userId === record.userId);
-    const merged: LineOaContactRecord = {
-      userId: record.userId,
-      displayName: record.displayName || prev?.displayName || 'ลูกค้า LINE OA',
-      pictureUrl: record.pictureUrl || prev?.pictureUrl,
-      statusMessage: record.statusMessage ?? prev?.statusMessage,
-      lastMessageText: record.lastMessageText ?? prev?.lastMessageText,
-      lastEventType: record.lastEventType,
-      lastInteractionAt: record.lastInteractionAt,
-      isFollowing: record.isFollowing,
-    };
+    const merged: LineOaContactRecord = prev ? mergeTwoContacts(prev, record) : record;
+    // If customer interacted again after being deleted, clear deletion flag
+    if (deletedMap[record.userId] && merged.lastInteractionAt > deletedMap[record.userId]) {
+      delete deletedMap[record.userId];
+      deletedMapCache = deletedMap;
+      await saveDeletedAtomic(deletedMapCache).catch(() => {});
+    }
     const filtered = existing.filter((c) => c.userId !== record.userId);
     contactsCache = [merged, ...filtered]
       .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
@@ -439,11 +504,69 @@ async function upsertContact(record: LineOaContactRecord): Promise<LineOaContact
   return contactsCache;
 }
 
+async function mergeContactsBatch(
+  incomingContacts: LineOaContactRecord[],
+  incomingDeleted?: Record<string, number>
+): Promise<{ contacts: LineOaContactRecord[]; deletedIds: Record<string, number> }> {
+  writeQueue = writeQueue.then(async () => {
+    const existing = await loadContactsOnce();
+    const existingDeleted = await loadDeletedOnce();
+
+    const nextDeleted: Record<string, number> = { ...existingDeleted };
+    if (incomingDeleted) {
+      for (const [uid, ts] of Object.entries(incomingDeleted)) {
+        if (!isValidLineUserId(uid) || typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) continue;
+        const cleanId = uid.trim();
+        nextDeleted[cleanId] = Math.max(nextDeleted[cleanId] || 0, Math.round(ts));
+      }
+    }
+
+    const byId = new Map<string, LineOaContactRecord>();
+    for (const c of existing) {
+      byId.set(c.userId, c);
+    }
+    for (const c of incomingContacts) {
+      const prev = byId.get(c.userId);
+      byId.set(c.userId, prev ? mergeTwoContacts(prev, c) : c);
+    }
+
+    const nextList: LineOaContactRecord[] = [];
+    for (const c of byId.values()) {
+      const deletedAt = nextDeleted[c.userId] || 0;
+      if (deletedAt > 0 && c.lastInteractionAt <= deletedAt) {
+        continue;
+      }
+      if (deletedAt > 0 && c.lastInteractionAt > deletedAt) {
+        delete nextDeleted[c.userId];
+      }
+      nextList.push(c);
+    }
+
+    contactsCache = nextList
+      .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
+      .slice(0, 500);
+    deletedMapCache = sanitizeDeletedMapInput(nextDeleted);
+
+    await Promise.all([
+      saveContactsAtomic(contactsCache),
+      saveDeletedAtomic(deletedMapCache),
+    ]);
+  });
+  await writeQueue;
+  return { contacts: contactsCache, deletedIds: deletedMapCache };
+}
+
 async function deleteContactById(userId: string): Promise<LineOaContactRecord[]> {
   writeQueue = writeQueue.then(async () => {
     const existing = await loadContactsOnce();
+    const deletedMap = await loadDeletedOnce();
+    deletedMap[userId] = Date.now();
+    deletedMapCache = sanitizeDeletedMapInput(deletedMap);
     contactsCache = existing.filter((c) => c.userId !== userId);
-    await saveContactsAtomic(contactsCache);
+    await Promise.all([
+      saveContactsAtomic(contactsCache),
+      saveDeletedAtomic(deletedMapCache),
+    ]);
   });
   await writeQueue;
   return contactsCache;
@@ -2139,17 +2262,222 @@ export function registerLineApiRoutes(app: Express): void {
     });
   });
 
-  // Protected: List contacts captured by Webhook
+  // Protected: List contacts captured by Webhook (+ auto-recover Verified/Premium followers on cold start)
+  async function syncLineFollowersFromApi(token: string): Promise<{
+    followersApiSupported: boolean;
+    addedCount: number;
+    totalFollowers: number;
+    contacts: LineOaContactRecord[];
+    error?: string;
+  }> {
+    const existing = await loadContactsOnce();
+    const deletedMap = await loadDeletedOnce();
+
+    if (!token) {
+      return {
+        followersApiSupported: false,
+        addedCount: 0,
+        totalFollowers: 0,
+        contacts: existing,
+        error: 'ยังไม่ได้ตั้งค่า LINE_CHANNEL_ACCESS_TOKEN',
+      };
+    }
+
+    const followerIds: string[] = [];
+    let nextCursor: string | undefined = undefined;
+    let pages = 0;
+
+    while (followerIds.length < LINE_FOLLOWER_SYNC_CAP && pages < 3) {
+      pages += 1;
+      const url = new URL(`${LINE_API_BASE}/followers/ids`);
+      url.searchParams.set('limit', '100');
+      if (nextCursor) {
+        url.searchParams.set('start', nextCursor);
+      }
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      let res: globalThis.Response;
+      try {
+        res = await fetch(url.toString(), {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          signal: controller.signal,
+        });
+      } catch {
+        clearTimeout(timeout);
+        return {
+          followersApiSupported: followersApiSupportedCache ?? true,
+          addedCount: 0,
+          totalFollowers: followerIds.length,
+          contacts: existing,
+          error: 'หมดเวลาการเชื่อมต่อ LINE API เพื่อดึงรายชื่อผู้ติดตาม',
+        };
+      }
+      clearTimeout(timeout);
+
+      if (res.status === 403) {
+        followersApiSupportedCache = false;
+        return {
+          followersApiSupported: false,
+          addedCount: 0,
+          totalFollowers: 0,
+          contacts: existing,
+        };
+      }
+
+      if (!res.ok) {
+        return {
+          followersApiSupported: followersApiSupportedCache ?? true,
+          addedCount: 0,
+          totalFollowers: followerIds.length,
+          contacts: existing,
+          error:
+            res.status === 401
+              ? 'LINE Channel Access Token ไม่ถูกต้องหรือหมดอายุ'
+              : `ไม่สามารถดึงรายชื่อผู้ติดตามจาก LINE ได้ (${res.status})`,
+        };
+      }
+
+      followersApiSupportedCache = true;
+      const json = (await res.json()) as { userIds?: unknown; next?: unknown };
+      if (Array.isArray(json.userIds)) {
+        for (const rawUid of json.userIds) {
+          if (isValidLineUserId(rawUid)) {
+            followerIds.push(rawUid.trim());
+          }
+          if (followerIds.length >= LINE_FOLLOWER_SYNC_CAP) break;
+        }
+      }
+      nextCursor = typeof json.next === 'string' && json.next.trim() ? json.next.trim() : undefined;
+      if (!nextCursor) break;
+    }
+
+    const existingSet = new Set(existing.map((c) => c.userId));
+    const missingIds = followerIds.filter((uid) => !existingSet.has(uid) && !deletedMap[uid]);
+
+    const fetchedContacts: LineOaContactRecord[] = [];
+    const nowBase = Date.now();
+    const CONCURRENCY = 5;
+    for (let i = 0; i < missingIds.length; i += CONCURRENCY) {
+      const chunk = missingIds.slice(i, i + CONCURRENCY);
+      const profiles = await Promise.all(chunk.map((uid) => fetchLineUserProfile(uid, token)));
+      for (let j = 0; j < chunk.length; j += 1) {
+        const uid = chunk[j];
+        const profile = profiles[j];
+        if (!profile) continue;
+        fetchedContacts.push({
+          userId: uid,
+          displayName: cleanSingleLine(profile.displayName, 120) || 'ลูกค้า LINE OA',
+          pictureUrl: sanitizeLinePictureUrl(profile.pictureUrl),
+          statusMessage: cleanSingleLine(profile.statusMessage, 200) || undefined,
+          lastEventType: 'follow',
+          lastMessageText: 'ผู้ติดตาม LINE OA (ซิงค์อัตโนมัติ)',
+          lastInteractionAt: nowBase - (i + j),
+          isFollowing: true,
+        });
+      }
+    }
+
+    if (fetchedContacts.length > 0) {
+      const mergedRes = await mergeContactsBatch(fetchedContacts);
+      return {
+        followersApiSupported: true,
+        addedCount: fetchedContacts.length,
+        totalFollowers: followerIds.length,
+        contacts: mergedRes.contacts,
+      };
+    }
+
+    return {
+      followersApiSupported: true,
+      addedCount: 0,
+      totalFollowers: followerIds.length,
+      contacts: existing,
+    };
+  }
+
   app.get('/api/line/contacts', lineAdminRateLimit, requireVerifiedFirebaseUser, async (_req, res) => {
     try {
-      const contacts = await loadContactsOnce();
+      let contacts = await loadContactsOnce();
+      const deletedIds = await loadDeletedOnce();
+      const { token } = getLineSecrets();
+
+      if (contacts.length === 0 && !followersAutoSyncedOnBoot && token) {
+        followersAutoSyncedOnBoot = true;
+        const syncRes = await syncLineFollowersFromApi(token);
+        contacts = syncRes.contacts;
+      }
+
       res.json({
         ok: true,
         contacts: [...contacts].sort((a, b) => b.lastInteractionAt - a.lastInteractionAt),
+        deletedIds,
+        followersApiSupported: followersApiSupportedCache,
       });
     } catch (err) {
       console.error('[line-contacts] Read error:', err instanceof Error ? err.message : err);
       res.status(500).json({ ok: false, error: 'ไม่สามารถโหลดรายชื่อผู้ติดต่อ LINE OA ได้' });
+    }
+  });
+
+  // Protected: Merge contacts & deletions synced from authenticated Firebase/local backup back onto server
+  app.post('/api/line/contacts/sync', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
+    try {
+      const body = (req.body || {}) as { contacts?: unknown; deletedIds?: unknown };
+      const rawList = Array.isArray(body.contacts) ? body.contacts.slice(0, 400) : [];
+      const sanitizedContacts = rawList
+        .map(sanitizeContactInput)
+        .filter((item): item is LineOaContactRecord => item !== null);
+      const sanitizedDeleted = sanitizeDeletedMapInput(body.deletedIds);
+
+      const merged = await mergeContactsBatch(sanitizedContacts, sanitizedDeleted);
+      res.json({
+        ok: true,
+        contacts: merged.contacts,
+        deletedIds: merged.deletedIds,
+        followersApiSupported: followersApiSupportedCache,
+      });
+    } catch (err) {
+      console.error('[line-contacts-sync] Error:', err instanceof Error ? err.message : err);
+      res.status(500).json({ ok: false, error: 'ไม่สามารถซิงค์รายชื่อผู้ติดต่อ LINE OA ได้' });
+    }
+  });
+
+  // Protected: Sync existing followers directly from LINE Messaging API (Verified / Premium OA)
+  app.post('/api/line/sync-followers', lineAdminRateLimit, requireVerifiedFirebaseUser, async (_req, res) => {
+    try {
+      const { token } = getLineSecrets();
+      if (!token) {
+        res.status(503).json({
+          ok: false,
+          error: 'ยังไม่ได้ตั้งค่าระบบเชื่อมต่อ LINE OA ในเซิร์ฟเวอร์',
+        });
+        return;
+      }
+
+      const result = await syncLineFollowersFromApi(token);
+      if (result.error && result.addedCount === 0) {
+        res.status(502).json({
+          ok: false,
+          followersApiSupported: result.followersApiSupported,
+          error: result.error,
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        followersApiSupported: result.followersApiSupported,
+        addedCount: result.addedCount,
+        totalFollowers: result.totalFollowers,
+        contacts: result.contacts,
+      });
+    } catch (err) {
+      console.error('[line-sync-followers] Error:', err instanceof Error ? err.message : err);
+      res.status(500).json({ ok: false, error: 'ไม่สามารถดึงรายชื่อผู้ติดตามจาก LINE ได้' });
     }
   });
 

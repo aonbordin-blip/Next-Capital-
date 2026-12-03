@@ -21,6 +21,7 @@ import {
   ShieldCheck,
   LogIn,
   RotateCcw,
+  Users,
 } from 'lucide-react';
 import { SavedCaseRecord } from '../types';
 import { useModalTransition } from '../hooks/useModalTransition';
@@ -37,12 +38,17 @@ import {
   updateCaseLineNotified,
 } from '../utils/savedCasesStorage';
 import {
+  getLocalLineContacts,
+  LINE_CONTACTS_UPDATED_EVENT,
+} from '../utils/lineContactsStorage';
+import {
   buildDefaultLineMessageText,
   buildLineNotifyDetailsFromCase,
   deleteLineOaContact,
   fetchLineOaContacts,
   fetchLineOaStatus,
   filterUnlinkedLineContacts,
+  getLastFollowersApiSupported,
   LineNotifyDetails,
   LineNotifyType,
   LineOaContactRecord,
@@ -51,6 +57,7 @@ import {
   REJECTION_REASON_PRESETS,
   resolveCaseBikeModelCode,
   sendLineOaMessage,
+  syncLineOaFollowers,
 } from '../utils/lineOaClient';
 
 interface Props {
@@ -109,8 +116,10 @@ export const LineOaModal: React.FC<Props> = ({
   const [status, setStatus] = useState<LineOaStatus | null>(null);
   const [isLoadingStatus, setIsLoadingStatus] = useState(false);
 
-  const [contacts, setContacts] = useState<LineOaContactRecord[]>([]);
+  const [contacts, setContacts] = useState<LineOaContactRecord[]>(() => getLocalLineContacts());
   const [isLoadingContacts, setIsLoadingContacts] = useState(false);
+  const [isSyncingFollowers, setIsSyncingFollowers] = useState(false);
+  const [followersSyncNote, setFollowersSyncNote] = useState('');
   const [contactsError, setContactsError] = useState('');
   const [contactSearch, setContactSearch] = useState('');
   const [hubFilterMode, setHubFilterMode] = useState<'unlinked' | 'all' | 'linked'>('unlinked');
@@ -152,6 +161,8 @@ export const LineOaModal: React.FC<Props> = ({
     if (typeof window === 'undefined') return '/api/line/webhook';
     return `${window.location.origin}/api/line/webhook`;
   }, []);
+  const isPreviewHost =
+    typeof window !== 'undefined' && window.location.hostname.includes('ais-dev-');
 
   const scheduleSlots = useMemo(() => {
     if (!caseRecord) return [];
@@ -253,7 +264,12 @@ export const LineOaModal: React.FC<Props> = ({
       setContacts(list);
       setCasesRevision((v) => v + 1);
     } catch (err) {
-      setContacts([]);
+      const cached = getLocalLineContacts();
+      if (cached.length > 0) {
+        setContacts(cached);
+      } else {
+        setContacts([]);
+      }
       setContactsError(
         err instanceof Error ? err.message : 'ไม่สามารถโหลดรายชื่อผู้ติดต่อ LINE OA ได้'
       );
@@ -262,16 +278,62 @@ export const LineOaModal: React.FC<Props> = ({
     }
   };
 
+  const handleSyncFollowersFromLine = async () => {
+    if (!user || isSyncingFollowers) return;
+    triggerHaptic('light');
+    setIsSyncingFollowers(true);
+    setContactsError('');
+    setFollowersSyncNote('');
+    try {
+      const res = await syncLineOaFollowers();
+      setContacts(res.contacts);
+      setCasesRevision((v) => v + 1);
+      if (!res.followersApiSupported) {
+        setFollowersSyncNote(
+          'บัญชี LINE OA นี้เป็นบัญชีทั่วไป (ยังไม่รับรองโล่ห์น้ำเงิน/เขียว) LINE จึงปิด API ดึงรายชื่อผู้ติดตามย้อนหลังอัตโนมัติ — ให้ลูกค้าพิมพ์ทัก/ส่งสติกเกอร์มาใหม่ 1 ครั้งหลังเปิด Webhook รายชื่อจะเข้าทันทีและสำรองขึ้น Cloud ให้อัตโนมัติครับ'
+        );
+      } else if (res.addedCount > 0) {
+        triggerHaptic('success');
+        onNotify(`✓ ดึงผู้ติดตามใหม่จาก LINE OA เข้ามาเพิ่ม ${res.addedCount} ราย`);
+      } else {
+        onNotify(`ซิงค์ผู้ติดตาม LINE OA แล้ว (${res.totalFollowers} ราย · ข้อมูลเป็นปัจจุบัน)`);
+      }
+    } catch (err) {
+      triggerHaptic('warning');
+      setContactsError(
+        err instanceof Error ? err.message : 'ไม่สามารถดึงรายชื่อผู้ติดตามจาก LINE OA ได้'
+      );
+    } finally {
+      setIsSyncingFollowers(false);
+    }
+  };
+
   useEffect(() => {
     if (!isOpen) return;
     setContactsError('');
+    setFollowersSyncNote('');
+    if (user) {
+      const cached = getLocalLineContacts();
+      if (cached.length > 0) {
+        setContacts(cached);
+      }
+    }
     setCasesRevision((v) => v + 1);
     void loadServerData();
 
     const handleSynced = () => setCasesRevision((v) => v + 1);
+    const handleLineContactsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<LineOaContactRecord[]>).detail;
+      if (Array.isArray(detail)) {
+        setContacts(detail);
+        setCasesRevision((v) => v + 1);
+      }
+    };
     window.addEventListener('ncap-cases-synced', handleSynced);
+    window.addEventListener(LINE_CONTACTS_UPDATED_EVENT, handleLineContactsUpdated);
     return () => {
       window.removeEventListener('ncap-cases-synced', handleSynced);
+      window.removeEventListener(LINE_CONTACTS_UPDATED_EVENT, handleLineContactsUpdated);
     };
   }, [isOpen, user?.uid]);
 
@@ -950,8 +1012,8 @@ export const LineOaModal: React.FC<Props> = ({
           {(!hasSendContext || activeTab === 'link') && (
             <div className="space-y-3">
               {/* Search & Refresh Row */}
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                <div className="relative flex-1 min-w-[180px]">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
@@ -961,19 +1023,40 @@ export const LineOaModal: React.FC<Props> = ({
                     className="w-full pl-9 pr-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
-                <button
-                  type="button"
-                  disabled={isLoadingContacts}
-                  onClick={() => {
-                    triggerHaptic('light');
-                    void loadServerData();
-                  }}
-                  className="px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingContacts ? 'animate-spin text-emerald-600' : ''}`} />
-                  <span>รีเฟรช</span>
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                  {user && status?.configured && (
+                    <button
+                      type="button"
+                      disabled={isSyncingFollowers || isLoadingContacts}
+                      onClick={() => void handleSyncFollowersFromLine()}
+                      title="ดึงรายชื่อผู้ติดตามจาก LINE Messaging API (สำหรับ OA ที่ยืนยันตัวตนแล้ว)"
+                      className="px-2.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800/80 text-xs font-bold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      <Users className={`w-3.5 h-3.5 ${isSyncingFollowers ? 'animate-pulse' : ''}`} />
+                      <span>{isSyncingFollowers ? 'กำลังซิงค์...' : 'ซิงค์ผู้ติดตาม'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isLoadingContacts}
+                    onClick={() => {
+                      triggerHaptic('light');
+                      void loadServerData();
+                    }}
+                    className="px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isLoadingContacts ? 'animate-spin text-emerald-600' : ''}`} />
+                    <span>รีเฟรช</span>
+                  </button>
+                </div>
               </div>
+
+              {followersSyncNote && (
+                <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-200 text-[11px] font-medium leading-relaxed flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                  <span>{followersSyncNote}</span>
+                </div>
+              )}
 
               {contactsError && (
                 <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center gap-2">
@@ -1190,8 +1273,16 @@ export const LineOaModal: React.FC<Props> = ({
                 </div>
               )}
 
-              <div className="px-3 py-2 rounded-xl bg-sky-50/75 dark:bg-sky-950/35 border border-sky-200/80 dark:border-sky-800/60 text-[10.5px] text-sky-900 dark:text-sky-200 leading-relaxed">
-                💡 <strong>เหตุใดรายชื่อเก่าก่อนหน้าไม่ขึ้น:</strong> LINE จะส่งข้อมูลให้เว็บเฉพาะลูกค้าที่ทักแชท/ส่งสติกเกอร์/แอดเพื่อนเข้ามา <strong>หลังจาก</strong> เปิดใช้งาน Webhook แล้วเท่านั้น — หากลูกค้าเคยทักมาก่อนหน้านั้น ให้ลูกค้าส่งข้อความหรือสติกเกอร์มาใหม่อีก 1 ครั้ง รายชื่อจะเด้งขึ้นมาให้ผูกทันทีครับ
+              <div className="px-3 py-2.5 rounded-xl bg-sky-50/75 dark:bg-sky-950/35 border border-sky-200/80 dark:border-sky-800/60 text-[10.5px] text-sky-900 dark:text-sky-200 leading-relaxed space-y-1">
+                <p>
+                  💡 <strong>ระบบสำรองรายชื่ออัตโนมัติ (Cloud Sync):</strong> รายชื่อที่ระบบรับผ่าน Webhook จะถูกสำรองขึ้น Google Cloud Sync ให้อัตโนมัติแม้ยังไม่กดผูกเคส เพื่อป้องกันรายชื่อหายเมื่อเซิร์ฟเวอร์รีสตาร์ท
+                </p>
+                <p>
+                  • หากไม่มีรายชื่อขึ้น: ตรวจสอบว่า Webhook URL ใน LINE Developers Console ชี้มาที่ลิงก์หลักที่ใช้งานจริง ({isPreviewHost ? 'ตอนนี้คุณเปิดในโหมดทดสอบ Preview — ควรใช้ลิงก์ Publish เป็น Webhook หลัก' : 'ลิงก์ปัจจุบันนี้'}) และให้ลูกค้าส่งข้อความหรือสติกเกอร์มาใหม่อีก 1 ครั้ง รายชื่อจะเด้งขึ้นมาทันทีครับ
+                  {getLastFollowersApiSupported() === false
+                    ? ' (OA บัญชีทั่วไปจะดึงรายชื่อย้อนหลังก่อนช่วงเซิร์ฟเวอร์พักไม่ได้ ต้องรับจากแชท/แอดเพื่อนใหม่)'
+                    : ''}
+                </p>
               </div>
 
               {/* Collapsible Manual User ID Input */}

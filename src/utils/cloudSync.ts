@@ -44,6 +44,20 @@ import {
   sanitizeDvRequestId,
 } from './dvCasesStorage';
 import { sanitizeCustomerPhotoDataUrl } from './thaiIdUtils';
+import type { LineOaContactRecord } from './lineOaClient';
+import {
+  areLineContactListsEqual,
+  emitLineContactsUpdated,
+  getLocalDeletedLineContacts,
+  getLocalLineContacts,
+  LineDeletedMap,
+  mergeDeletedMaps,
+  mergeLineContactLists,
+  persistLocalDeletedLineContacts,
+  persistLocalLineContacts,
+  sanitizeLineContactRecord,
+  sanitizeLineDeletedMap,
+} from './lineContactsStorage';
 
 const VALID_PROPOSAL_KEYS: ProposalKey[] = [
   'small_bike',
@@ -193,7 +207,15 @@ interface RtdbCaseEntry {
   data: Record<string, unknown>;
 }
 
+function isLineContactCacheNode(val: unknown, nodeKey?: string): boolean {
+  if (nodeKey === 'LINE_CONTACTS_CACHE') return true;
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
+  const obj = val as Record<string, unknown>;
+  return obj.recordType === 'line_contact_cache' || obj.id === 'line-contacts-cache';
+}
+
 function isDvRequestNode(val: unknown, nodeKey?: string): boolean {
+  if (isLineContactCacheNode(val, nodeKey)) return false;
   if (typeof nodeKey === 'string' && nodeKey.startsWith('DV - ')) return true;
   if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
   const obj = val as Record<string, unknown>;
@@ -226,7 +248,9 @@ function collectRtdbCaseEntries(rawTree: unknown): RtdbCaseEntry[] {
 
     // 1. Legacy flat structure: users/${userKey}/cases/${caseId}
     if (isCaseObjectNode(level1Val)) {
-      if (isDvRequestNode(level1Val, level1Key)) continue;
+      if (isLineContactCacheNode(level1Val, level1Key) || isDvRequestNode(level1Val, level1Key)) {
+        continue;
+      }
       entries.push({
         caseId: sanitizeCaseId(String(level1Val.id || level1Key)),
         relPath: level1Key,
@@ -242,7 +266,9 @@ function collectRtdbCaseEntries(rawTree: unknown): RtdbCaseEntry[] {
         if (!level2Val || typeof level2Val !== 'object') continue;
         for (const [caseKey, caseVal] of Object.entries(level2Val as Record<string, unknown>)) {
           if (!isCaseObjectNode(caseVal)) continue;
-          if (isDvRequestNode(caseVal, caseKey)) continue;
+          if (isLineContactCacheNode(caseVal, caseKey) || isDvRequestNode(caseVal, caseKey)) {
+            continue;
+          }
           entries.push({
             caseId: sanitizeCaseId(String(caseVal.id || caseKey)),
             relPath: `${level1Key}/${level2Key}/${caseKey}`,
@@ -2121,4 +2147,185 @@ export function subscribeUserDvRequests(
     }
   );
 }
+
+// =========================================================================
+// LINE OA Captured Contacts Backup (Firebase Realtime Database Sync)
+// Stored at `users/${userKey}/cases/2026/01/LINE_CONTACTS_CACHE`
+// strictly adhering to database.rules.json while preserving unlinked contacts
+// across Cloud Run server restarts / deployments / multiple devices.
+// =========================================================================
+
+const LINE_CONTACTS_RTDB_REL_PATH = '2026/01/LINE_CONTACTS_CACHE';
+
+function parseCloudLineContactsCacheNode(rawVal: unknown): {
+  contacts: LineOaContactRecord[];
+  deletedMap: LineDeletedMap;
+} {
+  if (!rawVal || typeof rawVal !== 'object' || Array.isArray(rawVal)) {
+    return { contacts: [], deletedMap: {} };
+  }
+  const obj = rawVal as Record<string, unknown>;
+  const rawContactsMap =
+    obj.contactsMap && typeof obj.contactsMap === 'object' && !Array.isArray(obj.contactsMap)
+      ? Object.values(obj.contactsMap as Record<string, unknown>)
+      : [];
+  const contacts = rawContactsMap
+    .map(sanitizeLineContactRecord)
+    .filter((c): c is LineOaContactRecord => c !== null)
+    .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt);
+
+  const deletedMap = sanitizeLineDeletedMap(obj.deletedMap);
+  return { contacts, deletedMap };
+}
+
+function buildLineContactsCacheRtdbPayload(
+  uid: string,
+  contacts: LineOaContactRecord[],
+  deletedMap: LineDeletedMap
+): Record<string, unknown> {
+  const contactsMap: Record<string, unknown> = {};
+  for (const c of contacts.slice(0, 400)) {
+    const clean = sanitizeLineContactRecord(c);
+    if (!clean) continue;
+    contactsMap[clean.userId] = stripUndefinedDeep({
+      userId: clean.userId,
+      displayName: clean.displayName,
+      ...(clean.pictureUrl ? { pictureUrl: clean.pictureUrl } : {}),
+      ...(clean.statusMessage ? { statusMessage: clean.statusMessage } : {}),
+      ...(clean.lastMessageText ? { lastMessageText: clean.lastMessageText } : {}),
+      lastEventType: clean.lastEventType,
+      lastInteractionAt: clean.lastInteractionAt,
+      isFollowing: clean.isFollowing,
+    });
+  }
+
+  const nowMs = Date.now();
+  return stripUndefinedDeep({
+    ownerUid: uid,
+    id: 'line-contacts-cache',
+    recordType: 'line_contact_cache',
+    caseTitle: 'LINE OA Contacts Cache',
+    proposalKey: 'small_bike',
+    vehiclePrice: 0,
+    term: 1,
+    snapshot: {
+      monthlyInstallment: 0,
+      financeAmount: 0,
+    },
+    recordCreatedAt: 1,
+    recordUpdatedAt: nowMs,
+    contactsMap,
+    deletedMap: sanitizeLineDeletedMap(deletedMap),
+  });
+}
+
+function areDeletedMapsEqual(a: LineDeletedMap, b: LineDeletedMap): boolean {
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const k of keysA) {
+    if (a[k] !== b[k]) return false;
+  }
+  return true;
+}
+
+export async function syncLineContactsWithRtdb(
+  userOrUid: CloudUserIdentity | string,
+  incomingContacts?: LineOaContactRecord[],
+  incomingDeletedMap?: LineDeletedMap
+): Promise<{ contacts: LineOaContactRecord[]; deletedMap: LineDeletedMap }> {
+  const uid = typeof userOrUid === 'string' ? userOrUid : userOrUid.uid;
+  const userKey = getRtdbUserKey(userOrUid);
+  const cachePath = `users/${userKey}/cases/${LINE_CONTACTS_RTDB_REL_PATH}`;
+  const cacheRef = ref(rtdb, cachePath);
+
+  const localContacts = getLocalLineContacts();
+  const localDeleted = getLocalDeletedLineContacts();
+
+  let cloudContacts: LineOaContactRecord[] = [];
+  let cloudDeleted: LineDeletedMap = {};
+  let cloudExists = false;
+
+  try {
+    const snap = await get(cacheRef);
+    if (snap.exists()) {
+      cloudExists = true;
+      const parsed = parseCloudLineContactsCacheNode(snap.val());
+      cloudContacts = parsed.contacts;
+      cloudDeleted = parsed.deletedMap;
+    }
+  } catch {
+    // Non-fatal: continue with local merge
+  }
+
+  const mergedDeleted = mergeDeletedMaps(localDeleted, cloudDeleted, incomingDeletedMap);
+  const mergedContacts = mergeLineContactLists(
+    [localContacts, cloudContacts, incomingContacts],
+    mergedDeleted
+  );
+
+  // Prune obsolete deletedMap entries if a newer interaction resurfaced that userId
+  const activeIdSet = new Set(mergedContacts.map((c) => c.userId));
+  const cleanedDeleted: LineDeletedMap = {};
+  for (const [lineUid, ts] of Object.entries(mergedDeleted)) {
+    const active = activeIdSet.has(lineUid)
+      ? mergedContacts.find((c) => c.userId === lineUid)
+      : undefined;
+    if (!active || active.lastInteractionAt <= ts) {
+      cleanedDeleted[lineUid] = ts;
+    }
+  }
+
+  persistLocalDeletedLineContacts(cleanedDeleted);
+  persistLocalLineContacts(mergedContacts);
+
+  const cloudChanged =
+    !cloudExists ||
+    !areLineContactListsEqual(cloudContacts, mergedContacts) ||
+    !areDeletedMapsEqual(cloudDeleted, cleanedDeleted);
+
+  if (cloudChanged) {
+    try {
+      const payload = buildLineContactsCacheRtdbPayload(uid, mergedContacts, cleanedDeleted);
+      await set(cacheRef, payload);
+    } catch {
+      // Non-fatal if offline or transient error
+    }
+  }
+
+  emitLineContactsUpdated(mergedContacts);
+  return { contacts: mergedContacts, deletedMap: cleanedDeleted };
+}
+
+export function subscribeUserLineContacts(
+  userOrUid: CloudUserIdentity | string,
+  onSynced: (contacts: LineOaContactRecord[]) => void
+): Unsubscribe {
+  const userKey = getRtdbUserKey(userOrUid);
+  const cachePath = `users/${userKey}/cases/${LINE_CONTACTS_RTDB_REL_PATH}`;
+  const cacheRef = ref(rtdb, cachePath);
+
+  return onValue(
+    cacheRef,
+    (snapshot) => {
+      const localContacts = getLocalLineContacts();
+      const localDeleted = getLocalDeletedLineContacts();
+      const parsed = snapshot.exists()
+        ? parseCloudLineContactsCacheNode(snapshot.val())
+        : { contacts: [], deletedMap: {} };
+
+      const mergedDeleted = mergeDeletedMaps(localDeleted, parsed.deletedMap);
+      const mergedContacts = mergeLineContactLists([localContacts, parsed.contacts], mergedDeleted);
+
+      persistLocalDeletedLineContacts(mergedDeleted);
+      persistLocalLineContacts(mergedContacts);
+      emitLineContactsUpdated(mergedContacts);
+      onSynced(mergedContacts);
+    },
+    () => {
+      // ignore passive listener errors
+    }
+  );
+}
+
 
