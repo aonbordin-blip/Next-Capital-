@@ -94,6 +94,22 @@ export interface LineNotifyDetails {
   docDateText?: string;
   insuranceYears?: number;
   rejectionReason?: string;
+  rejectionOutcome?: 'pending' | 'rejected';
+}
+
+function resolveRejectionOutcome(details: LineNotifyDetails): 'pending' | 'rejected' {
+  if (details.rejectionOutcome === 'pending' || details.rejectionOutcome === 'rejected') {
+    return details.rejectionOutcome;
+  }
+  const reason = cleanText(details.rejectionReason, 600);
+  if (
+    /(เพิ่มเงินดาวน์|ผู้ค้ำ|ผู้กู้ร่วม|เอกสารแสดงรายได้|สลิปเงินเดือน|Statement|อายุงาน|ปรับเงินดาวน์|เลือกรุ่นที่เหมาะสม|ไม่สามารถติดต่อผู้สมัคร|ยืนยันข้อมูล)/.test(
+      reason
+    )
+  ) {
+    return 'pending';
+  }
+  return 'rejected';
 }
 
 interface VerifiedFirebaseUser {
@@ -685,11 +701,17 @@ function buildLineMessagesPayload(params: {
 
   if (!sendAsFlex || messageType === 'custom') {
     const reasonText = cleanText(details.rejectionReason, 600);
+    const isPendingRejection =
+      messageType === 'rejection' && resolveRejectionOutcome(details) === 'pending';
     const defaultFallback =
       messageType === 'rejection'
-        ? `เรียนคุณ${customerName} ขอแจ้งผลการพิจารณาสินเชื่อรถจักรยานยนต์ ${bikeDisplay} ยังไม่ผ่านการอนุมัติครับ${
-            reasonText ? `\nเหตุผล/แนวทาง: ${reasonText}` : ''
-          }\nขอขอบคุณที่ไว้วางใจ Next Capital หากต้องการปรึกษาแนวทางเพิ่มเติมสามารถทักแชทสอบถามเจ้าหน้าที่ได้ตลอดครับ`
+        ? isPendingRejection
+          ? `เรียนคุณ${customerName} ขอแจ้งผลการพิจารณาสินเชื่อรถจักรยานยนต์ ${bikeDisplay} ขณะนี้อยู่ระหว่างรอการพิจารณาเพิ่มเติมครับ${
+              reasonText ? `\nเงื่อนไข/แนวทาง: ${reasonText}` : ''
+            }\nหากต้องการปรึกษาหรือส่งเอกสารเพิ่มเติมสามารถทักแชทสอบถามเจ้าหน้าที่ได้ตลอดครับ`
+          : `เรียนคุณ${customerName} ขอแจ้งผลการพิจารณาสินเชื่อรถจักรยานยนต์ ${bikeDisplay} ยังไม่ผ่านการอนุมัติครับ${
+              reasonText ? `\nเหตุผล/แนวทาง: ${reasonText}` : ''
+            }\nขอขอบคุณที่ไว้วางใจ Next Capital หากต้องการปรึกษาแนวทางเพิ่มเติมสามารถทักแชทสอบถามเจ้าหน้าที่ได้ตลอดครับ`
         : `สวัสดีคุณ ${customerName} แจ้งข้อมูลสัญญาเช่าซื้อรถจักรยานยนต์ ${bikeDisplay} จาก Next Capital`;
     const fallbackText = customText || defaultFallback;
     return [
@@ -909,6 +931,9 @@ function buildLineMessagesPayload(params: {
   }
 
   if (messageType === 'rejection') {
+    const isPendingOutcome = resolveRejectionOutcome(details) === 'pending';
+    const statusLabel = isPendingOutcome ? 'รอการพิจารณา' : 'ยังไม่ผ่านการอนุมัติ';
+    const statusColor = isPendingOutcome ? '#D97706' : '#BE123C';
     const rejectionReason =
       cleanText(details.rejectionReason, 600) ||
       'ผลการตรวจสอบข้อมูลเครดิตยังไม่ผ่านเกณฑ์การพิจารณาของบริษัทในขณะนี้';
@@ -916,11 +941,11 @@ function buildLineMessagesPayload(params: {
       typeof details.totalTerms === 'number' && Number.isFinite(details.totalTerms)
         ? Math.max(1, Math.round(details.totalTerms))
         : 36;
-    const altText = `แจ้งผลการพิจารณาสินเชื่อ คุณ${customerName} (${bikeDisplay}) — ยังไม่ผ่านการอนุมัติ`;
+    const altText = `แจ้งผลการพิจารณาสินเชื่อ คุณ${customerName} (${bikeDisplay}) — ${statusLabel}`;
 
     const rows: Array<Record<string, unknown>> = [
       buildLineFlexRow('ลูกค้า', `คุณ${customerName}`, '#0F172A', true),
-      buildLineFlexRow('ผลการพิจารณา', 'ยังไม่ผ่านการอนุมัติ', '#BE123C', true),
+      buildLineFlexRow('ผลการพิจารณา', statusLabel, statusColor, true),
       buildLineFlexRow('รุ่นรถ', bikeModel, '#1E293B', true),
       ...(bikeModelCode ? [buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true)] : []),
       ...(dealerName ? [buildLineFlexRow('ร้านตัวแทน', dealerName, '#334155')] : []),
@@ -936,8 +961,8 @@ function buildLineMessagesPayload(params: {
       {
         type: 'box',
         layout: 'vertical',
-        backgroundColor: '#FFF1F2',
-        borderColor: '#FECDD3',
+        backgroundColor: isPendingOutcome ? '#FFFBEB' : '#FFF1F2',
+        borderColor: isPendingOutcome ? '#FDE68A' : '#FECDD3',
         borderWidth: '1px',
         cornerRadius: '12px',
         paddingAll: '12px',
@@ -948,7 +973,7 @@ function buildLineMessagesPayload(params: {
             text: 'เหตุผลประกอบการพิจารณา / แนวทางเพิ่มเติม',
             size: 'xxs',
             weight: 'bold',
-            color: '#9F1239',
+            color: isPendingOutcome ? '#B45309' : '#9F1239',
           },
           {
             type: 'text',
@@ -975,7 +1000,7 @@ function buildLineMessagesPayload(params: {
     }
 
     const footerLine = officerName
-      ? `เจ้าหน้าที่ผู้ดูแล: ${officerName}${officerPhone ? ` (${officerPhone})` : ''} · ยินดีให้คำปรึกษาเพื่อยื่นใหม่ครับ`
+      ? `เจ้าหน้าที่ผู้ดูแล: ${officerName}${officerPhone ? ` (${officerPhone})` : ''}`
       : 'ขอขอบคุณที่ไว้วางใจ Next Capital หากต้องการปรึกษาแนวทางเพิ่มเติมทักแชทได้เลยครับ';
 
     return [

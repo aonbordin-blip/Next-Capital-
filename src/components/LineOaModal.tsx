@@ -133,6 +133,7 @@ export const LineOaModal: React.FC<Props> = ({
   const [modelCodeOverride, setModelCodeOverride] = useState<string>('');
   const [isOverdue, setIsOverdue] = useState<boolean>(initialIsOverdue);
   const [rejectionReason, setRejectionReason] = useState<string>('');
+  const [rejectionOutcome, setRejectionOutcome] = useState<'pending' | 'rejected'>('rejected');
   const [sendAsFlex, setSendAsFlex] = useState<boolean>(true);
   const [customText, setCustomText] = useState<string>('');
   const [hasEditedCustomText, setHasEditedCustomText] = useState<boolean>(false);
@@ -170,7 +171,9 @@ export const LineOaModal: React.FC<Props> = ({
     setIsOverdue(Boolean(initialIsOverdue));
     const defaultRejReason =
       initialMessageType === 'rejection' ? REJECTION_REASON_PRESETS[0].text : '';
+    const defaultRejOutcome = REJECTION_REASON_PRESETS[0].outcome;
     setRejectionReason(defaultRejReason);
+    setRejectionOutcome(defaultRejOutcome);
     setSendAsFlex(initialMessageType !== 'custom');
     setHasEditedCustomText(false);
     setSendError('');
@@ -181,8 +184,13 @@ export const LineOaModal: React.FC<Props> = ({
         ? buildLineNotifyDetailsFromCase(caseRecord, {
             ...quoteDetails,
             rejectionReason: defaultRejReason || undefined,
+            rejectionOutcome: initialMessageType === 'rejection' ? defaultRejOutcome : undefined,
           })
-        : { ...quoteDetails, rejectionReason: defaultRejReason || undefined };
+        : {
+            ...quoteDetails,
+            rejectionReason: defaultRejReason || undefined,
+            rejectionOutcome: initialMessageType === 'rejection' ? defaultRejOutcome : undefined,
+          };
       setModelCodeOverride(merged.bikeModelCode?.trim() || '');
       setDueDateText(initialDueDateText || merged.firstDueDateText || '');
       setCustomText(useFlexDefault ? '' : buildDefaultLineMessageText(initialMessageType, merged));
@@ -192,6 +200,7 @@ export const LineOaModal: React.FC<Props> = ({
         dueDateText: initialDueDateText || undefined,
         isOverdue: Boolean(initialIsOverdue),
         rejectionReason: defaultRejReason || undefined,
+        rejectionOutcome: initialMessageType === 'rejection' ? defaultRejOutcome : undefined,
       });
       setModelCodeOverride(baseDetails.bikeModelCode?.trim() || resolveCaseBikeModelCode(caseRecord) || '');
       setDueDateText(initialDueDateText || baseDetails.firstDueDateText || '');
@@ -270,6 +279,7 @@ export const LineOaModal: React.FC<Props> = ({
   const currentDetails = useMemo<LineNotifyDetails>(() => {
     const trimmedCode = modelCodeOverride.trim() || undefined;
     const trimmedReason = rejectionReason.trim() || undefined;
+    const activeRejectionOutcome = messageType === 'rejection' ? rejectionOutcome : undefined;
     if (quoteDetails) {
       const base = caseRecord
         ? buildLineNotifyDetailsFromCase(caseRecord, {
@@ -277,6 +287,7 @@ export const LineOaModal: React.FC<Props> = ({
             dueDateText: dueDateText.trim() || undefined,
             isOverdue,
             rejectionReason: trimmedReason,
+            rejectionOutcome: activeRejectionOutcome,
             ...quoteDetails,
             bikeModelCode: trimmedCode,
           })
@@ -285,6 +296,7 @@ export const LineOaModal: React.FC<Props> = ({
             dueDateText: dueDateText.trim() || undefined,
             isOverdue,
             rejectionReason: trimmedReason,
+            rejectionOutcome: activeRejectionOutcome,
             ...quoteDetails,
             bikeModelCode: trimmedCode,
           };
@@ -296,9 +308,10 @@ export const LineOaModal: React.FC<Props> = ({
       dueDateText: dueDateText.trim() || undefined,
       isOverdue,
       rejectionReason: trimmedReason,
+      rejectionOutcome: activeRejectionOutcome,
       bikeModelCode: trimmedCode,
     });
-  }, [caseRecord, quoteDetails, installmentNo, dueDateText, isOverdue, modelCodeOverride, rejectionReason]);
+  }, [caseRecord, quoteDetails, installmentNo, dueDateText, isOverdue, modelCodeOverride, rejectionReason, rejectionOutcome, messageType]);
 
   useEffect(() => {
     if (!hasSendContext || hasEditedCustomText) return;
@@ -556,7 +569,9 @@ export const LineOaModal: React.FC<Props> = ({
           : messageType === 'approval'
           ? 'แจ้งผลอนุมัติ'
           : messageType === 'rejection'
-          ? 'แจ้งผลไม่ผ่านอนุมัติ'
+          ? rejectionOutcome === 'pending'
+            ? 'แจ้งรอการพิจารณา (ขอข้อมูลเพิ่ม)'
+            : 'แจ้งผลไม่ผ่านอนุมัติ'
           : messageType === 'delivery'
           ? 'แจ้งนัดรับรถ / งวดแรก'
           : 'ส่งข้อความทั่วไป';
@@ -1276,6 +1291,7 @@ export const LineOaModal: React.FC<Props> = ({
                             setMessageType(opt.id);
                             if (opt.id === 'rejection' && !rejectionReason.trim()) {
                               setRejectionReason(REJECTION_REASON_PRESETS[0].text);
+                              setRejectionOutcome(REJECTION_REASON_PRESETS[0].outcome);
                             }
                             setSendAsFlex(opt.id !== 'custom');
                             setHasEditedCustomText(false);
@@ -1392,16 +1408,16 @@ export const LineOaModal: React.FC<Props> = ({
                   {/* Rejection Reason Selector (Manual Only, Polite & Constructive Presets) */}
                   {messageType === 'rejection' && (
                     <div className="p-3 rounded-2xl bg-rose-50/75 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-800/60 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <span className="text-[11px] font-extrabold text-rose-900 dark:text-rose-200">
-                          เลือกเหตุผล / แนวทางแจ้งลูกค้าอย่างสุภาพ (ส่งด้วยตนเอง)
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-extrabold text-rose-900 dark:text-rose-200 leading-snug min-w-0">
+                          เลือกเหตุผล / แนวทางแจ้งลูกค้าอย่างสุภาพ
                         </span>
-                        <span className="text-[10px] font-semibold text-rose-700/80 dark:text-rose-300/80">
-                          ไม่ส่งอัตโนมัติ
+                        <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-rose-100/90 dark:bg-rose-900/50 text-rose-700 dark:text-rose-200 shrink-0 whitespace-nowrap">
+                          ส่งเอง · ไม่อัตโนมัติ
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
                         {REJECTION_REASON_PRESETS.map((preset) => {
                           const isSelected = rejectionReason.trim() === preset.text;
                           return (
@@ -1411,11 +1427,14 @@ export const LineOaModal: React.FC<Props> = ({
                               onClick={() => {
                                 triggerHaptic('light');
                                 setRejectionReason(preset.text);
+                                setRejectionOutcome(preset.outcome);
                                 setHasEditedCustomText(false);
                               }}
-                              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border transition-all cursor-pointer ${
+                              className={`px-2 py-2 sm:px-2.5 sm:py-1.5 rounded-xl sm:rounded-lg text-[10.5px] leading-tight font-bold border transition-all cursor-pointer text-center flex items-center justify-center ${
                                 isSelected
-                                  ? 'bg-rose-600 text-white border-rose-600 shadow-2xs'
+                                  ? preset.outcome === 'pending'
+                                    ? 'bg-amber-500 text-white border-amber-500 shadow-2xs'
+                                    : 'bg-rose-600 text-white border-rose-600 shadow-2xs'
                                   : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-rose-200/90 dark:border-rose-800/70 hover:bg-rose-100/70 dark:hover:bg-rose-900/40'
                               }`}
                             >
@@ -1425,9 +1444,47 @@ export const LineOaModal: React.FC<Props> = ({
                         })}
                       </div>
 
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <span className="text-[10.5px] font-bold text-slate-700 dark:text-slate-200 shrink-0">
+                          ผลการพิจารณา:
+                        </span>
+                        <div className="grid grid-cols-2 gap-1.5 flex-1 sm:flex-initial">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('light');
+                              setRejectionOutcome('rejected');
+                              setHasEditedCustomText(false);
+                            }}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer text-center whitespace-nowrap ${
+                              rejectionOutcome === 'rejected'
+                                ? 'bg-rose-600 text-white border-rose-600 shadow-2xs'
+                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            ยังไม่ผ่านการอนุมัติ
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('light');
+                              setRejectionOutcome('pending');
+                              setHasEditedCustomText(false);
+                            }}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer text-center whitespace-nowrap ${
+                              rejectionOutcome === 'pending'
+                                ? 'bg-amber-500 text-white border-amber-500 shadow-2xs'
+                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            รอการพิจารณา
+                          </button>
+                        </div>
+                      </div>
+
                       <div className="space-y-1">
                         <div className="flex items-center justify-between gap-2">
-                          <label className="text-[10.5px] font-bold text-slate-700 dark:text-slate-200">
+                          <label className="text-[10.5px] font-bold text-slate-700 dark:text-slate-200 leading-snug min-w-0">
                             ข้อความเหตุผลและคำแนะนำที่จะส่งให้ลูกค้า (แก้ไขเพิ่มเติมได้)
                           </label>
                           {rejectionReason && (
@@ -1437,7 +1494,7 @@ export const LineOaModal: React.FC<Props> = ({
                                 setRejectionReason('');
                                 setHasEditedCustomText(false);
                               }}
-                              className="text-[10px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                              className="text-[10px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer shrink-0 whitespace-nowrap"
                             >
                               ล้างเหตุผล
                             </button>
@@ -1690,6 +1747,7 @@ export const LineOaModal: React.FC<Props> = ({
                           }
 
                           if (messageType === 'rejection') {
+                            const isPendingOutcome = rejectionOutcome === 'pending';
                             const reasonText =
                               rejectionReason.trim() ||
                               'ผลการตรวจสอบข้อมูลเครดิตยังไม่ผ่านเกณฑ์การพิจารณาของบริษัทในขณะนี้';
@@ -1713,8 +1771,12 @@ export const LineOaModal: React.FC<Props> = ({
                                   </div>
                                   <div className="flex items-baseline justify-between gap-3">
                                     <span className="text-[#64748B] shrink-0">ผลการพิจารณา</span>
-                                    <span className="font-bold text-[#BE123C] text-right">
-                                      ยังไม่ผ่านการอนุมัติ
+                                    <span
+                                      className={`font-bold text-right ${
+                                        isPendingOutcome ? 'text-[#D97706]' : 'text-[#BE123C]'
+                                      }`}
+                                    >
+                                      {isPendingOutcome ? 'รอการพิจารณา' : 'ยังไม่ผ่านการอนุมัติ'}
                                     </span>
                                   </div>
                                   <div className="flex items-baseline justify-between gap-3">
@@ -1740,8 +1802,18 @@ export const LineOaModal: React.FC<Props> = ({
                                     </div>
                                   )}
 
-                                  <div className="p-3 rounded-xl bg-[#FFF1F2] border border-[#FECDD3] space-y-1 mt-2">
-                                    <span className="text-[10px] font-bold text-[#9F1239] block">
+                                  <div
+                                    className={`p-3 rounded-xl border space-y-1 mt-2 ${
+                                      isPendingOutcome
+                                        ? 'bg-[#FFFBEB] border-[#FDE68A]'
+                                        : 'bg-[#FFF1F2] border-[#FECDD3]'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`text-[10px] font-bold block ${
+                                        isPendingOutcome ? 'text-[#B45309]' : 'text-[#9F1239]'
+                                      }`}
+                                    >
                                       เหตุผลประกอบการพิจารณา / แนวทางเพิ่มเติม
                                     </span>
                                     <p className="text-xs text-[#334155] leading-relaxed whitespace-pre-wrap">
@@ -1757,9 +1829,8 @@ export const LineOaModal: React.FC<Props> = ({
                                 </div>
 
                                 <div className="px-3 py-3 text-center text-[10.5px] bg-[#F8FAFC] text-[#475569]">
-                                  {officerFooter
-                                    ? `${officerFooter} · ยินดีให้คำปรึกษาเพื่อยื่นใหม่ครับ`
-                                    : 'ขอขอบคุณที่ไว้วางใจ Next Capital หากต้องการปรึกษาแนวทางเพิ่มเติมทักแชทได้เลยครับ'}
+                                  {officerFooter ||
+                                    'ขอขอบคุณที่ไว้วางใจ Next Capital หากต้องการปรึกษาแนวทางเพิ่มเติมทักแชทได้เลยครับ'}
                                 </div>
                               </div>
                             );

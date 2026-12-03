@@ -78,12 +78,14 @@ export interface LineNotifyDetails {
   docDateText?: string;
   insuranceYears?: number;
   rejectionReason?: string;
+  rejectionOutcome?: 'pending' | 'rejected';
 }
 
 export interface RejectionReasonPreset {
   id: string;
   label: string;
   text: string;
+  outcome: 'pending' | 'rejected';
 }
 
 export const REJECTION_REASON_PRESETS: RejectionReasonPreset[] = [
@@ -91,33 +93,53 @@ export const REJECTION_REASON_PRESETS: RejectionReasonPreset[] = [
     id: 'credit_history',
     label: 'ผลการตรวจสอบข้อมูลเครดิต',
     text: 'ผลการตรวจสอบข้อมูลเครดิตยังไม่ผ่านเกณฑ์การพิจารณาของบริษัทในขณะนี้',
+    outcome: 'rejected',
   },
   {
     id: 'down_or_guarantor',
     label: 'แนะนำเพิ่มดาวน์ / ผู้กู้ร่วม',
     text: 'คุณสมบัติและสัดส่วนภาระผ่อนชำระยังไม่สอดคล้องกับเกณฑ์อนุมัติในรอบนี้ แนะนำพิจารณาเพิ่มเงินดาวน์ หรือเพิ่มเติมผู้ค้ำประกัน/ผู้กู้ร่วม เพื่อยื่นพิจารณาใหม่อีกครั้งครับ',
+    outcome: 'pending',
   },
   {
     id: 'income_docs',
     label: 'ขอเอกสารรายได้เพิ่มเติม',
     text: 'เอกสารแสดงรายได้และการเดินบัญชียังไม่เพียงพอต่อการประเมินความสามารถในการผ่อนชำระ สามารถจัดเตรียมสลิปเงินเดือนหรือ Statement ย้อนหลังเพิ่มเติม เพื่อปรึกษาแนวทางยื่นใหม่ได้ครับ',
+    outcome: 'pending',
   },
   {
     id: 'tenure',
     label: 'อายุงาน / อาชีพยังไม่ครบเกณฑ์',
     text: 'อายุงานหรือระยะเวลาการประกอบอาชีพในปัจจุบันยังไม่ครบตามเกณฑ์พิจารณาของบริษัท ยินดีดูแลและนัดหมายยื่นเอกสารใหม่อีกครั้งเมื่อครบกำหนดครับ',
+    outcome: 'pending',
   },
   {
     id: 'vehicle_adjust',
     label: 'ปรับยอดจัด / รุ่นรถให้เหมาะสม',
     text: 'ยอดจัดสินเชื่อสำหรับรุ่นรถที่เลือกยังสูงกว่าวงเงินที่อนุมัติได้ในรอบนี้ สามารถปรึกษาเจ้าหน้าที่เพื่อปรับเงินดาวน์หรือเลือกรุ่นที่เหมาะสมเพิ่มเติมได้ครับ',
+    outcome: 'pending',
   },
   {
     id: 'unreachable',
     label: 'ติดต่อยืนยันข้อมูลไม่สำเร็จ',
     text: 'เจ้าหน้าที่ไม่สามารถติดต่อผู้สมัครหรือผู้เกี่ยวข้องเพื่อยืนยันข้อมูลการเช่าซื้อได้ครบถ้วนภายในเวลาที่กำหนด หากสะดวกให้ตรวจสอบข้อมูลใหม่สามารถทักแชทแจ้งวันเวลาได้เลยครับ',
+    outcome: 'pending',
   },
 ];
+
+export function inferRejectionOutcome(details: Pick<LineNotifyDetails, 'rejectionOutcome' | 'rejectionReason'>): 'pending' | 'rejected' {
+  if (details.rejectionOutcome === 'pending' || details.rejectionOutcome === 'rejected') {
+    return details.rejectionOutcome;
+  }
+  const reason = (details.rejectionReason || '').trim();
+  if (!reason) return 'rejected';
+  const matchedPreset = REJECTION_REASON_PRESETS.find((p) => p.text === reason);
+  if (matchedPreset) return matchedPreset.outcome;
+  if (/(เพิ่มเงินดาวน์|ผู้ค้ำ|ผู้กู้ร่วม|เอกสารแสดงรายได้|สลิปเงินเดือน|Statement|อายุงาน|ปรับเงินดาวน์|เลือกรุ่นที่เหมาะสม|ไม่สามารถติดต่อผู้สมัคร|ยืนยันข้อมูล)/.test(reason)) {
+    return 'pending';
+  }
+  return 'rejected';
+}
 
 const THAI_SHORT_MONTHS = [
   'ม.ค.',
@@ -305,9 +327,13 @@ export function buildDefaultLineMessageText(
   }
 
   if (messageType === 'rejection') {
+    const outcome = inferRejectionOutcome(details);
     const reasonText =
       details.rejectionReason?.trim() ||
       'ผลการตรวจสอบข้อมูลเครดิตยังไม่ผ่านเกณฑ์การพิจารณาของบริษัทในขณะนี้';
+    if (outcome === 'pending') {
+      return `เรียนคุณ${name} ขอแจ้งผลการพิจารณาสินเชื่อรถจักรยานยนต์ ${bike}${codePart} ขณะนี้อยู่ระหว่างรอการพิจารณาเพิ่มเติมครับ\nเงื่อนไข/แนวทาง: ${reasonText}\nหากต้องการปรึกษาหรือส่งเอกสารเพิ่มเติมสามารถทักแชทสอบถามเจ้าหน้าที่ได้ตลอดครับ`;
+    }
     return `เรียนคุณ${name} ขอแจ้งผลการพิจารณาสินเชื่อรถจักรยานยนต์ ${bike}${codePart} ยังไม่ผ่านการอนุมัติครับ\nเหตุผล/แนวทาง: ${reasonText}\nขอขอบคุณที่ไว้วางใจ Next Capital หากต้องการปรึกษาแนวทางยื่นพิจารณาใหม่สามารถทักแชทสอบถามเจ้าหน้าที่ได้ตลอดครับ`;
   }
 
