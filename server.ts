@@ -289,8 +289,8 @@ const ID_SCAN_SYSTEM_INSTRUCTION = [
   '- addressTh: Clean single-line Thai address after "ที่อยู่".',
   '- cardOrientationDeg: 0, 90, 180, or 270 clockwise deg to make card upright (0=upright, 90=top left, 180=upside down, 270=top right).',
   '- cardBox: Required 0-1000 {ymin,xmin,ymax,xmax} framing whole ID card rectangle in input orientation.',
-  '- faceBox: Required 0-1000 {ymin,xmin,ymax,xmax} framing ONLY bottom-right solid portrait photo (with 170/160/150/140 height scale), NEVER center watermark face.',
-  '- headBox: 0-1000 {ymin,xmin,ymax,xmax} tight head/hair box inside faceBox.',
+  '- faceBox: Required 0-1000 {ymin,xmin,ymax,xmax} framing ONLY the bottom-right solid portrait photo (excluding the 170/160/150/140 height scale numbers on its left edge), NEVER center watermark face.',
+  '- headBox: Required 0-1000 {ymin,xmin,ymax,xmax} tight head/hair-to-chin box inside faceBox.',
   '- isThaiNationalId=false ONLY when clearly not a Thai ID / photocopy / ThaiD.',
 ].join('\n');
 
@@ -571,19 +571,6 @@ function refineThaiIdGeometry(parsed: RawScanResult): {
           uHead = undefined;
         } else {
           uFace = clamped;
-          // If Gemini's faceBox is much smaller than the portrait slot (e.g. tight face only),
-          // widen/extend toward the standard portrait slot bounds while preserving face center
-          if (cw < cardW * 0.14 || ch < cardH * 0.25) {
-            if (!uHead) {
-              uHead = { ...uFace };
-            }
-            uFace = {
-              xmin: Math.min(uFace.xmin, tmpl.xmin),
-              xmax: Math.max(uFace.xmax, tmpl.xmax),
-              ymin: Math.min(uFace.ymin, tmpl.ymin),
-              ymax: Math.max(uFace.ymax, tmpl.ymax),
-            };
-          }
         }
       }
     }
@@ -883,6 +870,161 @@ async function startServer() {
       }
 
       res.status(httpStatus).json({ ok: false, error: msg });
+    }
+  });
+
+  const FACE_POINT_SCHEMA = {
+    type: Type.OBJECT,
+    properties: {
+      x: { type: Type.NUMBER, description: '0-1000 horizontal point' },
+      y: { type: Type.NUMBER, description: '0-1000 vertical point' },
+    },
+    required: ['x', 'y'],
+  };
+
+  const ID_FACE_REFINE_SCHEMA = {
+    type: Type.OBJECT,
+    properties: {
+      hasFace: { type: Type.BOOLEAN },
+      portraitBox: BOUNDING_BOX_SCHEMA,
+      headBox: BOUNDING_BOX_SCHEMA,
+      leftEye: FACE_POINT_SCHEMA,
+      rightEye: FACE_POINT_SCHEMA,
+    },
+    required: ['hasFace', 'portraitBox', 'headBox'],
+  };
+
+  interface RawRefineFaceResult {
+    hasFace?: boolean;
+    portraitBox?: RawBoundingBox;
+    headBox?: RawBoundingBox;
+    leftEye?: { x?: number; y?: number };
+    rightEye?: { x?: number; y?: number };
+  }
+
+  app.post('/api/refine-id-face', scanRateLimiter, async (req, res) => {
+    const reqStart = Date.now();
+    try {
+      const body = (req.body || {}) as {
+        imageBase64?: unknown;
+        mimeType?: unknown;
+      };
+
+      if (typeof body.imageBase64 !== 'string' || !body.imageBase64.trim()) {
+        res.status(400).json({ ok: false, error: 'ไม่พบรูปภาพสำหรับตรวจจับใบหน้า' });
+        return;
+      }
+
+      const validatedImage = parseValidatedScanImage(body.imageBase64, body.mimeType);
+      if (validatedImage.ok === false) {
+        res.status(400).json({ ok: false, error: validatedImage.error });
+        return;
+      }
+
+      const { base64Data, mimeType } = validatedImage;
+      const ai = getGeminiClient();
+
+      const refineResponse = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType,
+                data: base64Data,
+              },
+            },
+            {
+              text: 'Locate exact portraitBox, headBox (hair crown to chin), leftEye, and rightEye of the solid ID photo face in 0-1000 JSON.',
+            },
+          ],
+        },
+        config: {
+          systemInstruction: [
+            'You are a precision portrait-crop localizer for Thai National ID card photos.',
+            'This cropped image focuses on the upright portrait region of a Thai ID card.',
+            'Rules:',
+            '- hasFace: true if a clear human portrait photo face is present (ignore translucent ghost watermarks or background digits).',
+            '- headBox: Tight 0-1000 {ymin,xmin,ymax,xmax} enclosing ONLY the person head from top edge of hair/crown to bottom of chin, and outer ear/hair left-to-right.',
+            '- portraitBox: Clean 0-1000 {ymin,xmin,ymax,xmax} framing balanced ID avatar (headroom ~12% above hair, down to upper shoulders/collar, centered on the face). STRICTLY EXCLUDE the 170/160/150/140 height scale marks on the left edge, white card border, laser serial text below, or Thai text outside the portrait.',
+            '- leftEye: 0-1000 {x,y} center of eye on the viewer left side.',
+            '- rightEye: 0-1000 {x,y} center of eye on the viewer right side.',
+          ].join('\n'),
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: ID_FACE_REFINE_SCHEMA,
+        },
+      });
+
+      const rawText = (refineResponse.text || '').trim();
+      let parsed: RawRefineFaceResult | null = null;
+      if (rawText) {
+        try {
+          parsed = JSON.parse(extractJsonText(rawText)) as RawRefineFaceResult;
+        } catch {
+          parsed = null;
+        }
+      }
+
+      if (!parsed || parsed.hasFace === false) {
+        res.json({ ok: true, data: { hasFace: false } });
+        return;
+      }
+
+      const portraitBox = sanitizeBox(parsed.portraitBox, 40, true);
+      const headBox = sanitizeBox(parsed.headBox, 25, false);
+      if (!portraitBox && !headBox) {
+        res.json({ ok: true, data: { hasFace: false } });
+        return;
+      }
+
+      let rollDeg = 0;
+      const lx = Number(parsed.leftEye?.x);
+      const ly = Number(parsed.leftEye?.y);
+      const rx = Number(parsed.rightEye?.x);
+      const ry = Number(parsed.rightEye?.y);
+      if (
+        Number.isFinite(lx) &&
+        Number.isFinite(ly) &&
+        Number.isFinite(rx) &&
+        Number.isFinite(ry) &&
+        rx - lx >= 40 &&
+        lx >= 0 &&
+        rx <= 1000 &&
+        ly >= 0 &&
+        ly <= 1000 &&
+        ry >= 0 &&
+        ry <= 1000
+      ) {
+        const angle = -Math.atan2(ry - ly, rx - lx) * (180 / Math.PI);
+        if (Math.abs(angle) >= 1.2 && Math.abs(angle) <= 18) {
+          rollDeg = Math.round(angle * 10) / 10;
+        }
+      }
+
+      console.log(
+        `[refine-id-face] OK in ${Date.now() - reqStart}ms (roll=${rollDeg}deg${portraitBox ? ', portraitBox' : ''}${headBox ? ', headBox' : ''})`
+      );
+
+      res.json({
+        ok: true,
+        data: {
+          hasFace: true,
+          ...(portraitBox ? { portraitBox } : {}),
+          ...(headBox ? { headBox } : {}),
+          rollDeg,
+        },
+      });
+    } catch (error) {
+      const status = getErrorStatus(error);
+      const rawMessage = error instanceof Error ? error.message : String(error);
+      console.warn(
+        `[refine-id-face] fallback after ${Date.now() - reqStart}ms (status=${status}): ${rawMessage}`
+      );
+      res.status(status === 429 ? 429 : 200).json({
+        ok: false,
+        error: 'ไม่สามารถปรับกรอบใบหน้าอัตโนมัติได้',
+      });
     }
   });
 

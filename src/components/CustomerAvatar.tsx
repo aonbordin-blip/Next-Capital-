@@ -59,7 +59,7 @@ export const CustomerAvatar: React.FC<CustomerAvatarProps> = ({
           onError={() => setImgError(true)}
           loading="lazy"
           decoding="async"
-          className="w-full h-full object-cover object-top"
+          className="w-full h-full object-cover object-center"
         />
       </div>
     );

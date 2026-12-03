@@ -33,9 +33,11 @@ import {
   cropIdCardFacePortrait,
   deriveFaceBoxFromCardBox,
   detectFaceBoxViaBrowser,
+  extractPortraitSearchPatch,
   formatThaiDateFromIso,
   formatThaiIdDisplay,
   isThaiIdExpired,
+  mapRefinedFaceFromPatch,
   normalizeThaiIdDigits,
   validateThaiNationalId,
 } from '../utils/thaiIdUtils';
@@ -68,6 +70,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
   const [scanStageText, setScanStageText] = useState<string>('กำลังเตรียมภาพ...');
   const [scanElapsedSec, setScanElapsedSec] = useState<number>(0);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [portraitSourceUrl, setPortraitSourceUrl] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>('');
 
   // Editable review state
@@ -84,6 +87,8 @@ export const IdCardScannerModal: React.FC<Props> = ({
   const [autoHeadBox, setAutoHeadBox] = useState<FaceBoundingBox | null>(null);
   const [autoCardBox, setAutoCardBox] = useState<FaceBoundingBox | null>(null);
   const [cardOrientationDeg, setCardOrientationDeg] = useState<number>(0);
+  const [fineRollDeg, setFineRollDeg] = useState<number>(0);
+  const [isFaceRefined, setIsFaceRefined] = useState<boolean>(false);
   const [activeFaceBox, setActiveFaceBox] = useState<FaceBoundingBox | null>(null);
   const [isManualCrop, setIsManualCrop] = useState<boolean>(false);
   const [showCropAdjuster, setShowCropAdjuster] = useState<boolean>(false);
@@ -107,6 +112,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
       setStep('pick');
       setScanElapsedSec(0);
       setPreviewUrl(null);
+      setPortraitSourceUrl(null);
       setErrorMessage('');
       setFullName('');
       setIdDigits('');
@@ -121,6 +127,8 @@ export const IdCardScannerModal: React.FC<Props> = ({
       setAutoHeadBox(null);
       setAutoCardBox(null);
       setCardOrientationDeg(0);
+      setFineRollDeg(0);
+      setIsFaceRefined(false);
       setActiveFaceBox(null);
       setIsManualCrop(false);
       setShowCropAdjuster(false);
@@ -171,6 +179,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
       if (controller.signal.aborted) return;
 
       setPreviewUrl(compressed.previewDataUrl);
+      setPortraitSourceUrl(compressed.portraitSourceDataUrl);
       setScanStageText('กำลังอ่านข้อมูลจากบัตรประชาชน...');
 
       const response = await fetch('/api/scan-id-card', {
@@ -207,10 +216,78 @@ export const IdCardScannerModal: React.FC<Props> = ({
       let detectedFaceBox: FaceBoundingBox | null =
         d.faceBox || deriveFaceBoxFromCardBox(detectedCardBox, detectedOrientation);
       let detectedHeadBox: FaceBoundingBox | null = d.headBox || null;
+      let detectedRollDeg = 0;
+      let refinedByStage2 = false;
 
-      let croppedFace = await cropIdCardFacePortrait(compressed.previewDataUrl, detectedFaceBox, {
+      const hiResSource = compressed.portraitSourceDataUrl || compressed.previewDataUrl;
+
+      // Stage 2: Zoomed high-precision portrait & eye-level localization
+      setScanStageText('กำลังตรวจจับและจัดกรอบใบหน้าให้พอดี...');
+      try {
+        const searchPatch = await extractPortraitSearchPatch(
+          hiResSource,
+          detectedOrientation,
+          detectedCardBox,
+          detectedFaceBox
+        );
+        if (searchPatch && !controller.signal.aborted) {
+          const refineController = new AbortController();
+          const onOuterAbort = () => refineController.abort();
+          controller.signal.addEventListener('abort', onOuterAbort, { once: true });
+          const refineTimer = window.setTimeout(() => refineController.abort(), 7000);
+          try {
+            const refineRes = await fetch('/api/refine-id-face', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                imageBase64: searchPatch.patchBase64,
+                mimeType: searchPatch.patchMimeType,
+              }),
+              signal: refineController.signal,
+            });
+            const refineJson = (await refineRes.json().catch(() => null)) as {
+              ok?: boolean;
+              data?: {
+                hasFace?: boolean;
+                portraitBox?: FaceBoundingBox;
+                headBox?: FaceBoundingBox;
+                rollDeg?: number;
+              };
+            } | null;
+
+            if (refineRes.ok && refineJson?.ok && refineJson.data?.hasFace) {
+              const mapped = mapRefinedFaceFromPatch({
+                patchPortraitBox: refineJson.data.portraitBox,
+                patchHeadBox: refineJson.data.headBox,
+                uSearchBox: searchPatch.uSearchBox,
+                cardOrientationDeg: detectedOrientation,
+              });
+              if (mapped.faceBox) {
+                detectedFaceBox = mapped.faceBox;
+                detectedHeadBox = mapped.headBox || detectedHeadBox;
+                detectedRollDeg =
+                  typeof refineJson.data.rollDeg === 'number' &&
+                  Number.isFinite(refineJson.data.rollDeg)
+                    ? refineJson.data.rollDeg
+                    : 0;
+                refinedByStage2 = true;
+              }
+            }
+          } finally {
+            window.clearTimeout(refineTimer);
+            controller.signal.removeEventListener('abort', onOuterAbort);
+          }
+        }
+      } catch {
+        // Non-fatal: continue with Stage 1 / fallback localization
+      }
+
+      if (controller.signal.aborted) return;
+
+      let croppedFace = await cropIdCardFacePortrait(hiResSource, detectedFaceBox, {
         headBox: detectedHeadBox,
         cardOrientationDeg: detectedOrientation,
+        fineRollDeg: detectedRollDeg,
         zoom: 1,
       });
 
@@ -218,13 +295,15 @@ export const IdCardScannerModal: React.FC<Props> = ({
       if (!croppedFace && detectedCardBox) {
         const tmplBox = deriveFaceBoxFromCardBox(detectedCardBox, detectedOrientation);
         if (tmplBox) {
-          const retryCrop = await cropIdCardFacePortrait(compressed.previewDataUrl, tmplBox, {
+          const retryCrop = await cropIdCardFacePortrait(hiResSource, tmplBox, {
             cardOrientationDeg: detectedOrientation,
             zoom: 1,
           });
           if (retryCrop) {
             detectedFaceBox = tmplBox;
             detectedHeadBox = null;
+            detectedRollDeg = 0;
+            refinedByStage2 = false;
             croppedFace = retryCrop;
           }
         }
@@ -233,22 +312,20 @@ export const IdCardScannerModal: React.FC<Props> = ({
       // Fallback 2: browser native FaceDetector (e.g. Chrome Android Shape Detection)
       if (!croppedFace) {
         const browserFaceBox = await detectFaceBoxViaBrowser(
-          compressed.previewDataUrl,
+          hiResSource,
           detectedOrientation,
           detectedCardBox
         );
         if (browserFaceBox) {
-          const browserCrop = await cropIdCardFacePortrait(
-            compressed.previewDataUrl,
-            browserFaceBox,
-            {
-              cardOrientationDeg: detectedOrientation,
-              zoom: 1,
-            }
-          );
+          const browserCrop = await cropIdCardFacePortrait(hiResSource, browserFaceBox, {
+            cardOrientationDeg: detectedOrientation,
+            zoom: 1,
+          });
           if (browserCrop) {
             detectedFaceBox = browserFaceBox;
             detectedHeadBox = null;
+            detectedRollDeg = 0;
+            refinedByStage2 = false;
             croppedFace = browserCrop;
           }
         }
@@ -267,6 +344,8 @@ export const IdCardScannerModal: React.FC<Props> = ({
       setAutoHeadBox(detectedHeadBox);
       setAutoCardBox(detectedCardBox);
       setCardOrientationDeg(detectedOrientation);
+      setFineRollDeg(detectedRollDeg);
+      setIsFaceRefined(refinedByStage2);
       setActiveFaceBox(detectedFaceBox);
       setIsManualCrop(false);
       setShowCropAdjuster(false);
@@ -299,13 +378,15 @@ export const IdCardScannerModal: React.FC<Props> = ({
   };
 
   useEffect(() => {
-    if (step !== 'review' || !previewUrl || !activeFaceBox) return;
+    const cropSource = portraitSourceUrl || previewUrl;
+    if (step !== 'review' || !cropSource || !activeFaceBox) return;
     if (!isManualCrop && cropZoom === 1) return;
     let cancelled = false;
-    void cropIdCardFacePortrait(previewUrl, activeFaceBox, {
+    void cropIdCardFacePortrait(cropSource, activeFaceBox, {
       headBox: isManualCrop ? null : autoHeadBox,
       cardOrientationDeg,
-      innerInsetRatio: isManualCrop ? 0.015 : 0.025,
+      fineRollDeg,
+      innerInsetRatio: isManualCrop ? 0.015 : 0.02,
       zoom: cropZoom,
     }).then((url) => {
       if (!cancelled && url) {
@@ -316,7 +397,17 @@ export const IdCardScannerModal: React.FC<Props> = ({
     return () => {
       cancelled = true;
     };
-  }, [step, previewUrl, activeFaceBox, isManualCrop, cropZoom, autoHeadBox, cardOrientationDeg]);
+  }, [
+    step,
+    portraitSourceUrl,
+    previewUrl,
+    activeFaceBox,
+    isManualCrop,
+    cropZoom,
+    autoHeadBox,
+    cardOrientationDeg,
+    fineRollDeg,
+  ]);
 
   const nudgeActiveBox = (dx: number, dy: number) => {
     setActiveFaceBox((prev) => {
@@ -342,14 +433,16 @@ export const IdCardScannerModal: React.FC<Props> = ({
   };
 
   const handleResetAutoCrop = async () => {
-    if (!previewUrl || !autoFaceBox) return;
+    const cropSource = portraitSourceUrl || previewUrl;
+    if (!cropSource || !autoFaceBox) return;
     triggerHaptic('light');
     setIsManualCrop(false);
     setCropZoom(1);
     setActiveFaceBox(autoFaceBox);
-    const url = await cropIdCardFacePortrait(previewUrl, autoFaceBox, {
+    const url = await cropIdCardFacePortrait(cropSource, autoFaceBox, {
       headBox: autoHeadBox,
       cardOrientationDeg,
+      fineRollDeg,
       zoom: 1,
     });
     if (url) {
@@ -359,7 +452,8 @@ export const IdCardScannerModal: React.FC<Props> = ({
   };
 
   const handleOpenManualCropInit = async () => {
-    if (!previewUrl) return;
+    const cropSource = portraitSourceUrl || previewUrl;
+    if (!cropSource) return;
     triggerHaptic('selection');
     const fallbackBox: FaceBoundingBox = activeFaceBox ||
       autoFaceBox ||
@@ -373,8 +467,9 @@ export const IdCardScannerModal: React.FC<Props> = ({
     setShowCropAdjuster(true);
     if (!facePhotoUrl) {
       setIsManualCrop(true);
-      const url = await cropIdCardFacePortrait(previewUrl, fallbackBox, {
+      const url = await cropIdCardFacePortrait(cropSource, fallbackBox, {
         cardOrientationDeg,
+        fineRollDeg,
         zoom: cropZoom,
       });
       if (url) {
@@ -797,31 +892,38 @@ export const IdCardScannerModal: React.FC<Props> = ({
                   </div>
 
                   {facePhotoUrl && (
-                    <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white dark:bg-slate-900/90 border border-emerald-200/80 dark:border-emerald-800/60">
+                    <div className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-white dark:bg-slate-900/90 border border-emerald-200/80 dark:border-emerald-800/60">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <img
                           src={facePhotoUrl}
                           alt="รูปใบหน้าจากบัตรประชาชน"
-                          className={`w-12 h-12 rounded-xl object-cover object-top border shrink-0 transition-opacity ${
+                          className={`w-16 h-16 rounded-2xl object-cover object-center border-2 shrink-0 transition-opacity ${
                             includeFacePhoto
-                              ? 'border-emerald-400 dark:border-emerald-500 shadow-xs opacity-100'
+                              ? 'border-emerald-400 dark:border-emerald-500 shadow-sm opacity-100'
                               : 'border-slate-300 dark:border-slate-700 opacity-40 grayscale'
                           }`}
                         />
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100 truncate">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="text-[11.5px] font-extrabold text-slate-800 dark:text-slate-100 truncate">
                             รูปโปรไฟล์จากบัตรประชาชน
                           </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                          <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 truncate">
                             {includeFacePhoto
                               ? isManualCrop
-                                ? 'ปรับกรอบแล้ว • จะบันทึกในเคส'
-                                : 'จับกรอบอัตโนมัติ • จะบันทึกในเคส'
+                                ? 'ปรับกรอบด้วยตนเองแล้ว • พร้อมบันทึก'
+                                : isFaceRefined
+                                ? 'ตรวจจับใบหน้าแม่นยำ ✓ • พร้อมบันทึก'
+                                : 'จับกรอบอัตโนมัติ • พร้อมบันทึก'
                               : 'ปิดการแนบรูปโปรไฟล์ในเคสนี้'}
                           </div>
+                          {includeFacePhoto && Math.abs(fineRollDeg) >= 1.2 && !isManualCrop && (
+                            <div className="text-[9.5px] text-slate-500 dark:text-slate-400 truncate">
+                              ปรับแนวระดับใบหน้าตรงอัตโนมัติแล้ว
+                            </div>
+                          )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1.5 shrink-0">
                         {previewUrl && (
                           <button
                             type="button"
@@ -833,7 +935,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
                                 setShowCropAdjuster((v) => !v);
                               }
                             }}
-                            className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-colors inline-flex items-center gap-1 ${
+                            className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-colors inline-flex items-center gap-1 whitespace-nowrap ${
                               showCropAdjuster
                                 ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-300 dark:border-sky-700'
                                 : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
@@ -850,7 +952,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
                             triggerHaptic('selection');
                             setIncludeFacePhoto((v) => !v);
                           }}
-                          className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border cursor-pointer transition-colors ${
+                          className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border cursor-pointer transition-colors whitespace-nowrap ${
                             includeFacePhoto
                               ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700'
                               : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
@@ -865,14 +967,23 @@ export const IdCardScannerModal: React.FC<Props> = ({
                   {showCropAdjuster && previewUrl && activeFaceBox && (
                     <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800/70 space-y-2 animate-fade-in">
                       <div className="flex items-center justify-between gap-2 text-[10.5px]">
-                        <span className="font-extrabold text-sky-900 dark:text-sky-200">
-                          ลากกรอบสีแดงหรือกดลูกศรเพื่อปรับตำแหน่งรูป
-                        </span>
+                        <div className="flex items-center gap-2 min-w-0">
+                          {facePhotoUrl && (
+                            <img
+                              src={facePhotoUrl}
+                              alt="ตัวอย่างรูปครอป"
+                              className="w-9 h-9 rounded-lg object-cover object-center border border-emerald-400 shrink-0"
+                            />
+                          )}
+                          <span className="font-extrabold text-sky-900 dark:text-sky-200 leading-tight">
+                            ลากกรอบสีแดงหรือกดลูกศรเพื่อปรับตำแหน่งรูป
+                          </span>
+                        </div>
                         {autoFaceBox && (
                           <button
                             type="button"
                             onClick={() => void handleResetAutoCrop()}
-                            className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 hover:underline cursor-pointer"
+                            className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 hover:underline cursor-pointer shrink-0 whitespace-nowrap"
                           >
                             คืนค่าอัตโนมัติ
                           </button>
