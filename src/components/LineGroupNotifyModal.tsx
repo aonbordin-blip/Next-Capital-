@@ -132,7 +132,7 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
         .catch(() => {
           if (active) setStatus(null);
         });
-    }, 190);
+    }, 270);
     return () => {
       active = false;
       window.clearTimeout(timer);

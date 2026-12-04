@@ -196,6 +196,28 @@ export function formatThaiDateLabelForLine(dateInput?: string | number): string 
   return `${day} ${month} ${thaiYear}`;
 }
 
+let cachedNormalizedModels: Array<{
+  code: string;
+  price?: number;
+  mName: string;
+  mShort: string;
+}> | null = null;
+
+function getNormalizedModelsIndex() {
+  if (!cachedNormalizedModels) {
+    cachedNormalizedModels = getAllMotorcycleModels().map((m) => ({
+      code: m.code,
+      price: m.price,
+      mName: m.name.toLowerCase().replace(/[\s\-_/().]+/g, ''),
+      mShort: m.name
+        .replace(/^(HONDA|YAMAHA|VESPA|LAMBRETTA|SUZUKI|KAWASAKI|GPX)\s+/i, '')
+        .toLowerCase()
+        .replace(/[\s\-_/().]+/g, ''),
+    }));
+  }
+  return cachedNormalizedModels;
+}
+
 export function resolveCaseBikeModelCode(
   record: Pick<SavedCaseRecord, 'bikeModelCode' | 'bikeModelName' | 'vehiclePrice'>
 ): string | undefined {
@@ -208,19 +230,13 @@ export function resolveCaseBikeModelCode(
   const cleanName = rawName.toLowerCase().replace(/[\s\-_/().]+/g, '');
   if (!cleanName) return undefined;
 
-  const models = getAllMotorcycleModels();
-  const candidates = models.filter((m) => {
-    const mName = m.name.toLowerCase().replace(/[\s\-_/().]+/g, '');
-    const mShort = m.name
-      .replace(/^(HONDA|YAMAHA|VESPA|LAMBRETTA|SUZUKI|KAWASAKI|GPX)\s+/i, '')
-      .toLowerCase()
-      .replace(/[\s\-_/().]+/g, '');
-    return (
-      mName === cleanName ||
-      mShort === cleanName ||
-      (cleanName.length >= 4 && (mName.includes(cleanName) || cleanName.includes(mShort)))
-    );
-  });
+  const models = getNormalizedModelsIndex();
+  const candidates = models.filter(
+    (m) =>
+      m.mName === cleanName ||
+      m.mShort === cleanName ||
+      (cleanName.length >= 4 && (m.mName.includes(cleanName) || cleanName.includes(m.mShort)))
+  );
 
   if (candidates.length === 1) {
     return candidates[0].code;

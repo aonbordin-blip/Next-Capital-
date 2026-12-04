@@ -12,10 +12,15 @@ export function isValidLineUid(raw: unknown): raw is string {
   return typeof raw === 'string' && /^U[0-9a-fA-F]{32}$/.test(raw.trim());
 }
 
+const LINE_PIC_URL_FAST_RE = /^https:\/\/(?:profile|sprofile|obs|[a-z0-9-]+)\.line-scdn\.net(?:\/|$)/i;
+
 export function sanitizeLinePicUrl(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 500) return undefined;
+  if (LINE_PIC_URL_FAST_RE.test(trimmed) && !/[\s<>"'`\\]/.test(trimmed)) {
+    return trimmed;
+  }
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:') return undefined;

@@ -188,7 +188,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
         .catch(() => {
           if (active) setStatus(null);
         });
-    }, 190);
+    }, 270);
     return () => {
       active = false;
       window.clearTimeout(timer);
@@ -391,6 +391,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
     <div
       role="dialog"
       aria-modal="true"
+      data-modal-portal="true"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isClosing && !isSending) {
           onClose();

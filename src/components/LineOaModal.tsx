@@ -95,6 +95,80 @@ function maskLineUserId(userId?: string): string {
   return `${userId.slice(0, 5)}••••${userId.slice(-4)}`;
 }
 
+function computeInitialComposerState(params: {
+  caseRecord: SavedCaseRecord | null;
+  quoteDetails: LineNotifyDetails | null;
+  initialTab?: 'link' | 'send';
+  initialMessageType: LineNotifyType;
+  initialInstallmentNo?: number;
+  initialDueDateText?: string;
+  initialIsOverdue: boolean;
+}) {
+  const {
+    caseRecord,
+    quoteDetails,
+    initialTab,
+    initialMessageType,
+    initialInstallmentNo,
+    initialDueDateText,
+    initialIsOverdue,
+  } = params;
+
+  const hasSendContext = Boolean(caseRecord || quoteDetails);
+  const defaultTab: 'link' | 'send' =
+    initialTab || (caseRecord?.lineUserId ? 'send' : 'link');
+  const activeTab: 'link' | 'send' = hasSendContext ? defaultTab : 'link';
+  const defaultRejReason =
+    initialMessageType === 'rejection' ? REJECTION_REASON_PRESETS[0].text : '';
+  const defaultRejOutcome = REJECTION_REASON_PRESETS[0].outcome;
+  const useFlexDefault = initialMessageType !== 'custom';
+
+  let modelCodeOverride = '';
+  let dueDateText = initialDueDateText || '';
+  let customText = '';
+
+  if (quoteDetails) {
+    const merged = caseRecord
+      ? buildLineNotifyDetailsFromCase(caseRecord, {
+          ...quoteDetails,
+          rejectionReason: defaultRejReason || undefined,
+          rejectionOutcome: initialMessageType === 'rejection' ? defaultRejOutcome : undefined,
+        })
+      : {
+          ...quoteDetails,
+          rejectionReason: defaultRejReason || undefined,
+          rejectionOutcome: initialMessageType === 'rejection' ? defaultRejOutcome : undefined,
+        };
+    modelCodeOverride = merged.bikeModelCode?.trim() || '';
+    dueDateText = initialDueDateText || merged.firstDueDateText || '';
+    customText = useFlexDefault ? '' : buildDefaultLineMessageText(initialMessageType, merged);
+  } else if (caseRecord) {
+    const baseDetails = buildLineNotifyDetailsFromCase(caseRecord, {
+      installmentNo: initialInstallmentNo || 1,
+      dueDateText: initialDueDateText || undefined,
+      isOverdue: Boolean(initialIsOverdue),
+      rejectionReason: defaultRejReason || undefined,
+      rejectionOutcome: initialMessageType === 'rejection' ? defaultRejOutcome : undefined,
+    });
+    modelCodeOverride = baseDetails.bikeModelCode?.trim() || '';
+    dueDateText = initialDueDateText || baseDetails.firstDueDateText || '';
+    customText = useFlexDefault ? '' : buildDefaultLineMessageText(initialMessageType, baseDetails);
+  }
+
+  return {
+    activeTab,
+    messageType: initialMessageType,
+    installmentNo: initialInstallmentNo || 1,
+    dueDateText,
+    modelCodeOverride,
+    isOverdue: Boolean(initialIsOverdue),
+    rejectionReason: defaultRejReason,
+    rejectionOutcome: defaultRejOutcome,
+    sendAsFlex: useFlexDefault,
+    customText,
+  };
+}
+
 export const LineOaModal: React.FC<Props> = ({
   isOpen,
   onClose,
@@ -114,7 +188,22 @@ export const LineOaModal: React.FC<Props> = ({
   );
   const { user, isSigningIn, signInWithGoogle, signOut } = useFirebase();
 
-  const [activeTab, setActiveTab] = useState<'link' | 'send'>('link');
+  const initComposer = useMemo(
+    () =>
+      computeInitialComposerState({
+        caseRecord,
+        quoteDetails,
+        initialTab,
+        initialMessageType,
+        initialInstallmentNo,
+        initialDueDateText,
+        initialIsOverdue: Boolean(initialIsOverdue),
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  const [activeTab, setActiveTab] = useState<'link' | 'send'>(initComposer.activeTab);
   const [status, setStatus] = useState<LineOaStatus | null>(null);
   const [isLoadingStatus, setIsLoadingStatus] = useState(false);
 
@@ -128,6 +217,7 @@ export const LineOaModal: React.FC<Props> = ({
   const [visibleContactLimit, setVisibleContactLimit] = useState(30);
   const [casesRevision, setCasesRevision] = useState(0);
   const didInitMountRef = useRef(false);
+  const didInitComposerRef = useRef(false);
 
   const [showSetupGuide, setShowSetupGuide] = useState(false);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
@@ -140,15 +230,17 @@ export const LineOaModal: React.FC<Props> = ({
     useState<LineOaContactRecord | null>(null);
 
   // Message composer states
-  const [messageType, setMessageType] = useState<LineNotifyType>(initialMessageType);
-  const [installmentNo, setInstallmentNo] = useState<number>(initialInstallmentNo || 1);
-  const [dueDateText, setDueDateText] = useState<string>(initialDueDateText || '');
-  const [modelCodeOverride, setModelCodeOverride] = useState<string>('');
-  const [isOverdue, setIsOverdue] = useState<boolean>(initialIsOverdue);
-  const [rejectionReason, setRejectionReason] = useState<string>('');
-  const [rejectionOutcome, setRejectionOutcome] = useState<'pending' | 'rejected'>('rejected');
-  const [sendAsFlex, setSendAsFlex] = useState<boolean>(true);
-  const [customText, setCustomText] = useState<string>('');
+  const [messageType, setMessageType] = useState<LineNotifyType>(initComposer.messageType);
+  const [installmentNo, setInstallmentNo] = useState<number>(initComposer.installmentNo);
+  const [dueDateText, setDueDateText] = useState<string>(initComposer.dueDateText);
+  const [modelCodeOverride, setModelCodeOverride] = useState<string>(initComposer.modelCodeOverride);
+  const [isOverdue, setIsOverdue] = useState<boolean>(initComposer.isOverdue);
+  const [rejectionReason, setRejectionReason] = useState<string>(initComposer.rejectionReason);
+  const [rejectionOutcome, setRejectionOutcome] = useState<'pending' | 'rejected'>(
+    initComposer.rejectionOutcome
+  );
+  const [sendAsFlex, setSendAsFlex] = useState<boolean>(initComposer.sendAsFlex);
+  const [customText, setCustomText] = useState<string>(initComposer.customText);
   const [hasEditedCustomText, setHasEditedCustomText] = useState<boolean>(false);
   const [isSending, setIsSending] = useState<boolean>(false);
   const [sendError, setSendError] = useState<string>('');
@@ -175,61 +267,37 @@ export const LineOaModal: React.FC<Props> = ({
     return getNineInstallmentSchedule(caseRecord);
   }, [isOpen, caseRecord, activeTab, messageType]);
 
-  // Reset tab & composer when modal opens or target case changes
+  // Reset tab & composer when modal re-opens or target case changes (skipped on initial mount since useState already computed it)
   useEffect(() => {
     if (!isOpen) return;
+    if (!didInitComposerRef.current) {
+      didInitComposerRef.current = true;
+      return;
+    }
+    const next = computeInitialComposerState({
+      caseRecord,
+      quoteDetails,
+      initialTab,
+      initialMessageType,
+      initialInstallmentNo,
+      initialDueDateText,
+      initialIsOverdue: Boolean(initialIsOverdue),
+    });
     setSelectedQuoteRecipient(null);
     setHubFilterMode('unlinked');
     setVisibleContactLimit(30);
-    const defaultTab: 'link' | 'send' =
-      initialTab || (caseRecord?.lineUserId ? 'send' : 'link');
-    setActiveTab(hasSendContext ? defaultTab : 'link');
-    setMessageType(initialMessageType);
-    setInstallmentNo(initialInstallmentNo || 1);
-    setIsOverdue(Boolean(initialIsOverdue));
-    const defaultRejReason =
-      initialMessageType === 'rejection' ? REJECTION_REASON_PRESETS[0].text : '';
-    const defaultRejOutcome = REJECTION_REASON_PRESETS[0].outcome;
-    setRejectionReason(defaultRejReason);
-    setRejectionOutcome(defaultRejOutcome);
-    setSendAsFlex(initialMessageType !== 'custom');
+    setActiveTab(next.activeTab);
+    setMessageType(next.messageType);
+    setInstallmentNo(next.installmentNo);
+    setIsOverdue(next.isOverdue);
+    setRejectionReason(next.rejectionReason);
+    setRejectionOutcome(next.rejectionOutcome);
+    setSendAsFlex(next.sendAsFlex);
     setHasEditedCustomText(false);
     setSendError('');
-
-    const useFlexDefault = initialMessageType !== 'custom';
-    if (quoteDetails) {
-      const merged = caseRecord
-        ? buildLineNotifyDetailsFromCase(caseRecord, {
-            ...quoteDetails,
-            rejectionReason: defaultRejReason || undefined,
-            rejectionOutcome: initialMessageType === 'rejection' ? defaultRejOutcome : undefined,
-          })
-        : {
-            ...quoteDetails,
-            rejectionReason: defaultRejReason || undefined,
-            rejectionOutcome: initialMessageType === 'rejection' ? defaultRejOutcome : undefined,
-          };
-      setModelCodeOverride(merged.bikeModelCode?.trim() || '');
-      setDueDateText(initialDueDateText || merged.firstDueDateText || '');
-      setCustomText(useFlexDefault ? '' : buildDefaultLineMessageText(initialMessageType, merged));
-    } else if (caseRecord) {
-      const baseDetails = buildLineNotifyDetailsFromCase(caseRecord, {
-        installmentNo: initialInstallmentNo || 1,
-        dueDateText: initialDueDateText || undefined,
-        isOverdue: Boolean(initialIsOverdue),
-        rejectionReason: defaultRejReason || undefined,
-        rejectionOutcome: initialMessageType === 'rejection' ? defaultRejOutcome : undefined,
-      });
-      setModelCodeOverride(baseDetails.bikeModelCode?.trim() || resolveCaseBikeModelCode(caseRecord) || '');
-      setDueDateText(initialDueDateText || baseDetails.firstDueDateText || '');
-      setCustomText(
-        useFlexDefault ? '' : buildDefaultLineMessageText(initialMessageType, baseDetails)
-      );
-    } else {
-      setModelCodeOverride('');
-      setDueDateText('');
-      setCustomText('');
-    }
+    setModelCodeOverride(next.modelCodeOverride);
+    setDueDateText(next.dueDateText);
+    setCustomText(next.customText);
   }, [
     isOpen,
     caseRecord?.id,
@@ -339,12 +407,12 @@ export const LineOaModal: React.FC<Props> = ({
       setCasesRevision((v) => v + 1);
     }
 
-    // Defer remote status/contacts/RTDB sync until after the 180ms opening animation
+    // Defer remote status/contacts/RTDB sync until after the 260ms opening glide finishes
     const fetchTimer = window.setTimeout(() => {
       if (!cancelled) {
         void loadServerData(() => cancelled);
       }
-    }, 190);
+    }, 270);
 
     const handleSynced = () => setCasesRevision((v) => v + 1);
     const handleLineContactsUpdated = (e: Event) => {

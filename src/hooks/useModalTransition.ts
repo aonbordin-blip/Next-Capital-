@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 export function useModalTransition(
   isOpen: boolean,
   onClose?: () => void,
-  durationMs: number = 160
+  durationMs: number = 170
 ) {
   const [isRendered, setIsRendered] = useState<boolean>(isOpen);
   const [isClosing, setIsClosing] = useState<boolean>(false);
