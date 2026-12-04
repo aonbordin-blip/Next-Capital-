@@ -344,6 +344,7 @@ export const SavedCasesModal: React.FC<Props> = ({
   const [isUploadingPdf, setIsUploadingPdf] = useState<boolean>(false);
   const [deleteDocConfirmId, setDeleteDocConfirmId] = useState<string | null>(null);
   const pdfFileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const detailScrollRef = React.useRef<HTMLDivElement | null>(null);
 
   // Inline PDF preview state (แสดงตัวอย่างอัตโนมัติไม่ต้องกดเปิด)
   const [inlinePdfDataUrl, setInlinePdfDataUrl] = useState<string | null>(null);
@@ -422,27 +423,35 @@ export const SavedCasesModal: React.FC<Props> = ({
 
   useEffect(() => {
     setShowPhotoPreview(false);
+    if (detailScrollRef.current) {
+      detailScrollRef.current.scrollTop = 0;
+    }
   }, [detailCase?.id]);
 
-  // Automatically load PDF data for instant inline preview when detailCase has an approvalDoc
+  // Load PDF data slightly after open transition settles so PDF decoding doesn't hitch entry animation
   useEffect(() => {
     if (detailCase?.approvalDoc) {
       let isCancelled = false;
+      const targetId = detailCase.id;
       setIsLoadingInlinePdf(true);
-      getApprovalDocData(detailCase.id)
-        .then((doc) => {
-          if (!isCancelled) {
-            setInlinePdfDataUrl(doc?.dataUrl || null);
-            setIsLoadingInlinePdf(false);
-          }
-        })
-        .catch(() => {
-          if (!isCancelled) {
-            setIsLoadingInlinePdf(false);
-          }
-        });
+      const timerId = window.setTimeout(() => {
+        if (isCancelled) return;
+        getApprovalDocData(targetId)
+          .then((doc) => {
+            if (!isCancelled) {
+              setInlinePdfDataUrl(doc?.dataUrl || null);
+              setIsLoadingInlinePdf(false);
+            }
+          })
+          .catch(() => {
+            if (!isCancelled) {
+              setIsLoadingInlinePdf(false);
+            }
+          });
+      }, 180);
       return () => {
         isCancelled = true;
+        window.clearTimeout(timerId);
       };
     } else {
       setInlinePdfDataUrl(null);
@@ -1182,7 +1191,7 @@ export const SavedCasesModal: React.FC<Props> = ({
         onClick={(e) => e.stopPropagation()}
         className={`bg-white dark:bg-slate-900 rounded-[28px] sm:rounded-[32px] w-full ${
           viewMode === 'table' && !detailCase ? 'max-w-5xl' : 'max-w-2xl'
-        } max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] min-h-0 my-auto flex flex-col shadow-2xl border border-slate-200 dark:border-slate-700/80 overflow-hidden relative transition-all duration-150 ${sheetAnimClass}`}
+        } max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] min-h-0 my-auto flex flex-col shadow-2xl border border-slate-200 dark:border-slate-700/80 overflow-hidden relative ${sheetAnimClass}`}
       >
         {/* Top Specular Accent Sheen */}
         <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-sky-400 via-cyan-400 to-indigo-600 opacity-95" />
@@ -1877,14 +1886,14 @@ export const SavedCasesModal: React.FC<Props> = ({
                   </div>
 
                   {/* Customer Records: TABLE VIEW (ตารางรายการเคสพร้อมคอลัมน์สถานะ) */}
-                  <div className={viewMode === 'table' ? 'block' : 'hidden'}>
+                  {viewMode === 'table' && (
                     <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-700/80 shadow-xs overflow-hidden">
                       <div className="overflow-x-auto scrollbar-thin">
                         <table className="w-full text-left border-collapse min-w-[740px]">
                           <thead>
                             <tr className="bg-slate-50/95 dark:bg-slate-800/95 border-b border-slate-200 dark:border-slate-700 text-[10.5px] font-extrabold text-slate-600 dark:text-slate-300">
                               <th className="py-2.5 px-2.5 text-center w-9 tabular-nums">#</th>
-                              <th className="sticky left-0 z-10 bg-slate-50/95 dark:bg-slate-800/95 backdrop-blur-xs py-2.5 px-3 border-r border-slate-200/80 dark:border-slate-700 min-w-[145px]">
+                              <th className="sticky left-0 z-10 bg-slate-50 dark:bg-slate-800 py-2.5 px-3 border-r border-slate-200/80 dark:border-slate-700 min-w-[145px]">
                                 ชื่อลูกค้า
                               </th>
                               <th className="py-2.5 px-2.5 min-w-[142px] whitespace-nowrap">
@@ -1932,10 +1941,10 @@ export const SavedCasesModal: React.FC<Props> = ({
 
                                   {/* ชื่อลูกค้า (Sticky Left) */}
                                   <td
-                                    className={`sticky left-0 z-10 backdrop-blur-xs py-2.5 px-3 border-r border-slate-200/70 dark:border-slate-700/80 max-w-[205px] align-middle ${
+                                    className={`sticky left-0 z-10 py-2.5 px-3 border-r border-slate-200/70 dark:border-slate-700/80 max-w-[205px] align-middle ${
                                       isCurrentEditing
-                                        ? 'bg-amber-50/95 dark:bg-amber-950/80 group-hover:bg-amber-50 dark:group-hover:bg-amber-950/90'
-                                        : 'bg-white/95 dark:bg-slate-900/95 group-hover:bg-sky-50/80 dark:group-hover:bg-sky-950/60'
+                                        ? 'bg-amber-50 dark:bg-amber-950 group-hover:bg-amber-50 dark:group-hover:bg-amber-950'
+                                        : 'bg-white dark:bg-slate-900 group-hover:bg-sky-50 dark:group-hover:bg-sky-950'
                                     }`}
                                   >
                                     <div className="flex items-center gap-2 min-w-0">
@@ -2122,10 +2131,10 @@ export const SavedCasesModal: React.FC<Props> = ({
                         </table>
                       </div>
                     </div>
-                  </div>
+                  )}
 
                   {/* Customer Records: LIST VIEW (รายการชื่อลูกค้า) */}
-                  <div className={viewMode === 'list' ? 'block' : 'hidden'}>
+                  {viewMode === 'list' && (
                     <div className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 shadow-xs overflow-hidden">
                       {group.items.map((record) => {
                         const isCurrentEditing = activeEditingId === record.id;
@@ -2352,10 +2361,10 @@ export const SavedCasesModal: React.FC<Props> = ({
                         );
                       })}
                     </div>
-                  </div>
+                  )}
 
                   {/* Customer Records: CARDS VIEW (การ์ดสรุป) */}
-                  <div className={viewMode === 'cards' ? 'block' : 'hidden'}>
+                  {viewMode === 'cards' && (
                     <div className="grid grid-cols-1 gap-2.5">
                       {group.items.map((record) => {
                         const isCurrentEditing = activeEditingId === record.id;
@@ -2561,7 +2570,7 @@ export const SavedCasesModal: React.FC<Props> = ({
                         );
                       })}
                     </div>
-                  </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -2607,13 +2616,13 @@ export const SavedCasesModal: React.FC<Props> = ({
               : 0));
 
         return (
-          <div className="flex-1 flex flex-col min-h-0 animate-fade-in">
+          <div className="flex-1 flex flex-col min-h-0 animate-case-detail-rise">
             {/* Compact Top Navigation Bar (No squeezed customer name here) */}
-            <div className="px-3.5 sm:px-5 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2.5 bg-white/85 dark:bg-slate-900/90 backdrop-blur-md shrink-0">
+            <div className="px-3.5 sm:px-5 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2.5 bg-white/95 dark:bg-slate-900/95 shrink-0">
               <button
                 type="button"
                 onClick={() => setDetailCase(null)}
-                className="px-3 py-1.5 rounded-xl bg-slate-100/90 hover:bg-sky-50 dark:bg-slate-800 dark:hover:bg-sky-950/60 text-slate-700 hover:text-sky-800 dark:text-slate-200 dark:hover:text-sky-300 font-bold text-xs flex items-center gap-1 border border-slate-200/80 dark:border-slate-700 cursor-pointer transition-all duration-150 shrink-0 active:scale-95 select-none touch-manipulation"
+                className="px-3 py-1.5 rounded-xl bg-slate-100/90 hover:bg-sky-50 dark:bg-slate-800 dark:hover:bg-sky-950/60 text-slate-700 hover:text-sky-800 dark:text-slate-200 dark:hover:text-sky-300 font-bold text-xs flex items-center gap-1 border border-slate-200/80 dark:border-slate-700 cursor-pointer transition-colors duration-150 shrink-0 active:scale-95 select-none touch-manipulation"
                 title="กลับไปยังหน้ารายการเคสทั้งหมด"
               >
                 <ChevronLeft className="w-4 h-4 text-sky-600 dark:text-sky-400" />
@@ -2655,16 +2664,16 @@ export const SavedCasesModal: React.FC<Props> = ({
             </div>
 
             {/* Scrollable Body */}
-            <div className="flex-1 min-h-0 overflow-y-auto tsd-slim-scroll p-3.5 sm:p-5 space-y-3.5 sm:space-y-4 overscroll-contain bg-slate-50/70 dark:bg-slate-950/60">
+            <div
+              ref={detailScrollRef}
+              className="flex-1 min-h-0 overflow-y-auto tsd-slim-scroll p-3.5 sm:p-5 space-y-3.5 sm:space-y-4 overscroll-contain bg-slate-50/85 dark:bg-slate-950/85"
+            >
               {/* 1. HERO PROFILE & CASE STATUS CARD */}
-              <section
-                className="case-detail-surface rounded-2xl p-4 sm:p-5 relative overflow-hidden space-y-3.5 animate-case-detail-rise"
-                style={{ animationDelay: '20ms' }}
-              >
-                {/* Ambient subtle float glow */}
+              <section className="case-detail-surface rounded-2xl p-4 sm:p-5 relative overflow-hidden space-y-3.5">
+                {/* Lightweight static subtle corner glow */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute -top-14 -right-12 w-44 h-44 rounded-full bg-gradient-to-br from-sky-400/20 via-cyan-300/15 to-indigo-400/15 dark:from-sky-500/15 dark:via-cyan-500/10 dark:to-indigo-500/10 blur-2xl animate-case-ambient-float"
+                  className="pointer-events-none absolute -top-14 -right-12 w-44 h-44 rounded-full bg-gradient-to-br from-sky-400/15 via-cyan-300/10 to-transparent dark:from-sky-500/10 dark:via-cyan-500/5 dark:to-transparent"
                 />
 
                 {/* Hero Customer Identity Row (Unclipped Full Name) */}
@@ -2679,16 +2688,12 @@ export const SavedCasesModal: React.FC<Props> = ({
                       className="relative shrink-0 cursor-pointer group/avatar focus:outline-none"
                       title="แตะเพื่อดูรูปโปรไฟล์จากบัตรประชาชน"
                     >
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute -inset-1 rounded-full bg-gradient-to-tr from-emerald-400/50 via-sky-400/40 to-teal-400/50 opacity-75 blur-[2px] animate-sidebar-avatar-ring"
-                      />
                       <CustomerAvatar
                         photoUrl={detailCase.customerPhotoUrl}
                         customerName={getCustomerDisplayName(detailCase)}
                         size="lg"
                         className="relative w-14 h-14 sm:w-16 sm:h-16"
-                        imgRingClassName="border-2 border-white dark:border-slate-900 ring-2 ring-emerald-500/45 shadow-md group-hover/avatar:scale-105 transition-transform"
+                        imgRingClassName="border-2 border-white dark:border-slate-900 ring-2 ring-emerald-500/50 shadow-md"
                       />
                     </button>
                   ) : (
@@ -3262,15 +3267,12 @@ export const SavedCasesModal: React.FC<Props> = ({
               </section>
 
               {/* 2. FINANCIAL & INSTALLMENT SHOWCASE CARD */}
-              <section
-                className="case-detail-surface rounded-2xl overflow-hidden animate-case-detail-rise"
-                style={{ animationDelay: '75ms' }}
-              >
-                {/* Gradient Hero Financial Strip with Specular Sheen */}
+              <section className="case-detail-surface rounded-2xl overflow-hidden">
+                {/* Gradient Hero Financial Strip */}
                 <div className="relative overflow-hidden bg-gradient-to-br from-sky-600 via-sky-700 to-indigo-700 dark:from-sky-900 dark:via-slate-900 dark:to-indigo-950 p-4 sm:p-5 text-white">
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent animate-case-hero-sheen"
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-transparent via-white/10 to-transparent"
                   />
 
                   <div className="relative flex items-start justify-between gap-3">
@@ -3446,10 +3448,7 @@ export const SavedCasesModal: React.FC<Props> = ({
               </section>
 
               {/* 3. CUSTOMER PROFILE & THAI ID KYC CARD */}
-              <section
-                className="case-detail-surface rounded-2xl p-4 sm:p-5 space-y-3 animate-case-detail-rise"
-                style={{ animationDelay: '130ms' }}
-              >
+              <section className="case-detail-surface rounded-2xl p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="text-xs font-black text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
                     <UserCheck className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
@@ -3817,10 +3816,7 @@ export const SavedCasesModal: React.FC<Props> = ({
               </section>
 
               {/* 4. MOTORCYCLE, DEALER & OFFICER CARD */}
-              <section
-                className="case-detail-surface rounded-2xl p-4 sm:p-5 space-y-3 animate-case-detail-rise"
-                style={{ animationDelay: '185ms' }}
-              >
+              <section className="case-detail-surface rounded-2xl p-4 sm:p-5 space-y-3">
                 <h4 className="text-xs font-black text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
                   <Bike className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
                   ข้อมูลรถ ร้านตัวแทน และเจ้าหน้าที่
@@ -3884,10 +3880,7 @@ export const SavedCasesModal: React.FC<Props> = ({
               </section>
 
               {/* 5. GOOGLE MAPS LOCATION & NAVIGATION CARD */}
-              <section
-                className="case-detail-surface rounded-2xl p-4 sm:p-5 space-y-2.5 animate-case-detail-rise"
-                style={{ animationDelay: '240ms' }}
-              >
+              <section className="case-detail-surface rounded-2xl p-4 sm:p-5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-xs font-black text-slate-900 dark:text-slate-100">
                     <MapPin className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
@@ -3947,10 +3940,7 @@ export const SavedCasesModal: React.FC<Props> = ({
 
               {/* 6. NOTES & APPROVAL PDF DOCUMENT CARD */}
               {(detailCase.customerNote || detailCase.approvalStatus === 'approved') && (
-                <section
-                  className="case-detail-surface rounded-2xl p-4 sm:p-5 space-y-3.5 animate-case-detail-rise"
-                  style={{ animationDelay: '295ms' }}
-                >
+                <section className="case-detail-surface rounded-2xl p-4 sm:p-5 space-y-3.5">
                   {detailCase.customerNote && (
                     <div className="p-3 rounded-xl bg-amber-50/75 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 text-xs space-y-1">
                       <span className="font-extrabold text-amber-900 dark:text-amber-200 block">
@@ -4137,8 +4127,8 @@ export const SavedCasesModal: React.FC<Props> = ({
               )}
             </div>
 
-            {/* Sticky Frosted Action Footer */}
-            <div className="p-3 sm:px-5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+            {/* Sticky Action Footer */}
+            <div className="p-3 sm:px-5 bg-white/95 dark:bg-slate-900/95 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
               {deleteConfirmId === detailCase.id ? (
                 <div className="flex items-center gap-1 bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800/70 px-2 py-1 rounded-xl shadow-2xs">
                   <span className="text-[10px] text-rose-800 dark:text-rose-200 font-bold">ลบเคสนี้?</span>

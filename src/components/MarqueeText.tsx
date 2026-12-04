@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 interface MarqueeTextProps {
   children: React.ReactNode;
@@ -28,6 +28,9 @@ export const MarqueeText: React.FC<MarqueeTextProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLSpanElement>(null);
+  const speedRef = useRef<number>(speedPxPerSec);
+  speedRef.current = speedPxPerSec;
+
   const [isOverflowing, setIsOverflowing] = useState(false);
   const [durationSec, setDurationSec] = useState(10);
 
@@ -36,34 +39,29 @@ export const MarqueeText: React.FC<MarqueeTextProps> = ({
     const measure = measureRef.current;
     if (!container || !measure) return;
 
-    const availableWidth =
-      container.clientWidth || Math.floor(container.getBoundingClientRect().width);
-    const contentWidth = Math.max(
-      measure.scrollWidth,
-      Math.ceil(measure.getBoundingClientRect().width)
-    );
-
+    const availableWidth = container.clientWidth;
     if (availableWidth <= 0) return;
 
+    const contentWidth = measure.scrollWidth;
     const overflow = contentWidth > availableWidth + 1;
-    setIsOverflowing(overflow);
+
+    setIsOverflowing((prev) => (prev === overflow ? prev : overflow));
 
     if (overflow) {
-      const nextDuration = Math.max(5.5, Number((contentWidth / speedPxPerSec).toFixed(2)));
-      setDurationSec(nextDuration);
+      const nextDuration = Math.max(
+        5.5,
+        Number((contentWidth / Math.max(1, speedRef.current)).toFixed(2))
+      );
+      setDurationSec((prev) => (Math.abs(prev - nextDuration) < 0.05 ? prev : nextDuration));
     }
   };
-
-  useLayoutEffect(() => {
-    checkOverflow();
-  }, [children, speedPxPerSec]);
 
   useEffect(() => {
     const container = containerRef.current;
     const measure = measureRef.current;
     if (!container || !measure) return;
 
-    let rafId = 0;
+    let rafId = requestAnimationFrame(checkOverflow);
     const scheduleCheck = () => {
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(checkOverflow);
@@ -73,16 +71,15 @@ export const MarqueeText: React.FC<MarqueeTextProps> = ({
     observer.observe(container);
     observer.observe(measure);
 
-    window.addEventListener('resize', scheduleCheck);
-    if (typeof document !== 'undefined' && document.fonts?.ready) {
-      document.fonts.ready.then(scheduleCheck).catch(() => {});
-    }
-
     return () => {
       cancelAnimationFrame(rafId);
       observer.disconnect();
-      window.removeEventListener('resize', scheduleCheck);
     };
+  }, []);
+
+  useEffect(() => {
+    const rafId = requestAnimationFrame(checkOverflow);
+    return () => cancelAnimationFrame(rafId);
   }, [children, speedPxPerSec]);
 
   return (

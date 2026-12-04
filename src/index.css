@@ -1217,7 +1217,7 @@
 @keyframes modal-sheet-slide-up {
   0% {
     opacity: 0;
-    transform: translate3d(0, 22px, 0);
+    transform: translate3d(0, 14px, 0);
   }
   100% {
     opacity: 1;
@@ -1232,16 +1232,16 @@
   }
   100% {
     opacity: 0;
-    transform: translate3d(0, 16px, 0);
+    transform: translate3d(0, 12px, 0);
   }
 }
 
 .animate-modal-sheet-in {
-  animation: modal-sheet-slide-up 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: modal-sheet-slide-up 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-modal-sheet-out {
-  animation: modal-sheet-slide-down 0.15s ease-in both;
+  animation: modal-sheet-slide-down 0.14s ease-in both;
 }
 
 /* Fluid Water Wave Animations for Header */
@@ -1851,17 +1851,16 @@
 @keyframes case-detail-rise {
   0% {
     opacity: 0;
-    transform: translate3d(0, 12px, 0) scale(0.988);
+    transform: translate3d(0, 10px, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .animate-case-detail-rise {
-  animation: case-detail-rise 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
-  will-change: transform, opacity;
+  animation: case-detail-rise 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes case-hero-sheen-glide {
@@ -1903,21 +1902,16 @@
   background: var(--saas-card-bg);
   border: 1px solid var(--ios-card-border);
   box-shadow:
-    0 10px 26px -10px rgba(2, 132, 199, 0.14),
-    0 2px 6px -2px rgba(15, 23, 42, 0.05),
+    0 8px 20px -10px rgba(2, 132, 199, 0.12),
+    0 2px 6px -2px rgba(15, 23, 42, 0.04),
     inset 0 1px 0 rgba(255, 255, 255, 0.72);
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
 :root.dark .case-detail-surface,
 [data-box-theme="dark"] .case-detail-surface {
   box-shadow:
-    0 12px 28px -10px rgba(0, 0, 0, 0.55),
+    0 10px 24px -10px rgba(0, 0, 0, 0.5),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
-}
-
-.case-detail-surface:hover {
-  transform: translate3d(0, -1px, 0);
 }
 
 /* Dimensional Slide-Down Dealer Selector Animations */
