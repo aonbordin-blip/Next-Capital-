@@ -124,15 +124,18 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
-    void fetchLineOaStatus()
-      .then((s) => {
-        if (active) setStatus(s);
-      })
-      .catch(() => {
-        if (active) setStatus(null);
-      });
+    const timer = window.setTimeout(() => {
+      void fetchLineOaStatus()
+        .then((s) => {
+          if (active) setStatus(s);
+        })
+        .catch(() => {
+          if (active) setStatus(null);
+        });
+    }, 190);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
   }, [isOpen, user?.uid]);
 
@@ -350,7 +353,7 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
           onClose();
         }
       }}
-      className={`fixed inset-0 z-[72] flex items-center justify-center p-2 sm:p-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-slate-950/70 backdrop-blur-xs overflow-y-auto overscroll-contain ${backdropAnimClass}`}
+      className={`fixed inset-0 z-[72] flex items-center justify-center p-2 sm:p-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-slate-950/75 overflow-hidden overscroll-contain ${backdropAnimClass}`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -734,7 +737,7 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
                   return (
                     <div
                       key={row.record.id}
-                      className={`p-2.5 rounded-2xl border flex items-center justify-between gap-2.5 transition-all ${
+                      className={`p-2.5 rounded-2xl border flex items-center justify-between gap-2.5 transition-colors ${
                         sendRes?.ok
                           ? 'bg-emerald-50/90 dark:bg-emerald-950/45 border-emerald-300 dark:border-emerald-700'
                           : sendRes && !sendRes.ok
@@ -760,9 +763,9 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 min-w-0">
-                            <MarqueeText className="flex-1 min-w-0 text-xs font-extrabold text-slate-900 dark:text-white">
+                            <span className="flex-1 min-w-0 text-xs font-extrabold text-slate-900 dark:text-white truncate">
                               {row.customerName}
-                            </MarqueeText>
+                            </span>
                             <span
                               className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 ${
                                 row.isPaidTarget
@@ -782,16 +785,14 @@ export const LineGroupNotifyModal: React.FC<Props> = ({
                                 : ''}
                             </span>
                           </div>
-                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
-                            <MarqueeText>
-                              {row.bikeModel} · {formatBaht(row.monthlyInstallment)}/ด.
-                              {row.isLinked && (
-                                <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
-                                  {' '}
-                                  · LINE: {row.record.lineDisplayName || 'ผูกแล้ว'}
-                                </span>
-                              )}
-                            </MarqueeText>
+                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                            {row.bikeModel} · {formatBaht(row.monthlyInstallment)}/ด.
+                            {row.isLinked && (
+                              <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                                {' '}
+                                · LINE: {row.record.lineDisplayName || 'ผูกแล้ว'}
+                              </span>
+                            )}
                           </div>
                           {sendRes && (
                             <div

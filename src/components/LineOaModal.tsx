@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   X,
@@ -39,6 +39,7 @@ import {
   updateCaseLineNotified,
 } from '../utils/savedCasesStorage';
 import {
+  areLineContactListsEqual,
   getLocalLineContacts,
   LINE_CONTACTS_UPDATED_EVENT,
 } from '../utils/lineContactsStorage';
@@ -124,7 +125,9 @@ export const LineOaModal: React.FC<Props> = ({
   const [contactsError, setContactsError] = useState('');
   const [contactSearch, setContactSearch] = useState('');
   const [hubFilterMode, setHubFilterMode] = useState<'unlinked' | 'all' | 'linked'>('unlinked');
+  const [visibleContactLimit, setVisibleContactLimit] = useState(30);
   const [casesRevision, setCasesRevision] = useState(0);
+  const didInitMountRef = useRef(false);
 
   const [showSetupGuide, setShowSetupGuide] = useState(false);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
@@ -166,15 +169,18 @@ export const LineOaModal: React.FC<Props> = ({
     typeof window !== 'undefined' && window.location.hostname.includes('ais-dev-');
 
   const scheduleSlots = useMemo(() => {
-    if (!caseRecord) return [];
+    if (!isOpen || !caseRecord || activeTab !== 'send' || messageType !== 'payment_reminder') {
+      return [];
+    }
     return getNineInstallmentSchedule(caseRecord);
-  }, [caseRecord]);
+  }, [isOpen, caseRecord, activeTab, messageType]);
 
   // Reset tab & composer when modal opens or target case changes
   useEffect(() => {
     if (!isOpen) return;
     setSelectedQuoteRecipient(null);
     setHubFilterMode('unlinked');
+    setVisibleContactLimit(30);
     const defaultTab: 'link' | 'send' =
       initialTab || (caseRecord?.lineUserId ? 'send' : 'link');
     setActiveTab(hasSendContext ? defaultTab : 'link');
@@ -236,24 +242,30 @@ export const LineOaModal: React.FC<Props> = ({
   ]);
 
   // Load status and contacts on open
-  const loadServerData = async () => {
+  const loadServerData = async (isCancelled?: () => boolean) => {
     setIsLoadingStatus(true);
     let latestStatus: LineOaStatus | null = null;
     try {
       const s = await fetchLineOaStatus();
+      if (isCancelled?.()) return;
       latestStatus = s;
       setStatus(s);
       if (!s.configured && s.isAdmin !== false) {
         setShowSetupGuide(true);
       }
     } catch {
+      if (isCancelled?.()) return;
       setStatus(null);
     } finally {
-      setIsLoadingStatus(false);
+      if (!isCancelled?.()) {
+        setIsLoadingStatus(false);
+      }
     }
 
+    if (isCancelled?.()) return;
+
     if (!user || latestStatus?.isAdmin === false) {
-      setContacts([]);
+      setContacts((prev) => (prev.length === 0 ? prev : []));
       setContactsError('');
       return;
     }
@@ -262,20 +274,21 @@ export const LineOaModal: React.FC<Props> = ({
     setContactsError('');
     try {
       const list = await fetchLineOaContacts();
-      setContacts(list);
-      setCasesRevision((v) => v + 1);
+      if (isCancelled?.()) return;
+      setContacts((prev) => (areLineContactListsEqual(prev, list) ? prev : list));
     } catch (err) {
+      if (isCancelled?.()) return;
       const cached = getLocalLineContacts();
       if (cached.length > 0) {
-        setContacts(cached);
-      } else {
-        setContacts([]);
+        setContacts((prev) => (areLineContactListsEqual(prev, cached) ? prev : cached));
       }
       setContactsError(
         err instanceof Error ? err.message : 'ไม่สามารถโหลดรายชื่อผู้ติดต่อ LINE OA ได้'
       );
     } finally {
-      setIsLoadingContacts(false);
+      if (!isCancelled?.()) {
+        setIsLoadingContacts(false);
+      }
     }
   };
 
@@ -311,28 +324,40 @@ export const LineOaModal: React.FC<Props> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    let cancelled = false;
     setContactsError('');
     setFollowersSyncNote('');
-    if (user) {
+
+    if (!didInitMountRef.current) {
+      // contacts were already read synchronously in useState initializer on first mount
+      didInitMountRef.current = true;
+    } else if (user) {
       const cached = getLocalLineContacts();
       if (cached.length > 0) {
-        setContacts(cached);
+        setContacts((prev) => (areLineContactListsEqual(prev, cached) ? prev : cached));
       }
+      setCasesRevision((v) => v + 1);
     }
-    setCasesRevision((v) => v + 1);
-    void loadServerData();
+
+    // Defer remote status/contacts/RTDB sync until after the 180ms opening animation
+    const fetchTimer = window.setTimeout(() => {
+      if (!cancelled) {
+        void loadServerData(() => cancelled);
+      }
+    }, 190);
 
     const handleSynced = () => setCasesRevision((v) => v + 1);
     const handleLineContactsUpdated = (e: Event) => {
       const detail = (e as CustomEvent<LineOaContactRecord[]>).detail;
       if (Array.isArray(detail)) {
-        setContacts(detail);
-        setCasesRevision((v) => v + 1);
+        setContacts((prev) => (areLineContactListsEqual(prev, detail) ? prev : detail));
       }
     };
     window.addEventListener('ncap-cases-synced', handleSynced);
     window.addEventListener(LINE_CONTACTS_UPDATED_EVENT, handleLineContactsUpdated);
     return () => {
+      cancelled = true;
+      window.clearTimeout(fetchTimer);
       window.removeEventListener('ncap-cases-synced', handleSynced);
       window.removeEventListener(LINE_CONTACTS_UPDATED_EVENT, handleLineContactsUpdated);
     };
@@ -387,7 +412,7 @@ export const LineOaModal: React.FC<Props> = ({
 
   const linkedLineCaseMap = useMemo(
     () => getLinkedLineCaseMap(),
-    [isOpen, caseRecord?.id, caseRecord?.lineUserId, casesRevision, contacts]
+    [isOpen, caseRecord?.id, caseRecord?.lineUserId, casesRevision]
   );
 
   const serverContactIdSet = useMemo(
@@ -461,6 +486,15 @@ export const LineOaModal: React.FC<Props> = ({
       );
     });
   }, [baseVisibleContacts, contactSearch, linkedLineCaseMap]);
+
+  useEffect(() => {
+    setVisibleContactLimit(30);
+  }, [contactSearch, activeHubMode]);
+
+  const visibleContacts = useMemo(
+    () => filteredContacts.slice(0, visibleContactLimit),
+    [filteredContacts, visibleContactLimit]
+  );
 
   const handleCopyWebhook = async () => {
     try {
@@ -668,7 +702,7 @@ export const LineOaModal: React.FC<Props> = ({
           onClose();
         }
       }}
-      className={`fixed inset-0 z-[75] flex items-center justify-center p-2 sm:p-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-slate-950/70 backdrop-blur-xs overflow-y-auto overscroll-contain ${backdropAnimClass}`}
+      className={`fixed inset-0 z-[75] flex items-center justify-center p-2 sm:p-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-slate-950/75 overflow-hidden overscroll-contain ${backdropAnimClass}`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -684,8 +718,8 @@ export const LineOaModal: React.FC<Props> = ({
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 min-w-0">
-                <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white min-w-0">
-                  <MarqueeText fitContent>LINE OA Messaging</MarqueeText>
+                <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white min-w-0 truncate">
+                  LINE OA Messaging
                 </h3>
                 {status && (
                   <span
@@ -776,16 +810,16 @@ export const LineOaModal: React.FC<Props> = ({
                   }`}
                 />
                 <div className="min-w-0 flex-1">
-                  <MarqueeText className="text-xs font-extrabold text-slate-800 dark:text-slate-100 block">
-                    ตั้งค่า Webhook URL & Secrets สำหรับ LINE OA
-                  </MarqueeText>
-                  <MarqueeText className="text-[10.5px] text-slate-500 dark:text-slate-400 block">
+                  <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100 block truncate">
+                    ตั้งค่า Webhook URL &amp; Secrets สำหรับ LINE OA
+                  </span>
+                  <span className="text-[10.5px] text-slate-500 dark:text-slate-400 block truncate">
                     {isLoadingStatus
                       ? 'กำลังตรวจสอบการเชื่อมต่อเซิร์ฟเวอร์...'
                       : status?.configured
                       ? 'ตั้งค่า Token & Secret เรียบร้อยแล้ว · แตะเพื่อดู Webhook URL'
                       : 'ต้องใส่ LINE_CHANNEL_ACCESS_TOKEN และ LINE_CHANNEL_SECRET ใน Settings > Secrets'}
-                  </MarqueeText>
+                  </span>
                 </div>
               </div>
               {showSetupGuide ? (
@@ -822,9 +856,9 @@ export const LineOaModal: React.FC<Props> = ({
 
                 <div className="grid grid-cols-2 gap-2">
                   <div className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 min-w-0">
-                    <MarqueeText className="flex-1 min-w-0 font-mono text-[10px] font-bold text-slate-700 dark:text-slate-300">
+                    <span className="flex-1 min-w-0 font-mono text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate">
                       LINE_CHANNEL_ACCESS_TOKEN
-                    </MarqueeText>
+                    </span>
                     <span
                       className={`text-[10px] font-extrabold shrink-0 ${
                         status?.hasToken
@@ -836,9 +870,9 @@ export const LineOaModal: React.FC<Props> = ({
                     </span>
                   </div>
                   <div className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 min-w-0">
-                    <MarqueeText className="flex-1 min-w-0 font-mono text-[10px] font-bold text-slate-700 dark:text-slate-300">
+                    <span className="flex-1 min-w-0 font-mono text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate">
                       LINE_CHANNEL_SECRET
-                    </MarqueeText>
+                    </span>
                     <span
                       className={`text-[10px] font-extrabold shrink-0 ${
                         status?.hasSecret
@@ -904,6 +938,8 @@ export const LineOaModal: React.FC<Props> = ({
                   <img
                     src={effectiveLinePictureUrl}
                     alt={effectiveLineDisplayName}
+                    loading="lazy"
+                    decoding="async"
                     className="w-10 h-10 rounded-full object-cover border-2 border-[#06C755] shrink-0"
                   />
                 ) : (
@@ -913,24 +949,22 @@ export const LineOaModal: React.FC<Props> = ({
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <MarqueeText fitContent className="text-xs font-black text-slate-900 dark:text-white min-w-0">
+                    <span className="text-xs font-black text-slate-900 dark:text-white min-w-0 truncate">
                       {effectiveLineDisplayName}
-                    </MarqueeText>
+                    </span>
                     <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9.5px] font-bold shrink-0">
                       {caseRecord?.lineUserId === effectiveLineUserId ? 'ผูกแล้ว' : 'ผู้รับที่เลือก'}
                     </span>
                   </div>
-                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 font-mono">
-                    <MarqueeText>
-                      ID: {maskLineUserId(effectiveLineUserId)}
-                      {caseRecord?.lineLastNotifiedAt && caseRecord?.lineUserId === effectiveLineUserId
-                        ? ` · ส่งล่าสุด ${formatRelativeThaiTime(caseRecord.lineLastNotifiedAt)}`
-                        : ''}
-                    </MarqueeText>
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 font-mono truncate">
+                    ID: {maskLineUserId(effectiveLineUserId)}
+                    {caseRecord?.lineLastNotifiedAt && caseRecord?.lineUserId === effectiveLineUserId
+                      ? ` · ส่งล่าสุด ${formatRelativeThaiTime(caseRecord.lineLastNotifiedAt)}`
+                      : ''}
                   </div>
                   {caseRecord?.lineLastNotifySummary && caseRecord?.lineUserId === effectiveLineUserId && (
-                    <div className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
-                      <MarqueeText>ล่าสุด: {caseRecord.lineLastNotifySummary}</MarqueeText>
+                    <div className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 truncate">
+                      ล่าสุด: {caseRecord.lineLastNotifySummary}
                     </div>
                   )}
                 </div>
@@ -982,7 +1016,7 @@ export const LineOaModal: React.FC<Props> = ({
                   triggerHaptic('light');
                   setActiveTab('link');
                 }}
-                className={`py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                className={`py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                   activeTab === 'link'
                     ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-xs'
                     : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -1001,7 +1035,7 @@ export const LineOaModal: React.FC<Props> = ({
                   triggerHaptic('light');
                   setActiveTab('send');
                 }}
-                className={`py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                className={`py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                   activeTab === 'send'
                     ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-xs'
                     : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -1155,8 +1189,8 @@ export const LineOaModal: React.FC<Props> = ({
                   </p>
                 </div>
               ) : (
-                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                  {filteredContacts.map((c) => {
+                <div className="space-y-2 max-h-72 overflow-y-auto overscroll-contain pr-1 [contain:layout_style]">
+                  {visibleContacts.map((c) => {
                     const isLinkedToThis = effectiveLineUserId === c.userId;
                     const linkedCase = linkedLineCaseMap.get(c.userId);
                     const linkedCustomerName = linkedCase ? getCustomerDisplayName(linkedCase) : '';
@@ -1164,7 +1198,7 @@ export const LineOaModal: React.FC<Props> = ({
                     return (
                       <div
                         key={c.userId}
-                        className={`p-2.5 rounded-2xl border flex items-center justify-between gap-2.5 transition-all ${
+                        className={`p-2.5 rounded-2xl border flex items-center justify-between gap-2.5 transition-colors ${
                           isLinkedToThis || linkedCase
                             ? 'bg-emerald-50/75 dark:bg-emerald-950/35 border-emerald-300/90 dark:border-emerald-700/80'
                             : 'bg-white dark:bg-slate-800/70 border-slate-200/90 dark:border-slate-700/80 hover:border-emerald-300 dark:hover:border-emerald-700'
@@ -1180,6 +1214,8 @@ export const LineOaModal: React.FC<Props> = ({
                             <img
                               src={c.pictureUrl}
                               alt={c.displayName}
+                              loading="lazy"
+                              decoding="async"
                               className="w-10 h-10 rounded-full object-cover border border-slate-200 dark:border-slate-700 shrink-0"
                             />
                           ) : (
@@ -1189,9 +1225,9 @@ export const LineOaModal: React.FC<Props> = ({
                           )}
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                              <MarqueeText fitContent className="text-xs font-extrabold text-slate-900 dark:text-white max-w-full">
+                              <span className="text-xs font-extrabold text-slate-900 dark:text-white max-w-full truncate">
                                 {c.displayName}
-                              </MarqueeText>
+                              </span>
                               <span
                                 className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 ${
                                   c.isFollowing
@@ -1226,15 +1262,13 @@ export const LineOaModal: React.FC<Props> = ({
                               )}
                             </div>
                             {linkedCase && !hasSendContext && (
-                              <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
-                                <MarqueeText>
-                                  เคส: {linkedCustomerName}
-                                  {linkedCase.bikeModelName ? ` · ${linkedCase.bikeModelName}` : ''}
-                                </MarqueeText>
+                              <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 truncate">
+                                เคส: {linkedCustomerName}
+                                {linkedCase.bikeModelName ? ` · ${linkedCase.bikeModelName}` : ''}
                               </p>
                             )}
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                              <MarqueeText>{c.lastMessageText || maskLineUserId(c.userId)}</MarqueeText>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {c.lastMessageText || maskLineUserId(c.userId)}
                             </p>
                           </div>
                         </div>
@@ -1244,7 +1278,7 @@ export const LineOaModal: React.FC<Props> = ({
                             <button
                               type="button"
                               onClick={() => handleSelectOrLinkContact(c)}
-                              className={`px-2.5 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer transition-all ${
+                              className={`px-2.5 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer transition-colors ${
                                 isLinkedToThis
                                   ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                                   : 'bg-[#06C755] hover:bg-emerald-600 text-white shadow-2xs'
@@ -1277,6 +1311,16 @@ export const LineOaModal: React.FC<Props> = ({
                       </div>
                     );
                   })}
+
+                  {filteredContacts.length > visibleContacts.length && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleContactLimit((prev) => prev + 40)}
+                      className="w-full py-2 rounded-xl border border-emerald-200/80 dark:border-emerald-800/70 bg-emerald-50/70 hover:bg-emerald-100/80 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-[11px] font-extrabold cursor-pointer transition-colors"
+                    >
+                      แสดงรายชื่อเพิ่ม (เหลืออีก {filteredContacts.length - visibleContacts.length} ราย)
+                    </button>
+                  )}
                 </div>
               )}
 

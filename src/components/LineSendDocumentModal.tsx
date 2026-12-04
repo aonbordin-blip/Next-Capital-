@@ -176,19 +176,22 @@ export const LineSendDocumentModal: React.FC<Props> = ({
     };
   }, [isOpen]);
 
-  // Fetch status (re-run when modal opens or active user changes)
+  // Fetch status (deferred past 180ms opening animation)
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
-    fetchLineOaStatus()
-      .then((res) => {
-        if (active) setStatus(res);
-      })
-      .catch(() => {
-        if (active) setStatus(null);
-      });
+    const timer = window.setTimeout(() => {
+      fetchLineOaStatus()
+        .then((res) => {
+          if (active) setStatus(res);
+        })
+        .catch(() => {
+          if (active) setStatus(null);
+        });
+    }, 190);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
   }, [isOpen, user?.uid]);
 
@@ -229,7 +232,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
 
   const linkedLineCaseMap = useMemo(
     () => getLinkedLineCaseMap(),
-    [isOpen, caseRecord?.id, caseRecord?.lineUserId, casesRevision, contacts]
+    [isOpen, caseRecord?.id, caseRecord?.lineUserId, casesRevision]
   );
 
   const unlinkedContacts = useMemo(
@@ -393,7 +396,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
           onClose();
         }
       }}
-      className={`fixed inset-0 z-[80] flex items-center justify-center p-2.5 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-slate-950/75 overflow-y-auto overscroll-contain ${backdropAnimClass}`}
+      className={`fixed inset-0 z-[80] flex items-center justify-center p-2.5 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-slate-950/75 overflow-hidden overscroll-contain ${backdropAnimClass}`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -1095,6 +1098,8 @@ export const LineSendDocumentModal: React.FC<Props> = ({
                               <img
                                 src={c.pictureUrl}
                                 alt={c.displayName}
+                                loading="lazy"
+                                decoding="async"
                                 className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
                               />
                             ) : (
@@ -1103,11 +1108,11 @@ export const LineSendDocumentModal: React.FC<Props> = ({
                               </div>
                             )}
                             <div className="min-w-0 flex-1">
-                              <div className="text-xs font-bold text-slate-900">
-                                <MarqueeText>{c.displayName}</MarqueeText>
+                              <div className="text-xs font-bold text-slate-900 truncate">
+                                {c.displayName}
                               </div>
-                              <div className="text-[10.5px] text-slate-500">
-                                <MarqueeText>{c.lastMessageText || maskLineUserId(c.userId)}</MarqueeText>
+                              <div className="text-[10.5px] text-slate-500 truncate">
+                                {c.lastMessageText || maskLineUserId(c.userId)}
                               </div>
                             </div>
                           </div>
