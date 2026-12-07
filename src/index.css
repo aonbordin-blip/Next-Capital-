@@ -1449,6 +1449,7 @@
   display: inline-flex;
   width: max-content;
   will-change: transform;
+  backface-visibility: hidden;
   animation: marquee-rtl var(--marquee-duration, 10s) linear infinite;
 }
 
@@ -1922,6 +1923,148 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
+/* ============================================================================
+   Thai National ID Card Style Customer Cards (GPU-Composited & Zero-Jank)
+   ============================================================================ */
+.thai-id-card {
+  contain: layout style paint;
+  background: linear-gradient(
+    140deg,
+    #ffffff 0%,
+    #f3faff 36%,
+    #e5f4ff 74%,
+    #ecfeff 100%
+  );
+  border: 1px solid rgba(125, 211, 252, 0.65);
+  box-shadow:
+    0 10px 24px -10px rgba(2, 132, 199, 0.2),
+    0 3px 8px -3px rgba(15, 23, 42, 0.06),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1px 0 rgba(56, 189, 248, 0.14);
+  transition:
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.2s ease;
+  transform: translate3d(0, 0, 0);
+}
+
+.thai-id-card:hover {
+  transform: translate3d(0, -2px, 0);
+  border-color: rgba(14, 165, 233, 0.72);
+  box-shadow:
+    0 16px 32px -10px rgba(2, 132, 199, 0.26),
+    0 6px 14px -4px rgba(15, 23, 42, 0.08),
+    inset 0 1.5px 0 rgba(255, 255, 255, 1);
+}
+
+.thai-id-card:active {
+  transform: translate3d(0, 0, 0) scale(0.988);
+}
+
+:root.dark .thai-id-card,
+[data-box-theme="dark"] .thai-id-card {
+  background: linear-gradient(
+    140deg,
+    rgba(15, 23, 42, 0.98) 0%,
+    rgba(19, 34, 62, 0.96) 54%,
+    rgba(11, 25, 48, 0.99) 100%
+  );
+  border-color: rgba(56, 189, 248, 0.28);
+  box-shadow:
+    0 14px 30px -10px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(56, 189, 248, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(14, 165, 233, 0.12);
+}
+
+:root.dark .thai-id-card:hover,
+[data-box-theme="dark"] .thai-id-card:hover {
+  border-color: rgba(56, 189, 248, 0.56);
+  box-shadow:
+    0 18px 36px -10px rgba(0, 0, 0, 0.74),
+    0 0 20px -6px rgba(56, 189, 248, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.thai-id-card-sheen {
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.42) 50%,
+    transparent 100%
+  );
+  transform: translate3d(-150%, 0, 0) skewX(-20deg);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+:root.dark .thai-id-card-sheen,
+[data-box-theme="dark"] .thai-id-card-sheen {
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(125, 211, 252, 0.16) 50%,
+    transparent 100%
+  );
+}
+
+@keyframes thai-id-hover-sweep {
+  0% {
+    transform: translate3d(-150%, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(280%, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+}
+
+.thai-id-card:hover .thai-id-card-sheen {
+  animation: thai-id-hover-sweep 0.9s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+@keyframes thai-id-chip-glint {
+  0%, 62% {
+    transform: translate3d(-140%, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+  74% {
+    opacity: 0.75;
+  }
+  94%, 100% {
+    transform: translate3d(230%, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+}
+
+.animate-id-chip-glint {
+  animation: thai-id-chip-glint 4.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+@keyframes thai-id-holo-spin {
+  0% {
+    transform: rotate3d(0, 0, 1, 0deg);
+  }
+  100% {
+    transform: rotate3d(0, 0, 1, 360deg);
+  }
+}
+
+.animate-id-holo-spin {
+  animation: thai-id-holo-spin 14s linear infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
 /* Dimensional Slide-Down Dealer Selector Animations */
 @keyframes dealer-item-drop {
   0% {
@@ -2039,7 +2182,10 @@ body:has([data-modal-portal="true"]) .animate-blob-3 {
   .animate-case-detail-rise,
   .animate-case-hero-sheen,
   .animate-case-ambient-float,
-  .animate-dealer-item-drop {
+  .animate-dealer-item-drop,
+  .animate-id-chip-glint,
+  .animate-id-holo-spin,
+  .animate-marquee-rtl {
     animation: none !important;
   }
 }

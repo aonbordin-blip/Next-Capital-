@@ -1,8 +1,9 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalTransition } from '../hooks/useModalTransition';
 import { MarqueeText } from './MarqueeText';
 import { CloudSyncCard } from './CloudSyncCard';
+import { ThaiIdCustomerCard } from './ThaiIdCustomerCard';
 import {
   X,
   Search,
@@ -39,7 +40,6 @@ import {
   ChevronDown,
   ChevronUp,
   LayoutList,
-  LayoutGrid,
   Table2,
   Phone,
   ShieldCheck,
@@ -323,7 +323,7 @@ export const SavedCasesModal: React.FC<Props> = ({
   // Monthly filter key: 'YYYY-MM' (e.g. '2026-11') or 'all' - Defaults to current month on open!
   const [selectedMonthKey, setSelectedMonthKey] = useState<string>(() => getCurrentYearMonthKey());
   const [selectedDueMonth, setSelectedDueMonth] = useState<string>('all'); // 'all' or '2569-11'
-  const [viewMode, setViewMode] = useState<'table' | 'list' | 'cards'>('table'); // 'table' = ตารางพร้อมคอลัมน์สถานะ
+  const [viewMode, setViewMode] = useState<'table' | 'list' | 'cards'>('cards'); // 'cards' = การ์ดบัตรประชาชนลูกค้า
   const [showAdvancedFilters, setShowAdvancedFilters] = useState<boolean>(false);
 
   // Detail Popup Modal state for selected customer
@@ -1040,6 +1040,20 @@ export const SavedCasesModal: React.FC<Props> = ({
     return 'คุณลูกค้า';
   };
 
+  const handleSelectDetailCase = useCallback((record: SavedCaseRecord) => {
+    setDetailCase(record);
+  }, []);
+
+  const handleOpenApprovalModalFromCard = useCallback((record: SavedCaseRecord) => {
+    triggerHaptic('light');
+    setApprovalModalCase(record);
+  }, []);
+
+  const handleToggleFullIdCard = useCallback(() => {
+    triggerHaptic('light');
+    setShowFullIdCard((v) => !v);
+  }, []);
+
   const executeDelete = (id: string) => {
     triggerHaptic('warning');
     const remaining = deleteCaseRecord(id);
@@ -1190,7 +1204,11 @@ export const SavedCasesModal: React.FC<Props> = ({
       <div
         onClick={(e) => e.stopPropagation()}
         className={`bg-white dark:bg-slate-900 rounded-[28px] sm:rounded-[32px] w-full ${
-          viewMode === 'table' && !detailCase ? 'max-w-5xl' : 'max-w-2xl'
+          viewMode === 'table' && !detailCase
+            ? 'max-w-5xl'
+            : viewMode === 'cards' && !detailCase
+            ? 'max-w-4xl'
+            : 'max-w-2xl'
         } max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] min-h-0 my-auto flex flex-col shadow-2xl border border-slate-200 dark:border-slate-700/80 overflow-hidden relative ${sheetAnimClass}`}
       >
         {/* Top Specular Accent Sheen */}
@@ -1201,8 +1219,8 @@ export const SavedCasesModal: React.FC<Props> = ({
             ========================================================================= */}
         <div className={`flex-1 flex flex-col min-h-0 ${detailCase ? 'hidden' : 'flex'}`}>
           {/* Modal Header */}
-        <div className="p-3.5 sm:p-5 pb-3 border-b border-sky-100 dark:border-slate-800 flex items-center justify-between gap-3 bg-gradient-to-b from-sky-50/80 dark:from-slate-800/80 to-transparent shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="p-3.5 sm:p-5 pb-3 border-b border-sky-100 dark:border-slate-800 flex items-center justify-between gap-2.5 bg-gradient-to-b from-sky-50/80 dark:from-slate-800/80 to-transparent shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-br from-sky-500 to-cyan-600 text-white flex items-center justify-center shadow-md shadow-sky-500/25 shrink-0">
               <FolderArchive className="w-5 h-5 text-white" />
             </div>
@@ -1217,20 +1235,20 @@ export const SavedCasesModal: React.FC<Props> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* View Mode Switcher: ตาราง vs รายชื่อ vs การ์ด */}
+            {/* View Mode Switcher: การ์ดบัตรประชาชน vs รายชื่อ vs ตาราง */}
             <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl border border-slate-200/80 dark:border-slate-700 shadow-2xs">
               <button
                 type="button"
-                onClick={() => setViewMode('table')}
+                onClick={() => setViewMode('cards')}
                 className={`px-2 py-1 rounded-lg text-[10.5px] font-extrabold flex items-center gap-1 transition-colors duration-150 cursor-pointer select-none touch-manipulation whitespace-nowrap shrink-0 ${
-                  viewMode === 'table'
+                  viewMode === 'cards'
                     ? 'bg-white dark:bg-slate-700 text-sky-700 dark:text-sky-300 shadow-xs'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                 }`}
-                title="มุมมองตาราง (แสดงคอลัมน์สถานะชัดเจน)"
+                title="มุมมองการ์ดบัตรประชาชนลูกค้า"
               >
-                <Table2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">ตาราง</span>
+                <CreditCard className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">การ์ด</span>
               </button>
               <button
                 type="button"
@@ -1247,16 +1265,16 @@ export const SavedCasesModal: React.FC<Props> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setViewMode('cards')}
+                onClick={() => setViewMode('table')}
                 className={`px-2 py-1 rounded-lg text-[10.5px] font-extrabold flex items-center gap-1 transition-colors duration-150 cursor-pointer select-none touch-manipulation whitespace-nowrap shrink-0 ${
-                  viewMode === 'cards'
+                  viewMode === 'table'
                     ? 'bg-white dark:bg-slate-700 text-sky-700 dark:text-sky-300 shadow-xs'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                 }`}
-                title="มุมมองการ์ดสรุป"
+                title="มุมมองตาราง (แสดงคอลัมน์สถานะชัดเจน)"
               >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">การ์ด</span>
+                <Table2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">ตาราง</span>
               </button>
             </div>
 
@@ -2138,7 +2156,6 @@ export const SavedCasesModal: React.FC<Props> = ({
                           ? calculateFirstPaymentDueDate(record.deliveryDate || record.createdAt)
                           : null;
                         const custName = getCustomerDisplayName(record);
-                        const firstLetter = custName.slice(0, 1) || 'ค';
                         const statusMeta = getDealStatusMeta(record);
 
                         let crossMonthBadge: { label: string; className: string; title?: string } | null = null;
@@ -2205,9 +2222,11 @@ export const SavedCasesModal: React.FC<Props> = ({
 
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-1.5 min-w-0">
-                                    <span className="font-extrabold text-[13px] sm:text-sm text-slate-900 dark:text-slate-100 group-hover:text-sky-700 dark:group-hover:text-sky-300 transition-colors min-w-0 truncate">
-                                      {custName}
-                                    </span>
+                                    <div className="flex-1 min-w-0">
+                                      <MarqueeText className="font-extrabold text-[13px] sm:text-sm text-slate-900 dark:text-slate-100 group-hover:text-sky-700 dark:group-hover:text-sky-300 transition-colors">
+                                        {custName}
+                                      </MarqueeText>
+                                    </div>
                                     {isCurrentEditing && (
                                       <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/70 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 shrink-0 whitespace-nowrap">
                                         กำลังแก้ไข
@@ -2273,7 +2292,7 @@ export const SavedCasesModal: React.FC<Props> = ({
 
                             {/* Middle Row */}
                             <div className="pl-[46px] min-w-0">
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              <MarqueeText className="text-[11px] text-slate-500 dark:text-slate-400">
                                 <span className="inline-flex items-center gap-1.5">
                                   {record.bikeModelName && (
                                     <span className="text-slate-700 dark:text-slate-200 font-semibold inline-flex items-center gap-1">
@@ -2302,21 +2321,25 @@ export const SavedCasesModal: React.FC<Props> = ({
                                     </>
                                   )}
                                 </span>
-                              </div>
+                              </MarqueeText>
                             </div>
 
                             {isApproved && isDelivered && (record.engineNumber || record.chassisNumber) && (
                               <div className={`pl-[46px] grid ${record.engineNumber && record.chassisNumber ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5 text-[10px] font-mono font-bold min-w-0`}>
                                 {record.engineNumber && (
-                                  <span className="px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 border border-teal-200/80 dark:border-teal-800/70 flex items-center gap-1 min-w-0">
+                                  <span className="px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 border border-teal-200/80 dark:border-teal-800/70 flex items-center gap-1 min-w-0 overflow-hidden">
                                     <Barcode className="w-2.5 h-2.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                                    <span className="flex-1 min-w-0 truncate">เครื่อง: {record.engineNumber}</span>
+                                    <span className="flex-1 min-w-0">
+                                      <MarqueeText>เครื่อง: {record.engineNumber}</MarqueeText>
+                                    </span>
                                   </span>
                                 )}
                                 {record.chassisNumber && (
-                                  <span className="px-1.5 py-0.5 rounded-md bg-cyan-50 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-200 border border-cyan-200/80 dark:border-cyan-800/70 flex items-center gap-1 min-w-0">
+                                  <span className="px-1.5 py-0.5 rounded-md bg-cyan-50 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-200 border border-cyan-200/80 dark:border-cyan-800/70 flex items-center gap-1 min-w-0 overflow-hidden">
                                     <Barcode className="w-2.5 h-2.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
-                                    <span className="flex-1 min-w-0 truncate">ถัง: {record.chassisNumber}</span>
+                                    <span className="flex-1 min-w-0">
+                                      <MarqueeText>ถัง: {record.chassisNumber}</MarqueeText>
+                                    </span>
                                   </span>
                                 )}
                               </div>
@@ -2357,210 +2380,54 @@ export const SavedCasesModal: React.FC<Props> = ({
                     </div>
                   )}
 
-                  {/* Customer Records: CARDS VIEW (การ์ดสรุป) */}
+                  {/* Customer Records: THAI ID CARDS VIEW (การ์ดรูปแบบบัตรประชาชนลูกค้า) */}
                   {viewMode === 'cards' && (
-                    <div className="grid grid-cols-1 gap-2.5">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       {group.items.map((record) => {
                         const isCurrentEditing = activeEditingId === record.id;
                         const isApproved = record.approvalStatus === 'approved';
                         const isDelivered = record.deliveryStatus === 'delivered';
-                        const firstDue = isDelivered
-                          ? calculateFirstPaymentDueDate(record.deliveryDate || record.createdAt)
-                          : null;
-                        const custName = getCustomerDisplayName(record);
+                        const statusMeta = getDealStatusMeta(record);
+
+                        let crossMonthLabel: string | undefined;
+                        if (isApproved && isDelivered) {
+                          const approvalYM = getCaseApprovalYM(record);
+                          const deliveryYM = getCaseDeliveryYM(record);
+                          if (approvalYM && deliveryYM && approvalYM < deliveryYM) {
+                            crossMonthLabel = `ยกยอดรับรถ (อนุมัติ ${formatThaiDateOnly(record.approvalDate)})`;
+                          } else if (approvalYM && deliveryYM && approvalYM > deliveryYM) {
+                            crossMonthLabel = 'รับรถก่อนผล';
+                          }
+                        } else if (isApproved && !isDelivered) {
+                          const approvalYM = getCaseApprovalYM(record);
+                          const deliveryYM = getCaseDeliveryYM(record);
+                          if (approvalYM && selectedMonthKey !== 'all' && approvalYM < selectedMonthKey) {
+                            crossMonthLabel = `ยกยอดรอรับรถ (${formatThaiDateOnly(record.approvalDate)})`;
+                          } else if (approvalYM && deliveryYM && deliveryYM > approvalYM) {
+                            crossMonthLabel = `นัดรับรถ ${formatThaiDateOnly(record.deliveryDate)}`;
+                          }
+                        }
 
                         return (
-                          <div
+                          <ThaiIdCustomerCard
                             key={record.id}
-                            onClick={() => setDetailCase(record)}
-                            className={`p-3 sm:p-4 rounded-2xl bg-white dark:bg-slate-800/80 border shadow-2xs hover:shadow-md transition-colors duration-150 cursor-pointer space-y-2 relative group ${
-                              isCurrentEditing
-                                ? 'border-amber-400 dark:border-amber-500 ring-2 ring-amber-300/60 dark:ring-amber-600/40 bg-amber-50/20 dark:bg-amber-950/30'
-                                : 'border-slate-200/80 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-600'
-                            }`}
-                          >
-                            {/* Card Top */}
-                            <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                              <div className="flex items-center gap-2 flex-wrap min-w-0">
-                                <CustomerAvatar
-                                  photoUrl={record.customerPhotoUrl}
-                                  customerName={custName}
-                                  size="sm"
-                                />
-                                <h3 className="font-extrabold text-sm text-slate-800 dark:text-slate-100 group-hover:text-sky-700 dark:group-hover:text-sky-300 transition-colors">
-                                  {custName}
-                                </h3>
-                                {record.customerPhone && (
-                                  <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium tabular-nums">
-                                    ({record.customerPhone})
-                                  </span>
-                                )}
-                              </div>
-
-                              <div className="flex items-center gap-1 flex-wrap">
-                                {isApproved ? (
-                                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-800/70">
-                                    อนุมัติ
-                                  </span>
-                                ) : record.approvalStatus === 'rejected' ? (
-                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-200 border border-rose-300 dark:border-rose-800/70">
-                                    ไม่อนุมัติ
-                                  </span>
-                                ) : record.approvalStatus === 'cancelled' ? (
-                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-600">
-                                    ยกเลิก
-                                  </span>
-                                ) : (
-                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-200 border border-sky-200 dark:border-sky-800/70">
-                                    รอผล
-                                  </span>
-                                )}
-
-                                {isApproved && (
-                                  <span
-                                    className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
-                                      isDelivered
-                                        ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 border-teal-300 dark:border-teal-800/70'
-                                        : 'bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-800/70'
-                                    }`}
-                                  >
-                                    {isDelivered ? 'รับรถแล้ว ✓' : 'รอรับรถ ⏳'}
-                                  </span>
-                                )}
-
-                                {isApproved && isDelivered && (() => {
-                                  const approvalYM = getCaseApprovalYM(record);
-                                  const deliveryYM = getCaseDeliveryYM(record);
-                                  if (approvalYM && deliveryYM && approvalYM < deliveryYM) {
-                                    return (
-                                      <span
-                                        className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-teal-100 dark:bg-teal-900/70 text-teal-900 dark:text-teal-200 border border-teal-300 dark:border-teal-700"
-                                        title={`อนุมัติเมื่อ ${formatThaiDateOnly(record.approvalDate)} และมารับรถในเดือนนี้`}
-                                      >
-                                        ยกยอดรับรถ
-                                      </span>
-                                    );
-                                  }
-                                  return null;
-                                })()}
-
-                                {isApproved && !isDelivered && (() => {
-                                  const approvalYM = getCaseApprovalYM(record);
-                                  if (approvalYM && selectedMonthKey !== 'all' && approvalYM < selectedMonthKey) {
-                                    return (
-                                      <span
-                                        className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/70 text-amber-950 dark:text-amber-200 border border-amber-300 dark:border-amber-700"
-                                        title={`อนุมัติเมื่อ ${formatThaiDateOnly(record.approvalDate)} (ยกยอดมารอรับรถ)`}
-                                      >
-                                        ยกยอดรอรับรถ
-                                      </span>
-                                    );
-                                  }
-                                  return null;
-                                })()}
-
-                                {record.approvalStatus === 'approved' && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      triggerHaptic('light');
-                                      setApprovalModalCase(record);
-                                    }}
-                                    className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-800/70 inline-flex items-center gap-1 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors cursor-pointer shadow-2xs active:scale-95"
-                                    title="เปิดดูใบอนุมัติผลชั่วคราว (Provisional Approval Certificate)"
-                                  >
-                                    <FileCheck className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                                    <span>ใบอนุมัติผล</span>
-                                  </button>
-                                )}
-
-                                {record.approvalDoc && (
-                                  <span
-                                    className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-200 border border-rose-300 dark:border-rose-800/70 inline-flex items-center gap-1"
-                                    title={`แนบเอกสารแล้ว: ${record.approvalDoc.name}`}
-                                  >
-                                    <FileText className="w-3 h-3 text-rose-600 dark:text-rose-400" />
-                                    <span>PDF</span>
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Bike & Proposal row */}
-                            <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 flex-wrap">
-                              {record.bikeModelName && (
-                                <span className="font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1">
-                                  <Bike className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
-                                  {record.bikeModelName}
-                                </span>
-                              )}
-                              <span>•</span>
-                              <span className="text-[10px] font-semibold bg-slate-100 dark:bg-slate-700/80 px-2 py-0.5 rounded text-slate-600 dark:text-slate-300">
-                                {record.snapshot.proposalCode}
-                              </span>
-                              {firstDue && (
-                                <span className="text-[10px] font-bold text-indigo-900 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/70 px-2 py-0.5 rounded tabular-nums">
-                                  งวดแรก: 2 {firstDue.monthShort} {firstDue.thaiShortYear}
-                                </span>
-                              )}
-                            </div>
-
-                            {isApproved && isDelivered && (record.engineNumber || record.chassisNumber) && (
-                              <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-mono font-bold">
-                                {record.engineNumber && (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 border border-teal-200/80 dark:border-teal-800/70">
-                                    <Barcode className="w-2.5 h-2.5 shrink-0" />
-                                    <span>เลขเครื่อง: {record.engineNumber}</span>
-                                  </span>
-                                )}
-                                {record.chassisNumber && (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-50 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-200 border border-cyan-200/80 dark:border-cyan-800/70">
-                                    <Barcode className="w-2.5 h-2.5 shrink-0" />
-                                    <span>เลขถัง: {record.chassisNumber}</span>
-                                  </span>
-                                )}
-                              </div>
-                            )}
-
-                            {/* Financial 4 stats */}
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-2 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/70 text-xs tabular-nums">
-                              <div>
-                                <span className="text-[9.5px] text-slate-400 dark:text-slate-500 block">ค่างวดต่อเดือน:</span>
-                                <span className="font-black text-sky-700 dark:text-sky-300 text-xs sm:text-sm">
-                                  {formatBaht(record.snapshot.monthlyInstallment)}
-                                </span>
-                              </div>
-                              <div>
-                                <span className="text-[9.5px] text-slate-400 dark:text-slate-500 block">ระยะเวลา:</span>
-                                <span className="font-bold text-slate-800 dark:text-slate-200 text-[11px]">
-                                  {record.term} งวด
-                                </span>
-                              </div>
-                              <div>
-                                <span className="text-[9.5px] text-slate-400 dark:text-slate-500 block">เงินดาวน์:</span>
-                                <span className="font-bold text-slate-800 dark:text-slate-200 text-[11px]">
-                                  {formatBaht(record.snapshot.downAmount)}
-                                </span>
-                              </div>
-                              <div>
-                                <span className="text-[9.5px] text-slate-400 dark:text-slate-500 block">ยอดจัด:</span>
-                                <span className="font-bold text-slate-800 dark:text-slate-200 text-[11px]">
-                                  {formatBaht(record.snapshot.financeAmount, true)}
-                                </span>
-                              </div>
-                            </div>
-
-                            {/* Card Footer */}
-                            <div className="flex items-center justify-between text-[11px] text-sky-600 dark:text-sky-400 font-bold pt-0.5">
-                              <span className="text-slate-400 dark:text-slate-500 text-[10px] tabular-nums">
-                                {formatThaiDateTime(record.createdAt)}
-                              </span>
-                              <span className="flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
-                                แตะเพื่อดูรายละเอียดเคส <ChevronRight className="w-3.5 h-3.5" />
-                              </span>
-                            </div>
-                          </div>
+                            record={record}
+                            statusMeta={statusMeta}
+                            isCurrentEditing={isCurrentEditing}
+                            showFullIdCard={showFullIdCard}
+                            onToggleFullIdCard={handleToggleFullIdCard}
+                            onSelect={handleSelectDetailCase}
+                            onOpenApprovalModal={handleOpenApprovalModalFromCard}
+                            crossMonthLabel={crossMonthLabel}
+                            createdDateTimeLabel={formatThaiDateTime(record.createdAt)}
+                            createdDateShortLabel={formatThaiDateOnly(record.createdAt)}
+                            approvalDateShortLabel={
+                              record.approvalDate ? formatThaiDateOnly(record.approvalDate) : undefined
+                            }
+                            deliveryDateShortLabel={
+                              record.deliveryDate ? formatThaiDateOnly(record.deliveryDate) : undefined
+                            }
+                          />
                         );
                       })}
                     </div>
