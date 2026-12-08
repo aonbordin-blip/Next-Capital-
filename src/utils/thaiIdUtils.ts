@@ -167,21 +167,26 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
-export async function compressImageForIdScan(file: File): Promise<{
+export interface PreparedIdScanImage {
   base64: string;
   mimeType: string;
   previewDataUrl: string;
   portraitSourceDataUrl: string;
-}> {
+}
+
+export async function compressImageForIdScan(
+  file: File,
+  options?: { enhanceContrast?: boolean }
+): Promise<PreparedIdScanImage> {
   if (!file) {
     throw new Error('ไม่พบไฟล์ภาพ');
   }
 
-  // 1024px fits optimal single vision tile (~90-140KB) for fast OCR,
-  // while 1400px keeps portrait pixels sharp without slow mobile encoding.
-  const MAX_DIMENSION = 1024;
-  const MAX_PORTRAIT_DIMENSION = 1400;
-  const JPEG_QUALITY = 0.8;
+  // 1360px preserves fine Thai vowels, house numbers & 13-digit serials clearly (~140-230KB),
+  // while 1600px keeps extracted face portraits sharp.
+  const MAX_DIMENSION = 1360;
+  const MAX_PORTRAIT_DIMENSION = 1600;
+  const JPEG_QUALITY = 0.84;
 
   let objectUrl: string | null = null;
   try {
@@ -243,11 +248,15 @@ export async function compressImageForIdScan(file: File): Promise<{
     ctx.fillRect(0, 0, targetW, targetH);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
+    if (options?.enhanceContrast) {
+      ctx.filter = 'contrast(1.22) brightness(1.05) saturate(0.95)';
+    }
     ctx.drawImage(source, 0, 0, targetW, targetH);
+    ctx.filter = 'none';
 
     let previewDataUrl = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
-    if (previewDataUrl.length > 850_000) {
-      previewDataUrl = canvas.toDataURL('image/jpeg', 0.72);
+    if (previewDataUrl.length > 950_000) {
+      previewDataUrl = canvas.toDataURL('image/jpeg', 0.74);
     }
 
     let portraitSourceDataUrl = previewDataUrl;
@@ -265,7 +274,7 @@ export async function compressImageForIdScan(file: File): Promise<{
         pCtx.imageSmoothingEnabled = true;
         pCtx.imageSmoothingQuality = 'high';
         pCtx.drawImage(source, 0, 0, pW, pH);
-        const hiRes = pCanvas.toDataURL('image/jpeg', 0.85);
+        const hiRes = pCanvas.toDataURL('image/jpeg', 0.86);
         if (hiRes.length > 0 && hiRes.length <= 3_500_000) {
           portraitSourceDataUrl = hiRes;
         }
@@ -308,6 +317,154 @@ export async function compressImageForIdScan(file: File): Promise<{
       URL.revokeObjectURL(objectUrl);
     }
   }
+}
+
+export function captureIdCardFrameFromVideo(
+  videoEl: HTMLVideoElement,
+  guideEl?: HTMLElement | null
+): PreparedIdScanImage {
+  const vw = videoEl.videoWidth || 1280;
+  const vh = videoEl.videoHeight || 720;
+
+  let sx = 0;
+  let sy = 0;
+  let sw = vw;
+  let sh = vh;
+
+  if (guideEl) {
+    const vRect = videoEl.getBoundingClientRect();
+    const gRect = guideEl.getBoundingClientRect();
+    if (vRect.width > 20 && vRect.height > 20 && gRect.width > 20 && gRect.height > 20) {
+      // Account for CSS object-cover scaling between intrinsic video dimensions and rendered element
+      const coverScale = Math.max(vRect.width / vw, vRect.height / vh);
+      const renderedW = vw * coverScale;
+      const renderedH = vh * coverScale;
+      const offsetX = (renderedW - vRect.width) / 2;
+      const offsetY = (renderedH - vRect.height) / 2;
+
+      const gx = gRect.left - vRect.left + offsetX;
+      const gy = gRect.top - vRect.top + offsetY;
+      // Add generous 12% padding around the alignment guide so card edges are never clipped
+      const padX = gRect.width * 0.12;
+      const padY = gRect.height * 0.16;
+
+      const rawSx = Math.floor((gx - padX) / coverScale);
+      const rawSy = Math.floor((gy - padY) / coverScale);
+      const rawEx = Math.ceil((gx + gRect.width + padX) / coverScale);
+      const rawEy = Math.ceil((gy + gRect.height + padY) / coverScale);
+
+      const clampedSx = Math.max(0, rawSx);
+      const clampedSy = Math.max(0, rawSy);
+      const clampedEx = Math.min(vw, rawEx);
+      const clampedEy = Math.min(vh, rawEy);
+
+      if (clampedEx - clampedSx >= 240 && clampedEy - clampedSy >= 150) {
+        sx = clampedSx;
+        sy = clampedSy;
+        sw = clampedEx - clampedSx;
+        sh = clampedEy - clampedSy;
+      }
+    }
+  }
+
+  const MAX_SIDE = 1440;
+  const outScale = Math.min(1, MAX_SIDE / Math.max(sw, sh));
+  const outW = Math.max(1, Math.round(sw * outScale));
+  const outH = Math.max(1, Math.round(sh * outScale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('เบราว์เซอร์ไม่รองรับการจับภาพจากกล้อง');
+  }
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, outW, outH);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, outW, outH);
+
+  let previewDataUrl = canvas.toDataURL('image/jpeg', 0.88);
+  if (previewDataUrl.length > 980_000) {
+    previewDataUrl = canvas.toDataURL('image/jpeg', 0.78);
+  }
+  const commaIdx = previewDataUrl.indexOf(',');
+  const base64 = commaIdx >= 0 ? previewDataUrl.slice(commaIdx + 1) : previewDataUrl;
+
+  return {
+    base64,
+    mimeType: 'image/jpeg',
+    previewDataUrl,
+    portraitSourceDataUrl: previewDataUrl,
+  };
+}
+
+export async function prepareDataUrlForIdScan(
+  sourceDataUrl: string,
+  options?: { rotateDeg?: 0 | 90 | 180 | 270; enhanceContrast?: boolean }
+): Promise<PreparedIdScanImage> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('ไม่สามารถประมวลผลภาพซ้ำได้'));
+    el.src = sourceDataUrl;
+  });
+
+  const natW = img.naturalWidth || img.width;
+  const natH = img.naturalHeight || img.height;
+  if (!natW || !natH) {
+    throw new Error('ขนาดภาพไม่ถูกต้อง');
+  }
+
+  const deg = normalizeOrientationDeg(options?.rotateDeg ?? 0);
+  const swapDims = deg === 90 || deg === 270;
+  const rotW = swapDims ? natH : natW;
+  const rotH = swapDims ? natW : natH;
+
+  const MAX_SIDE = 1440;
+  const scale = Math.min(1, MAX_SIDE / Math.max(rotW, rotH));
+  const outW = Math.max(1, Math.round(rotW * scale));
+  const outH = Math.max(1, Math.round(rotH * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('เบราว์เซอร์ไม่รองรับการหมุนภาพ');
+  }
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, outW, outH);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  if (options?.enhanceContrast) {
+    ctx.filter = 'contrast(1.25) brightness(1.06) saturate(0.95)';
+  }
+  ctx.translate(outW / 2, outH / 2);
+  if (deg !== 0) {
+    ctx.rotate((deg * Math.PI) / 180);
+  }
+  const drawW = Math.round(natW * scale);
+  const drawH = Math.round(natH * scale);
+  ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+  ctx.filter = 'none';
+
+  let previewDataUrl = canvas.toDataURL('image/jpeg', 0.86);
+  if (previewDataUrl.length > 980_000) {
+    previewDataUrl = canvas.toDataURL('image/jpeg', 0.76);
+  }
+  const commaIdx = previewDataUrl.indexOf(',');
+  const base64 = commaIdx >= 0 ? previewDataUrl.slice(commaIdx + 1) : previewDataUrl;
+
+  return {
+    base64,
+    mimeType: 'image/jpeg',
+    previewDataUrl,
+    portraitSourceDataUrl: previewDataUrl,
+  };
 }
 
 function normalizeOrientationDeg(deg?: number): 0 | 90 | 180 | 270 {

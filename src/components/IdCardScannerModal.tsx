@@ -1,25 +1,31 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
-  Camera,
-  CheckCircle2,
-  CreditCard,
   AlertTriangle,
-  ImagePlus,
-  Loader2,
-  MapPin,
-  RotateCcw,
-  ScanLine,
-  ShieldCheck,
-  Sparkles,
-  User,
-  X,
-  Calendar,
-  Pencil,
-  Crop,
-  ArrowUp,
   ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
+  Calendar,
+  Camera,
+  CheckCircle2,
+  Clipboard,
+  Contrast,
+  CreditCard,
+  Crop,
+  Flashlight,
+  ImagePlus,
+  Loader2,
+  MapPin,
+  Pencil,
+  RotateCcw,
+  RotateCw,
+  ScanLine,
+  ShieldCheck,
+  Sparkles,
+  SwitchCamera,
+  User,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -28,8 +34,10 @@ import { triggerHaptic } from '../utils/haptics';
 import { MarqueeText } from './MarqueeText';
 import {
   FaceBoundingBox,
+  PreparedIdScanImage,
   ThaiIdScanData,
   calculateAgeFromIsoDate,
+  captureIdCardFrameFromVideo,
   compressImageForIdScan,
   cropIdCardFacePortrait,
   deriveFaceBoxFromCardBox,
@@ -40,8 +48,10 @@ import {
   isThaiIdExpired,
   mapRefinedFaceFromPatch,
   normalizeThaiIdDigits,
+  prepareDataUrlForIdScan,
   validateThaiNationalId,
 } from '../utils/thaiIdUtils';
+import { runLocalThaiIdOcrFallback } from '../utils/thaiIdLocalOcr';
 
 export interface AppliedThaiIdData {
   fullName: string;
@@ -59,7 +69,7 @@ interface Props {
   existingCustomerName?: string;
 }
 
-type ScannerStep = 'pick' | 'scanning' | 'review' | 'error';
+type ScannerStep = 'pick' | 'live' | 'scanning' | 'review' | 'error';
 
 export const IdCardScannerModal: React.FC<Props> = ({
   isOpen,
@@ -73,6 +83,16 @@ export const IdCardScannerModal: React.FC<Props> = ({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [portraitSourceUrl, setPortraitSourceUrl] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>('');
+  const [isDraggingFile, setIsDraggingFile] = useState<boolean>(false);
+  const [pasteFeedback, setPasteFeedback] = useState<string>('');
+
+  // Live camera state
+  const [liveHint, setLiveHint] = useState<string>('กำลังเปิดกล้อง...');
+  const [cameraIssue, setCameraIssue] = useState<string>('');
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
+  const [torchSupported, setTorchSupported] = useState<boolean>(false);
+  const [torchEnabled, setTorchEnabled] = useState<boolean>(false);
+  const [isCameraReady, setIsCameraReady] = useState<boolean>(false);
 
   // Editable review state
   const [fullName, setFullName] = useState<string>('');
@@ -95,7 +115,12 @@ export const IdCardScannerModal: React.FC<Props> = ({
   const [showCropAdjuster, setShowCropAdjuster] = useState<boolean>(false);
   const [cropZoom, setCropZoom] = useState<number>(1);
   const [isRefiningFaceManual, setIsRefiningFaceManual] = useState<boolean>(false);
+  const [isTransformingRetry, setIsTransformingRetry] = useState<boolean>(false);
+  const [usedLocalOcrFallback, setUsedLocalOcrFallback] = useState<boolean>(false);
 
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const guideFrameRef = useRef<HTMLDivElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -106,8 +131,34 @@ export const IdCardScannerModal: React.FC<Props> = ({
     originBox: FaceBoundingBox;
   } | null>(null);
 
+  const stopLiveCamera = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {
+          // ignore
+        }
+      });
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setTorchSupported(false);
+    setTorchEnabled(false);
+    setIsCameraReady(false);
+  }, []);
+
+  const handleClose = useCallback(() => {
+    stopLiveCamera();
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    onClose();
+  }, [onClose, stopLiveCamera]);
+
   const { shouldRender, isClosing, backdropAnimClass, sheetAnimClass } =
-    useModalTransition(isOpen, onClose);
+    useModalTransition(isOpen, handleClose);
 
   useEffect(() => {
     if (isOpen) {
@@ -116,6 +167,9 @@ export const IdCardScannerModal: React.FC<Props> = ({
       setPreviewUrl(null);
       setPortraitSourceUrl(null);
       setErrorMessage('');
+      setCameraIssue('');
+      setPasteFeedback('');
+      setIsDraggingFile(false);
       setFullName('');
       setIdDigits('');
       setBirthDateIso('');
@@ -135,17 +189,20 @@ export const IdCardScannerModal: React.FC<Props> = ({
       setIsManualCrop(false);
       setShowCropAdjuster(false);
       setCropZoom(1);
+      setUsedLocalOcrFallback(false);
     } else {
+      stopLiveCamera();
       abortControllerRef.current?.abort();
       abortControllerRef.current = null;
     }
-  }, [isOpen]);
+  }, [isOpen, stopLiveCamera]);
 
   useEffect(() => {
     return () => {
+      stopLiveCamera();
       abortControllerRef.current?.abort();
     };
-  }, []);
+  }, [stopLiveCamera]);
 
   useEffect(() => {
     if (step !== 'scanning') {
@@ -159,214 +216,477 @@ export const IdCardScannerModal: React.FC<Props> = ({
     return () => window.clearInterval(timer);
   }, [step]);
 
-  const handleFileSelected = async (file?: File) => {
-    if (!file) return;
-    triggerHaptic('light');
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    let didTimeout = false;
-    const timeoutId = window.setTimeout(() => {
-      didTimeout = true;
-      controller.abort();
-    }, 28000);
+  const sendPreparedImageToScan = useCallback(
+    async (prepared: PreparedIdScanImage) => {
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      let didTimeout = false;
+      const timeoutId = window.setTimeout(() => {
+        didTimeout = true;
+        controller.abort();
+      }, 22000);
 
-    setStep('scanning');
-    setScanElapsedSec(0);
-    setErrorMessage('');
-    setScanStageText('กำลังย่อขนาดภาพ...');
-
-    try {
-      const compressed = await compressImageForIdScan(file);
-      if (controller.signal.aborted) return;
-
-      setPreviewUrl(compressed.previewDataUrl);
-      setPortraitSourceUrl(compressed.portraitSourceDataUrl);
+      setPreviewUrl(prepared.previewDataUrl);
+      setPortraitSourceUrl(prepared.portraitSourceDataUrl);
+      setStep('scanning');
+      setScanElapsedSec(0);
+      setErrorMessage('');
+      setUsedLocalOcrFallback(false);
       setScanStageText('กำลังอ่านข้อมูลจากบัตรประชาชน...');
 
-      const response = await fetch('/api/scan-id-card', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: compressed.base64,
-          mimeType: compressed.mimeType,
-        }),
-        signal: controller.signal,
-      });
+      const hiResSource = prepared.portraitSourceDataUrl || prepared.previewDataUrl;
 
-      const json = (await response.json().catch(() => null)) as
-        | { ok?: boolean; error?: string; data?: ThaiIdScanData }
-        | null;
+      let scannedData: ThaiIdScanData | null = null;
+      let usedLocalFallback = false;
+      let cloudErrorMsg = '';
 
-      if (controller.signal.aborted) return;
+      try {
+        const response = await fetch('/api/scan-id-card', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageBase64: prepared.base64,
+            mimeType: prepared.mimeType,
+          }),
+          signal: controller.signal,
+        });
 
-      if (!response.ok || !json?.ok || !json.data) {
-        triggerHaptic('warning');
-        setErrorMessage(
-          json?.error ||
-            'ไม่สามารถอ่านข้อมูลจากภาพได้ กรุณาลองถ่ายใหม่ในที่สว่างและไม่สะท้อนแสง'
-        );
-        setStep('error');
-        return;
-      }
+        const json = (await response.json().catch(() => null)) as
+          | { ok?: boolean; error?: string; data?: ThaiIdScanData }
+          | null;
 
-      const d = json.data;
-      const cleanedDigits = normalizeThaiIdDigits(d.idNumber);
-      const computedAge = calculateAgeFromIsoDate(d.dateOfBirthIso);
-      const detectedOrientation = typeof d.cardOrientationDeg === 'number' ? d.cardOrientationDeg : 0;
-      const detectedCardBox = d.cardBox || null;
-      let detectedFaceBox: FaceBoundingBox | null =
-        d.faceBox || deriveFaceBoxFromCardBox(detectedCardBox, detectedOrientation);
-      let detectedHeadBox: FaceBoundingBox | null = d.headBox || null;
-      let detectedRollDeg = 0;
-      let refinedByAi = Boolean(d.faceBox);
+        if (controller.signal.aborted) return;
 
-      const hiResSource = compressed.portraitSourceDataUrl || compressed.previewDataUrl;
-
-      // Fast path: Stage 1 already returned card-validated portrait rectangle -> crop immediately without extra network wait!
-      let croppedFace = detectedFaceBox
-        ? await cropIdCardFacePortrait(hiResSource, detectedFaceBox, {
-            headBox: detectedHeadBox,
-            cardOrientationDeg: detectedOrientation,
-            fineRollDeg: detectedRollDeg,
-            zoom: 1,
-          })
-        : undefined;
-
-      // Fallback 1 (local, ~25ms): browser native FaceDetector if Stage 1 had neither faceBox nor cardBox
-      if (!croppedFace && !detectedFaceBox) {
-        const browserFaceBox = await detectFaceBoxViaBrowser(
-          hiResSource,
-          detectedOrientation,
-          detectedCardBox
-        );
-        if (browserFaceBox) {
-          const browserCrop = await cropIdCardFacePortrait(hiResSource, browserFaceBox, {
-            cardOrientationDeg: detectedOrientation,
-            zoom: 1,
-          });
-          if (browserCrop) {
-            detectedFaceBox = browserFaceBox;
-            detectedHeadBox = null;
-            croppedFace = browserCrop;
-          }
+        if (response.ok && json?.ok && json.data) {
+          scannedData = json.data;
+        } else {
+          cloudErrorMsg =
+            json?.error ||
+            'ระบบคลาวด์วิเคราะห์ภาพมีผู้ใช้งานหนาแน่นชั่วคราว';
         }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError' && !didTimeout) {
+          return;
+        }
+        cloudErrorMsg = didTimeout
+          ? 'การเชื่อมต่อระบบคลาวด์ใช้เวลานานเกินกำหนด'
+          : err instanceof Error && err.message
+          ? err.message
+          : 'เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์';
+      } finally {
+        window.clearTimeout(timeoutId);
       }
 
-      // Fallback 2 (on-demand AI patch refine): ONLY run /api/refine-id-face when Stage 1 + browser detector couldn't locate portrait
-      if (!croppedFace && !controller.signal.aborted) {
-        setScanStageText('กำลังตรวจจับและจัดกรอบใบหน้า...');
+      // Automatic local OCR fallback whenever cloud vision fails or is overloaded (e.g. 503)
+      if (!scannedData) {
+        if (abortControllerRef.current !== controller) return;
+        setScanStageText('ระบบคลาวด์หนาแน่น — กำลังสลับอ่านในเครื่อง...');
         try {
-          const searchPatch = await extractPortraitSearchPatch(
-            hiResSource,
-            detectedOrientation,
-            detectedCardBox,
-            detectedFaceBox
-          );
-          if (searchPatch && !controller.signal.aborted) {
-            const refineController = new AbortController();
-            const onOuterAbort = () => refineController.abort();
-            controller.signal.addEventListener('abort', onOuterAbort, { once: true });
-            const refineTimer = window.setTimeout(() => refineController.abort(), 7000);
-            try {
-              const refineRes = await fetch('/api/refine-id-face', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  imageBase64: searchPatch.patchBase64,
-                  mimeType: searchPatch.patchMimeType,
-                }),
-                signal: refineController.signal,
-              });
-              const refineJson = (await refineRes.json().catch(() => null)) as {
-                ok?: boolean;
-                data?: {
-                  hasFace?: boolean;
-                  portraitBox?: FaceBoundingBox;
-                  headBox?: FaceBoundingBox;
-                  rollDeg?: number;
-                };
-              } | null;
-
-              if (refineRes.ok && refineJson?.ok && refineJson.data?.hasFace) {
-                const mapped = mapRefinedFaceFromPatch({
-                  patchPortraitBox: refineJson.data.portraitBox,
-                  patchHeadBox: refineJson.data.headBox,
-                  uSearchBox: searchPatch.uSearchBox,
-                  cardOrientationDeg: detectedOrientation,
-                });
-                if (mapped.faceBox) {
-                  detectedFaceBox = mapped.faceBox;
-                  detectedHeadBox = mapped.headBox || detectedHeadBox;
-                  detectedRollDeg =
-                    typeof refineJson.data.rollDeg === 'number' &&
-                    Number.isFinite(refineJson.data.rollDeg)
-                      ? refineJson.data.rollDeg
-                      : 0;
-                  refinedByAi = true;
-                  croppedFace = await cropIdCardFacePortrait(hiResSource, detectedFaceBox, {
-                    headBox: detectedHeadBox,
-                    cardOrientationDeg: detectedOrientation,
-                    fineRollDeg: detectedRollDeg,
-                    zoom: 1,
-                  });
-                }
-              }
-            } finally {
-              window.clearTimeout(refineTimer);
-              controller.signal.removeEventListener('abort', onOuterAbort);
+          const localRes = await runLocalThaiIdOcrFallback(hiResSource, (progressMsg) => {
+            if (abortControllerRef.current === controller) {
+              setScanStageText(progressMsg);
             }
+          });
+          if (abortControllerRef.current !== controller) return;
+          const ld = localRes.data;
+          const localHasData =
+            normalizeThaiIdDigits(ld.idNumber).length >= 6 ||
+            Boolean(ld.fullNameTh) ||
+            Boolean(ld.addressTh) ||
+            Boolean(ld.dateOfBirthIso);
+
+          if (localHasData) {
+            scannedData = ld;
+            usedLocalFallback = true;
           }
         } catch {
-          // Non-fatal fallback
+          // Fall through to recoverable error step below
         }
       }
 
-      if (controller.signal.aborted) return;
-
-      setFullName(d.fullNameTh || '');
-      setIdDigits(cleanedDigits);
-      setBirthDateIso(d.dateOfBirthIso || '');
-      setAgeInput(computedAge !== null ? String(computedAge) : '');
-      setAddress(d.addressTh || '');
-      setExpiryDateIso(d.expiryDateIso || '');
-      setIsLifetimeCard(Boolean(d.isLifetime));
-      setAutoFaceBox(detectedFaceBox);
-      setAutoHeadBox(detectedHeadBox);
-      setAutoCardBox(detectedCardBox);
-      setCardOrientationDeg(detectedOrientation);
-      setFineRollDeg(detectedRollDeg);
-      setIsFaceRefined(refinedByAi);
-      setActiveFaceBox(detectedFaceBox);
-      setIsManualCrop(false);
-      setShowCropAdjuster(false);
-      setCropZoom(1);
-      setFacePhotoUrl(croppedFace || '');
-      setIncludeFacePhoto(Boolean(croppedFace));
-
-      triggerHaptic('success');
-      setStep('review');
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        if (!didTimeout) return;
+      if (!scannedData) {
+        if (abortControllerRef.current !== controller) return;
         triggerHaptic('warning');
         setErrorMessage(
-          'การสแกนใช้เวลานานเกินกำหนด กรุณาลองถ่ายใหม่ในที่สว่างหรือเช็กสัญญาณอินเทอร์เน็ต'
+          cloudErrorMsg ||
+            'ไม่สามารถอ่านข้อมูลจากภาพได้ กรุณาลองกด "เร่งความชัด & สแกนซ้ำ" หรือถ่ายใหม่อีกครั้ง'
         );
         setStep('error');
         return;
       }
+
+      try {
+        const d = scannedData;
+        const cleanedDigits = normalizeThaiIdDigits(d.idNumber);
+        const computedAge = calculateAgeFromIsoDate(d.dateOfBirthIso);
+        const detectedOrientation =
+          typeof d.cardOrientationDeg === 'number' ? d.cardOrientationDeg : 0;
+        const detectedCardBox = d.cardBox || null;
+        let detectedFaceBox: FaceBoundingBox | null =
+          d.faceBox || deriveFaceBoxFromCardBox(detectedCardBox, detectedOrientation);
+        let detectedHeadBox: FaceBoundingBox | null = d.headBox || null;
+        const detectedRollDeg = 0;
+        let refinedByAi = !usedLocalFallback && Boolean(d.faceBox);
+
+        let croppedFace = detectedFaceBox
+          ? await cropIdCardFacePortrait(hiResSource, detectedFaceBox, {
+              headBox: detectedHeadBox,
+              cardOrientationDeg: detectedOrientation,
+              fineRollDeg: detectedRollDeg,
+              zoom: 1,
+            })
+          : undefined;
+
+        if (!croppedFace && !detectedFaceBox) {
+          const browserFaceBox = await detectFaceBoxViaBrowser(
+            hiResSource,
+            detectedOrientation,
+            detectedCardBox
+          );
+          if (browserFaceBox) {
+            const browserCrop = await cropIdCardFacePortrait(hiResSource, browserFaceBox, {
+              cardOrientationDeg: detectedOrientation,
+              zoom: 1,
+            });
+            if (browserCrop) {
+              detectedFaceBox = browserFaceBox;
+              detectedHeadBox = null;
+              croppedFace = browserCrop;
+            }
+          }
+        }
+
+        let finalRollDeg = detectedRollDeg;
+        if (!usedLocalFallback && !croppedFace && !controller.signal.aborted) {
+          setScanStageText('กำลังตรวจจับและจัดกรอบใบหน้า...');
+          try {
+            const searchPatch = await extractPortraitSearchPatch(
+              hiResSource,
+              detectedOrientation,
+              detectedCardBox,
+              detectedFaceBox
+            );
+            if (searchPatch && !controller.signal.aborted) {
+              const refineController = new AbortController();
+              const onOuterAbort = () => refineController.abort();
+              controller.signal.addEventListener('abort', onOuterAbort, { once: true });
+              const refineTimer = window.setTimeout(() => refineController.abort(), 7000);
+              try {
+                const refineRes = await fetch('/api/refine-id-face', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    imageBase64: searchPatch.patchBase64,
+                    mimeType: searchPatch.patchMimeType,
+                  }),
+                  signal: refineController.signal,
+                });
+                const refineJson = (await refineRes.json().catch(() => null)) as {
+                  ok?: boolean;
+                  data?: {
+                    hasFace?: boolean;
+                    portraitBox?: FaceBoundingBox;
+                    headBox?: FaceBoundingBox;
+                    rollDeg?: number;
+                  };
+                } | null;
+
+                if (refineRes.ok && refineJson?.ok && refineJson.data?.hasFace) {
+                  const mapped = mapRefinedFaceFromPatch({
+                    patchPortraitBox: refineJson.data.portraitBox,
+                    patchHeadBox: refineJson.data.headBox,
+                    uSearchBox: searchPatch.uSearchBox,
+                    cardOrientationDeg: detectedOrientation,
+                  });
+                  if (mapped.faceBox) {
+                    detectedFaceBox = mapped.faceBox;
+                    detectedHeadBox = mapped.headBox || detectedHeadBox;
+                    finalRollDeg =
+                      typeof refineJson.data.rollDeg === 'number' &&
+                      Number.isFinite(refineJson.data.rollDeg)
+                        ? refineJson.data.rollDeg
+                        : 0;
+                    refinedByAi = true;
+                    croppedFace = await cropIdCardFacePortrait(hiResSource, detectedFaceBox, {
+                      headBox: detectedHeadBox,
+                      cardOrientationDeg: detectedOrientation,
+                      fineRollDeg: finalRollDeg,
+                      zoom: 1,
+                    });
+                  }
+                }
+              } finally {
+                window.clearTimeout(refineTimer);
+                controller.signal.removeEventListener('abort', onOuterAbort);
+              }
+            }
+          } catch {
+            // Non-fatal fallback
+          }
+        }
+
+        if (abortControllerRef.current !== controller) return;
+
+        setFullName(d.fullNameTh || '');
+        setIdDigits(cleanedDigits);
+        setBirthDateIso(d.dateOfBirthIso || '');
+        setAgeInput(computedAge !== null ? String(computedAge) : '');
+        setAddress(d.addressTh || '');
+        setExpiryDateIso(d.expiryDateIso || '');
+        setIsLifetimeCard(Boolean(d.isLifetime));
+        setAutoFaceBox(detectedFaceBox);
+        setAutoHeadBox(detectedHeadBox);
+        setAutoCardBox(detectedCardBox);
+        setCardOrientationDeg(detectedOrientation);
+        setFineRollDeg(finalRollDeg);
+        setIsFaceRefined(refinedByAi);
+        setActiveFaceBox(detectedFaceBox);
+        setIsManualCrop(false);
+        setShowCropAdjuster(false);
+        setCropZoom(1);
+        setFacePhotoUrl(croppedFace || '');
+        setIncludeFacePhoto(Boolean(croppedFace));
+        setUsedLocalOcrFallback(usedLocalFallback);
+
+        triggerHaptic('success');
+        setStep('review');
+      } catch (err) {
+        triggerHaptic('warning');
+        setErrorMessage(
+          err instanceof Error && err.message
+            ? err.message
+            : 'เกิดข้อผิดพลาดในการประมวลผลภาพ กรุณาลองใหม่อีกครั้ง'
+        );
+        setStep('error');
+      }
+    },
+    []
+  );
+
+  const handleFileSelected = useCallback(
+    async (file?: File, enhanceContrast = false) => {
+      if (!file) return;
+      triggerHaptic('light');
+      stopLiveCamera();
+      setStep('scanning');
+      setScanElapsedSec(0);
+      setErrorMessage('');
+      setPasteFeedback('');
+      setScanStageText('กำลังเตรียมและปรับความคมชัดภาพ...');
+
+      try {
+        const compressed = await compressImageForIdScan(file, { enhanceContrast });
+        await sendPreparedImageToScan(compressed);
+      } catch (err) {
+        triggerHaptic('warning');
+        setErrorMessage(
+          err instanceof Error && err.message
+            ? err.message
+            : 'ไม่สามารถอ่านไฟล์ภาพนี้ได้ กรุณาลองใหม่อีกครั้ง'
+        );
+        setStep('error');
+      }
+    },
+    [sendPreparedImageToScan, stopLiveCamera]
+  );
+
+  const startLiveCamera = useCallback(
+    async (overrideFacing?: 'environment' | 'user') => {
+      const targetFacing = overrideFacing || facingMode;
+      if (overrideFacing) {
+        setFacingMode(overrideFacing);
+      }
+
+      if (
+        typeof navigator === 'undefined' ||
+        !navigator.mediaDevices ||
+        typeof navigator.mediaDevices.getUserMedia !== 'function'
+      ) {
+        triggerHaptic('warning');
+        setCameraIssue(
+          'เบราว์เซอร์นี้ไม่รองรับกล้องสดในหน้าเว็บ กรุณากด "กล้องมือถือ" หรือ "เลือกรูปจากอัลบั้ม" แทน'
+        );
+        setStep('live');
+        return;
+      }
+
+      triggerHaptic('light');
+      stopLiveCamera();
+      setCameraIssue('');
+      setErrorMessage('');
+      setLiveHint('กำลังเปิดกล้อง...');
+      setStep('live');
+
+      try {
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: targetFacing },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+            },
+            audio: false,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: targetFacing },
+            audio: false,
+          });
+        }
+
+        streamRef.current = stream;
+
+        const videoTrack = stream.getVideoTracks()[0];
+        if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
+          const caps = videoTrack.getCapabilities() as MediaTrackCapabilities & {
+            torch?: boolean;
+          };
+          setTorchSupported(Boolean(caps?.torch));
+        }
+
+        const videoEl = videoRef.current;
+        if (videoEl) {
+          videoEl.srcObject = stream;
+          await videoEl.play().catch(() => {});
+        }
+        setIsCameraReady(true);
+        setLiveHint('วางบัตรประชาชนให้อยู่ในกรอบสีเขียว แล้วกด "ถ่ายและสแกนทันที"');
+      } catch (err) {
+        stopLiveCamera();
+        triggerHaptic('warning');
+        const isDenied =
+          err instanceof Error &&
+          (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError');
+        setCameraIssue(
+          isDenied
+            ? 'ยังไม่ได้อนุญาตให้ใช้กล้องในหน้าเว็บ — สามารถใช้ปุ่ม "ถ่ายด้วยกล้องมือถือ" หรือ "เลือกรูปจากอัลบั้ม" ด้านล่างได้ทันที'
+            : 'ไม่สามารถเปิดกล้องสดได้ในขณะนี้ — สามารถใช้ "ถ่ายด้วยกล้องมือถือ" หรือ "เลือกรูปจากอัลบั้ม" แทนได้ทันที'
+        );
+      }
+    },
+    [facingMode, stopLiveCamera]
+  );
+
+  const handleToggleTorch = async () => {
+    const track = streamRef.current?.getVideoTracks()?.[0];
+    if (!track || typeof track.applyConstraints !== 'function') return;
+    const nextState = !torchEnabled;
+    try {
+      await track.applyConstraints({
+        advanced: [{ torch: nextState } as MediaTrackConstraintSet],
+      });
+      setTorchEnabled(nextState);
+      triggerHaptic('selection');
+    } catch {
+      // Ignore unsupported runtime torch toggle
+    }
+  };
+
+  const handleCaptureLiveIdCard = async () => {
+    const v = videoRef.current;
+    if (!v || v.readyState < 2 || !isCameraReady) {
       triggerHaptic('warning');
+      return;
+    }
+    triggerHaptic('medium');
+    try {
+      const captured = captureIdCardFrameFromVideo(v, guideFrameRef.current);
+      stopLiveCamera();
+      await sendPreparedImageToScan(captured);
+    } catch (err) {
+      stopLiveCamera();
       setErrorMessage(
         err instanceof Error && err.message
           ? err.message
-          : 'เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์ กรุณาลองใหม่อีกครั้ง'
+          : 'ไม่สามารถจับภาพจากกล้องได้ กรุณาลองใหม่อีกครั้ง'
       );
       setStep('error');
-    } finally {
-      window.clearTimeout(timeoutId);
     }
   };
+
+  const handleRotatePreviewOnly = async () => {
+    const source = portraitSourceUrl || previewUrl;
+    if (!source || isTransformingRetry) return;
+    triggerHaptic('selection');
+    setIsTransformingRetry(true);
+    try {
+      const rotated = await prepareDataUrlForIdScan(source, { rotateDeg: 90 });
+      setPreviewUrl(rotated.previewDataUrl);
+      setPortraitSourceUrl(rotated.portraitSourceDataUrl);
+    } finally {
+      setIsTransformingRetry(false);
+    }
+  };
+
+  const handleRetryWithTransform = async (opts: {
+    rotateDeg?: 0 | 90 | 180 | 270;
+    enhanceContrast?: boolean;
+  }) => {
+    const source = portraitSourceUrl || previewUrl;
+    if (!source || isTransformingRetry) return;
+    triggerHaptic('light');
+    setIsTransformingRetry(true);
+    try {
+      const prepared = await prepareDataUrlForIdScan(source, opts);
+      await sendPreparedImageToScan(prepared);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error && err.message
+          ? err.message
+          : 'ไม่สามารถปรับภาพเพื่อสแกนซ้ำได้'
+      );
+    } finally {
+      setIsTransformingRetry(false);
+    }
+  };
+
+  const handlePasteFromClipboardButton = async () => {
+    setPasteFeedback('');
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
+        setPasteFeedback('เบราว์เซอร์ไม่รองรับปุ่มวางรูป — กด Ctrl+V บนคีย์บอร์ดได้เลย');
+        return;
+      }
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const imgType = item.types.find((t) => t.startsWith('image/'));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          const file = new File([blob], 'pasted-id-card.png', { type: imgType });
+          await handleFileSelected(file);
+          return;
+        }
+      }
+      setPasteFeedback('ยังไม่พบรูปภาพในคลิปบอร์ด (คัดลอกรูปจาก LINE แล้วลองกดอีกครั้ง)');
+    } catch {
+      setPasteFeedback('กรุณากด Ctrl+V (หรือ Cmd+V) เพื่อวางรูปภาพที่คัดลอกไว้');
+    }
+  };
+
+  // Global Ctrl+V / Cmd+V image paste while scanner modal is open
+  useEffect(() => {
+    if (!isOpen) return;
+    const onPaste = (e: ClipboardEvent) => {
+      if (step !== 'pick' && step !== 'error') return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            void handleFileSelected(file);
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [isOpen, step, handleFileSelected]);
 
   useEffect(() => {
     const cropSource = portraitSourceUrl || previewUrl;
@@ -623,6 +943,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
   };
 
   const handleOpenManualFallback = () => {
+    stopLiveCamera();
     triggerHaptic('light');
     if (
       !fullName &&
@@ -655,10 +976,10 @@ export const IdCardScannerModal: React.FC<Props> = ({
       age: cleanAge,
       photoUrl: includeFacePhoto && facePhotoUrl ? facePhotoUrl : undefined,
     });
-    onClose();
+    handleClose();
   };
 
-  if (!shouldRender) return null;
+  if (!shouldRender || typeof document === 'undefined') return null;
 
   const idValidation = validateThaiNationalId(idDigits);
   const expiredCard = isThaiIdExpired(expiryDateIso, isLifetimeCard);
@@ -666,22 +987,47 @@ export const IdCardScannerModal: React.FC<Props> = ({
   const thaiExpiryDisplay = isLifetimeCard
     ? 'ตลอดชีพ'
     : formatThaiDateFromIso(expiryDateIso);
+  const hasPartialMissing =
+    step === 'review' &&
+    Boolean(previewUrl) &&
+    (!idValidation.isValid || !fullName.trim() || !address.trim());
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label="สแกนบัตรประชาชน"
+      data-modal-portal="true"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isClosing) {
-          onClose();
+          handleClose();
         }
       }}
       className={`fixed inset-0 z-[72] flex items-center justify-center p-2 sm:p-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-slate-950/75 backdrop-blur-sm overflow-y-auto overscroll-contain ${backdropAnimClass}`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] min-h-0 my-auto bg-white dark:bg-slate-900 rounded-[24px] shadow-2xl border border-emerald-200/80 dark:border-slate-700/80 flex flex-col overflow-hidden relative ${sheetAnimClass}`}
+        onDragOver={(e) => {
+          if (step === 'pick' || step === 'error') {
+            e.preventDefault();
+            setIsDraggingFile(true);
+          }
+        }}
+        onDragLeave={() => setIsDraggingFile(false)}
+        onDrop={(e) => {
+          setIsDraggingFile(false);
+          if (step !== 'pick' && step !== 'error') return;
+          e.preventDefault();
+          const f = e.dataTransfer.files?.[0];
+          if (f && f.type.startsWith('image/')) {
+            void handleFileSelected(f);
+          }
+        }}
+        className={`w-full max-w-md max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] min-h-0 my-auto bg-white dark:bg-slate-900 rounded-[24px] shadow-2xl border transition-colors flex flex-col overflow-hidden relative ${
+          isDraggingFile
+            ? 'border-emerald-500 ring-2 ring-emerald-400/50'
+            : 'border-emerald-200/80 dark:border-slate-700/80'
+        } ${sheetAnimClass}`}
       >
         {/* Top Specular Accent */}
         <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-emerald-400 via-teal-400 to-sky-500 opacity-95" />
@@ -722,25 +1068,45 @@ export const IdCardScannerModal: React.FC<Props> = ({
                 <MarqueeText>สแกนบัตรประชาชนลูกค้า</MarqueeText>
               </h2>
               <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                <MarqueeText>ดึงชื่อ อายุ เลข 13 หลัก และที่อยู่ลงในเคส</MarqueeText>
+                <MarqueeText>ถ่ายในกรอบ เลือกจากอัลบั้ม หรือวางรูปเพื่อสแกน</MarqueeText>
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={onClose}
-            className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            onClick={handleClose}
+            className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300 flex items-center justify-center transition-colors cursor-pointer shrink-0"
             aria-label="ปิดหน้าต่างสแกนบัตร"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Body */}
         <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5 overscroll-contain">
-          {/* STEP 1: PICK CAMERA OR GALLERY */}
+          {/* STEP 1: PICK METHOD */}
           {step === 'pick' && (
             <div className="space-y-2.5 animate-fade-in">
+              {/* Primary CTA: Live Camera with Thai ID Card Alignment Guide */}
+              <button
+                type="button"
+                onClick={() => void startLiveCamera('environment')}
+                className="w-full min-h-[56px] p-3 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:opacity-95 text-white shadow-md shadow-emerald-600/25 flex items-center gap-3 text-left transition-all cursor-pointer active:scale-[0.98]"
+              >
+                <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center shrink-0">
+                  <ScanLine className="w-5 h-5 text-white" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="font-black text-sm leading-tight">
+                    <MarqueeText fitContent>เปิดกล้องสแกนบัตร (มีกรอบเทียบ)</MarqueeText>
+                  </div>
+                  <p className="text-[10.5px] text-emerald-50/90 mt-0.5 leading-tight">
+                    <MarqueeText>วางบัตรตรงกรอบ จับภาพเฉพาะบัตร คมชัด อ่านไวและแม่นยำ</MarqueeText>
+                  </p>
+                </div>
+              </button>
+
+              {/* Secondary: Native Camera & Gallery / LINE */}
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -748,17 +1114,17 @@ export const IdCardScannerModal: React.FC<Props> = ({
                     triggerHaptic('selection');
                     cameraInputRef.current?.click();
                   }}
-                  className="group p-2.5 rounded-2xl bg-gradient-to-br from-emerald-50 via-teal-50/70 to-white dark:from-emerald-950/60 dark:via-teal-950/40 dark:to-slate-900 border border-emerald-200 dark:border-emerald-800/70 hover:border-emerald-400 dark:hover:border-emerald-500 text-left transition-all cursor-pointer active:scale-[0.98] shadow-xs flex items-center gap-2"
+                  className="group min-h-[52px] p-2.5 rounded-2xl bg-slate-50 hover:bg-emerald-50 dark:bg-slate-800/80 dark:hover:bg-emerald-950/40 border border-slate-200 dark:border-slate-700 hover:border-emerald-300 dark:hover:border-emerald-700 text-left transition-all cursor-pointer active:scale-[0.98] flex items-center gap-2"
                 >
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shadow-emerald-500/25 shrink-0 group-hover:scale-105 transition-transform">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
                     <Camera className="w-4 h-4" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="font-black text-xs text-slate-900 dark:text-slate-100 leading-tight">
-                      <MarqueeText>เปิดกล้องถ่าย</MarqueeText>
+                    <div className="font-extrabold text-xs text-slate-900 dark:text-slate-100 leading-tight">
+                      <MarqueeText fitContent>กล้องมือถือ</MarqueeText>
                     </div>
                     <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-tight">
-                      <MarqueeText>ถ่ายบัตรตัวจริง</MarqueeText>
+                      <MarqueeText fitContent>ใช้แอปกล้องเครื่อง</MarqueeText>
                     </p>
                   </div>
                 </button>
@@ -769,32 +1135,49 @@ export const IdCardScannerModal: React.FC<Props> = ({
                     triggerHaptic('selection');
                     galleryInputRef.current?.click();
                   }}
-                  className="group p-2.5 rounded-2xl bg-gradient-to-br from-sky-50 via-cyan-50/70 to-white dark:from-sky-950/60 dark:via-cyan-950/40 dark:to-slate-900 border border-sky-200 dark:border-sky-800/70 hover:border-sky-400 dark:hover:border-sky-500 text-left transition-all cursor-pointer active:scale-[0.98] shadow-xs flex items-center gap-2"
+                  className="group min-h-[52px] p-2.5 rounded-2xl bg-slate-50 hover:bg-sky-50 dark:bg-slate-800/80 dark:hover:bg-sky-950/40 border border-slate-200 dark:border-slate-700 hover:border-sky-300 dark:hover:border-sky-700 text-left transition-all cursor-pointer active:scale-[0.98] flex items-center gap-2"
                 >
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white flex items-center justify-center shadow-sm shadow-sky-500/25 shrink-0 group-hover:scale-105 transition-transform">
+                  <div className="w-9 h-9 rounded-xl bg-sky-100 dark:bg-sky-900/70 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
                     <ImagePlus className="w-4 h-4" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="font-black text-xs text-slate-900 dark:text-slate-100 leading-tight">
-                      <MarqueeText>จากคลังภาพ</MarqueeText>
+                    <div className="font-extrabold text-xs text-slate-900 dark:text-slate-100 leading-tight">
+                      <MarqueeText fitContent>อัลบั้ม / LINE</MarqueeText>
                     </div>
                     <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-tight">
-                      <MarqueeText>รูปจากแชท / LINE</MarqueeText>
+                      <MarqueeText fitContent>เลือกรูป / สำเนา / ThaiD</MarqueeText>
                     </p>
                   </div>
                 </button>
               </div>
 
-              {/* Photo Tips */}
+              {/* Clipboard Paste & Drag-Drop Quick Action */}
+              <button
+                type="button"
+                onClick={() => void handlePasteFromClipboardButton()}
+                className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/60 dark:hover:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Clipboard className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                <MarqueeText fitContent>
+                  วางรูปที่คัดลอกไว้ (Ctrl+V) หรือลากรูปมาวางที่นี่
+                </MarqueeText>
+              </button>
+
+              {pasteFeedback && (
+                <div className="px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-[10.5px] font-semibold text-amber-800 dark:text-amber-200 text-center">
+                  {pasteFeedback}
+                </div>
+              )}
+
+              {/* Concise Photo Tips */}
               <div className="px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 space-y-1 text-[10.5px] text-slate-600 dark:text-slate-300">
                 <div className="font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>เคล็ดลับให้อ่านแม่นยำ</span>
+                  <span>เคล็ดลับให้อ่านง่ายและเร็ว</span>
                 </div>
                 <ul className="space-y-0.5 pl-4 list-disc text-slate-500 dark:text-slate-400 leading-snug">
-                  <li>วางบัตรบนพื้นเรียบ เห็นครบทั้ง 4 มุม</li>
-                  <li>แสงสว่างพอ ไม่มีเงาสะท้อนทับตัวเลข</li>
-                  <li>ระวังนิ้วบังเลขบัตร วันเกิด หรือที่อยู่</li>
+                  <li>เอียงบัตรหลบแสงไฟสะท้อนเล็กน้อย จะอ่านเลข 13 หลักได้แม่นทันที</li>
+                  <li>รองรับทั้งบัตรจริง สำเนาขาว-ดำ และภาพหน้าจอแอป ThaiD</li>
                 </ul>
               </div>
 
@@ -808,15 +1191,163 @@ export const IdCardScannerModal: React.FC<Props> = ({
             </div>
           )}
 
+          {/* STEP 1B: LIVE CAMERA VIEWFINDER WITH THAI ID ALIGNMENT GUIDE */}
+          {step === 'live' && (
+            <div className="space-y-2.5 animate-fade-in">
+              {cameraIssue ? (
+                <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/45 border border-amber-200 dark:border-amber-800/70 space-y-2.5 text-xs text-amber-900 dark:text-amber-200">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <p className="leading-snug font-semibold">{cameraIssue}</p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopLiveCamera();
+                        cameraInputRef.current?.click();
+                      }}
+                      className="min-h-[44px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Camera className="w-4 h-4 shrink-0" />
+                      <span>กล้องมือถือ</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopLiveCamera();
+                        galleryInputRef.current?.click();
+                      }}
+                      className="min-h-[44px] py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <ImagePlus className="w-4 h-4 shrink-0" />
+                      <span>จากอัลบั้ม</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="relative rounded-2xl overflow-hidden bg-slate-950 border border-slate-700 aspect-[4/3] shadow-inner">
+                    <video
+                      ref={videoRef}
+                      playsInline
+                      muted
+                      autoPlay
+                      className="w-full h-full object-cover"
+                    />
+
+                    {/* Thai National ID Alignment Guide Overlay */}
+                    <div className="absolute inset-0 pointer-events-none flex items-center justify-center p-4">
+                      <div
+                        ref={guideFrameRef}
+                        className="w-[88%] max-w-[340px] aspect-[1.586/1] rounded-xl shadow-[0_0_0_9999px_rgba(2,6,23,0.52)] border border-emerald-400/80 relative"
+                      >
+                        {/* Corner Brackets */}
+                        <span className="absolute -top-0.5 -left-0.5 w-5 h-5 border-t-[3px] border-l-[3px] border-emerald-400 rounded-tl-xl" />
+                        <span className="absolute -top-0.5 -right-0.5 w-5 h-5 border-t-[3px] border-r-[3px] border-emerald-400 rounded-tr-xl" />
+                        <span className="absolute -bottom-0.5 -left-0.5 w-5 h-5 border-b-[3px] border-l-[3px] border-emerald-400 rounded-bl-xl" />
+                        <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 border-b-[3px] border-r-[3px] border-emerald-400 rounded-br-xl" />
+
+                        {/* Smart Card Landmark Hints: Chip (left) & Portrait (bottom-right) */}
+                        <div className="absolute left-[6%] top-[43%] w-[14%] h-[19%] rounded-sm border border-white/45 bg-white/5 flex items-center justify-center">
+                          <span className="text-[7px] font-bold text-white/65 tracking-tight">ชิป</span>
+                        </div>
+                        <div className="absolute right-[3.5%] bottom-[9%] w-[21%] h-[42%] rounded-sm border border-emerald-300/60 bg-emerald-400/10 flex flex-col items-center justify-center gap-0.5">
+                          <User className="w-3.5 h-3.5 text-emerald-200/75" />
+                          <span className="text-[7px] font-bold text-emerald-100/80">รูปถ่าย</span>
+                        </div>
+
+                        {/* Top label inside frame */}
+                        <div className="absolute inset-x-0 -top-6 flex justify-center">
+                          <span className="px-2.5 py-0.5 rounded-full bg-slate-950/75 text-emerald-200 text-[10px] font-bold whitespace-nowrap backdrop-blur-xs border border-emerald-400/30">
+                            จัดบัตรให้พอดีกรอบ • ถือให้นิ่ง
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Top-right Quick Camera Controls */}
+                    <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+                      {torchSupported && (
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleTorch()}
+                          className={`min-h-[36px] px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 backdrop-blur-md border cursor-pointer transition-colors ${
+                            torchEnabled
+                              ? 'bg-amber-400 text-slate-950 border-amber-300'
+                              : 'bg-slate-900/75 text-white border-white/25 hover:bg-slate-900/90'
+                          }`}
+                        >
+                          <Flashlight className="w-3.5 h-3.5" />
+                          <span>{torchEnabled ? 'ปิดไฟ' : 'ไฟฉาย'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void startLiveCamera(facingMode === 'environment' ? 'user' : 'environment')
+                        }
+                        className="min-h-[36px] px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 backdrop-blur-md bg-slate-900/75 text-white border border-white/25 hover:bg-slate-900/90 cursor-pointer transition-colors"
+                        title="สลับกล้องหน้า/หลัง"
+                      >
+                        <SwitchCamera className="w-3.5 h-3.5" />
+                        <span>สลับกล้อง</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className="text-center text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                    {liveHint}
+                  </p>
+
+                  {/* Thumb-zone Action Controls */}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopLiveCamera();
+                        setStep('pick');
+                      }}
+                      className="min-h-[46px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer transition-colors"
+                    >
+                      กลับ
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopLiveCamera();
+                        galleryInputRef.current?.click();
+                      }}
+                      className="min-h-[46px] px-3 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/60 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold text-xs flex items-center gap-1 cursor-pointer transition-colors"
+                      title="เลือกรูปจากอัลบั้มแทน"
+                    >
+                      <ImagePlus className="w-4 h-4 shrink-0" />
+                      <span>อัลบั้ม</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isCameraReady}
+                      onClick={() => void handleCaptureLiveIdCard()}
+                      className="flex-1 min-h-[46px] px-4 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:opacity-95 disabled:opacity-50 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/25 cursor-pointer active:scale-[0.98] transition-all"
+                    >
+                      <Camera className="w-4 h-4 shrink-0" />
+                      <span>ถ่ายและสแกนทันที</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           {/* STEP 2: SCANNING / PROCESSING */}
           {step === 'scanning' && (
             <div className="py-2 space-y-3 text-center animate-fade-in">
-              <div className="relative mx-auto max-w-[240px] aspect-[1.58/1] rounded-2xl overflow-hidden border-2 border-emerald-400/70 dark:border-emerald-500/60 bg-slate-100 dark:bg-slate-800 shadow-lg flex items-center justify-center">
+              <div className="relative mx-auto max-w-[260px] aspect-[1.58/1] rounded-2xl overflow-hidden border-2 border-emerald-400/70 dark:border-emerald-500/60 bg-slate-100 dark:bg-slate-800 shadow-lg flex items-center justify-center">
                 {previewUrl ? (
                   <img
                     src={previewUrl}
                     alt="ตัวอย่างบัตรประชาชน"
-                    className="w-full h-full object-cover opacity-80"
+                    className="w-full h-full object-cover opacity-85"
                   />
                 ) : (
                   <CreditCard className="w-10 h-10 text-slate-400" />
@@ -835,16 +1366,40 @@ export const IdCardScannerModal: React.FC<Props> = ({
             </div>
           )}
 
-          {/* STEP 3: RECOVERABLE ERROR */}
+          {/* STEP 3: RECOVERABLE ERROR + INSTANT RETRY TOOLS */}
           {step === 'error' && (
             <div className="space-y-2.5 animate-fade-in">
               {previewUrl && (
-                <div className="mx-auto max-w-[210px] aspect-[1.58/1] rounded-xl overflow-hidden border border-rose-200 dark:border-rose-800/70 bg-slate-100 dark:bg-slate-800 shadow-xs">
-                  <img
-                    src={previewUrl}
-                    alt="ภาพที่อัปโหลด"
-                    className="w-full h-full object-cover"
-                  />
+                <div className="space-y-1.5">
+                  <div className="mx-auto max-w-[230px] aspect-[1.58/1] rounded-xl overflow-hidden border border-rose-200 dark:border-rose-800/70 bg-slate-100 dark:bg-slate-800 shadow-xs">
+                    <img
+                      src={previewUrl}
+                      alt="ภาพที่อัปโหลด"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                  <div className="flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isTransformingRetry}
+                      onClick={() => void handleRotatePreviewOnly()}
+                      className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                      <span>หมุนภาพ 90°</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isTransformingRetry}
+                      onClick={() =>
+                        void handleRetryWithTransform({ rotateDeg: 0, enhanceContrast: true })
+                      }
+                      className="min-h-[36px] px-3 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Contrast className="w-3.5 h-3.5" />
+                      <span>เร่งความชัด & สแกนซ้ำ</span>
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -861,18 +1416,18 @@ export const IdCardScannerModal: React.FC<Props> = ({
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => cameraInputRef.current?.click()}
-                  className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  onClick={() => void startLiveCamera('environment')}
+                  className="min-h-[44px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>ถ่ายรูปใหม่</span>
+                  <ScanLine className="w-4 h-4" />
+                  <span>เปิดกล้องสแกนใหม่</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => galleryInputRef.current?.click()}
-                  className="py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  className="min-h-[44px] py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <ImagePlus className="w-3.5 h-3.5" />
+                  <ImagePlus className="w-4 h-4" />
                   <span>เลือกรูปอื่น</span>
                 </button>
               </div>
@@ -880,7 +1435,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={handleOpenManualFallback}
-                className="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Pencil className="w-3.5 h-3.5" />
                 <span>กรอกข้อมูลบัตรด้วยตนเอง</span>
@@ -891,7 +1446,6 @@ export const IdCardScannerModal: React.FC<Props> = ({
           {/* STEP 4: REVIEW & EDIT */}
           {step === 'review' && (
             <div className="space-y-2.5 animate-fade-in">
-              {/* Compact reference thumbnail + detected red portrait overlay + interactive fine-tune + expiry badge */}
               {(previewUrl || facePhotoUrl) && (
                 <div className="p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 space-y-2.5">
                   <div className="flex items-center gap-3">
@@ -923,7 +1477,13 @@ export const IdCardScannerModal: React.FC<Props> = ({
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <span>สแกนข้อมูลเรียบร้อย — โปรดตรวจทานก่อนบันทึก</span>
+                        <span>
+                          {usedLocalOcrFallback
+                            ? 'อ่านด้วยระบบสำรองในเครื่องแล้ว — โปรดตรวจทานข้อมูล'
+                            : hasPartialMissing
+                            ? 'อ่านข้อมูลได้บางส่วน — โปรดตรวจหรือเติมให้ครบ'
+                            : 'สแกนข้อมูลเรียบร้อย — โปรดตรวจทานก่อนบันทึก'}
+                        </span>
                       </div>
                       {thaiExpiryDisplay && (
                         <div
@@ -937,16 +1497,34 @@ export const IdCardScannerModal: React.FC<Props> = ({
                           {expiredCard ? ' (บัตรหมดอายุแล้ว!)' : ''}
                         </div>
                       )}
-                      {previewUrl && !facePhotoUrl && (
-                        <button
-                          type="button"
-                          onClick={() => void handleOpenManualCropInit()}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold cursor-pointer"
-                        >
-                          <Crop className="w-3 h-3" />
-                          <span>เลือกกรอบรูปลูกค้าเอง</span>
-                        </button>
-                      )}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {previewUrl && !facePhotoUrl && (
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenManualCropInit()}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold cursor-pointer"
+                          >
+                            <Crop className="w-3 h-3" />
+                            <span>เลือกกรอบรูปลูกค้าเอง</span>
+                          </button>
+                        )}
+                        {hasPartialMissing && previewUrl && (
+                          <button
+                            type="button"
+                            disabled={isTransformingRetry}
+                            onClick={() =>
+                              void handleRetryWithTransform({
+                                rotateDeg: 0,
+                                enhanceContrast: true,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 text-[10px] font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            <Contrast className="w-3 h-3" />
+                            <span>เร่งความชัดสแกนซ้ำ</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -1292,7 +1870,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
                   triggerHaptic('light');
                   setStep('pick');
                 }}
-                className="px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="min-h-[42px] px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>สแกนใหม่</span>
@@ -1300,7 +1878,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={handleConfirmApply}
-                className="flex-1 py-2 px-4 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/25 cursor-pointer active:scale-[0.98] transition-all"
+                className="flex-1 min-h-[42px] py-2 px-4 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/25 cursor-pointer active:scale-[0.98] transition-all"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>ยืนยันนำข้อมูลใส่เคส</span>
@@ -1311,14 +1889,14 @@ export const IdCardScannerModal: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={handleOpenManualFallback}
-                className="text-[11px] font-bold text-slate-500 hover:text-emerald-700 dark:text-slate-400 dark:hover:text-emerald-300 cursor-pointer transition-colors"
+                className="min-h-[36px] text-[11px] font-bold text-slate-500 hover:text-emerald-700 dark:text-slate-400 dark:hover:text-emerald-300 cursor-pointer transition-colors"
               >
                 กรอกเองโดยไม่สแกน
               </button>
               <button
                 type="button"
-                onClick={onClose}
-                className="px-3.5 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer transition-colors"
+                onClick={handleClose}
+                className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer transition-colors"
               >
                 ปิด
               </button>
@@ -1326,6 +1904,7 @@ export const IdCardScannerModal: React.FC<Props> = ({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
