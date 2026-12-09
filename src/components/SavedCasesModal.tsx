@@ -346,6 +346,8 @@ export const SavedCasesModal: React.FC<Props> = ({
   const [deleteDocConfirmId, setDeleteDocConfirmId] = useState<string | null>(null);
   const pdfFileInputRef = React.useRef<HTMLInputElement | null>(null);
   const detailScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const detailLeftScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const detailRightScrollRef = React.useRef<HTMLDivElement | null>(null);
 
   // Inline PDF preview state (แสดงตัวอย่างอัตโนมัติไม่ต้องกดเปิด)
   const [inlinePdfDataUrl, setInlinePdfDataUrl] = useState<string | null>(null);
@@ -426,6 +428,12 @@ export const SavedCasesModal: React.FC<Props> = ({
     setShowPhotoPreview(false);
     if (detailScrollRef.current) {
       detailScrollRef.current.scrollTop = 0;
+    }
+    if (detailLeftScrollRef.current) {
+      detailLeftScrollRef.current.scrollTop = 0;
+    }
+    if (detailRightScrollRef.current) {
+      detailRightScrollRef.current.scrollTop = 0;
     }
   }, [detailCase?.id]);
 
@@ -4157,23 +4165,29 @@ export const SavedCasesModal: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Scrollable Compact Body */}
+            {/* Scrollable Compact Body (Independent Left/Right Columns on Tablet Fullscreen) */}
             <div
               ref={detailScrollRef}
-              className={`flex-1 min-h-0 overflow-y-auto tsd-slim-scroll overscroll-contain ${
+              className={`flex-1 min-h-0 tsd-slim-scroll overscroll-contain ${
                 isTabletFullScreen
-                  ? 'px-4 sm:px-6 lg:px-8 py-4'
-                  : 'p-2.5 sm:p-4 space-y-2.5 sm:space-y-3 bg-slate-50/85 dark:bg-slate-950/85'
+                  ? 'overflow-y-auto md:overflow-hidden md:flex md:flex-col px-3 sm:px-5 lg:px-7 py-4 md:py-0'
+                  : 'overflow-y-auto p-2.5 sm:p-4 space-y-2.5 sm:space-y-3 bg-slate-50/85 dark:bg-slate-950/85'
               }`}
             >
               {isTabletFullScreen ? (
-                <div className="w-full max-w-[1380px] mx-auto grid grid-cols-1 md:grid-cols-12 gap-4 lg:gap-5 items-start">
-                  <div className="md:col-span-6 space-y-3.5 min-w-0">
+                <div className="w-full max-w-[1380px] mx-auto flex flex-col md:flex-row gap-3.5 lg:gap-4 md:flex-1 md:min-h-0 md:overflow-hidden">
+                  <div
+                    ref={detailLeftScrollRef}
+                    className="w-full md:flex-1 min-w-0 space-y-3.5 md:h-full md:min-h-0 md:overflow-y-auto tsd-slim-scroll md:overscroll-y-contain md:py-4 md:pl-1 md:pr-2"
+                  >
                     {section1}
                     {section4}
                     {section5}
                   </div>
-                  <div className="md:col-span-6 space-y-3.5 min-w-0">
+                  <div
+                    ref={detailRightScrollRef}
+                    className="w-full md:flex-1 min-w-0 space-y-3.5 md:h-full md:min-h-0 md:overflow-y-auto tsd-slim-scroll md:overscroll-y-contain md:py-4 md:pl-1 md:pr-2"
+                  >
                     {section2}
                     {section3}
                     {section6}
