@@ -1204,7 +1204,6 @@ function buildLineMessagesPayload(params: {
       details.vehicleFinanceAmount ?? Math.max(0, vehiclePriceNum - downNum)
     );
     const insuranceNum = Number(details.insuranceTotalWithVat || 0);
-    const driveAwayNum = Number(details.totalDriveAwayCost || 0);
     const proposalCode = cleanSingleLine(details.proposalCode, 40);
     const insurancePlanName = cleanSingleLine(details.insurancePlanName, 120);
     const downPctText =
@@ -1245,16 +1244,6 @@ function buildLineMessagesPayload(params: {
         insuranceNum > 0 ? '#0F766E' : '#64748B',
         insuranceNum > 0
       ),
-      ...(driveAwayNum > 0
-        ? [
-            buildLineFlexRow(
-              'รวมจ่ายวันออกรถ',
-              `${formatBahtNumber(driveAwayNum)} บาท`,
-              '#B45309',
-              true
-            ),
-          ]
-        : []),
     ];
 
     const bodyContents: Array<Record<string, unknown>> = [
@@ -1568,9 +1557,6 @@ function buildDocumentFlexMessage(params: {
     const totalBeforeVatNum = Number(details.totalBeforeVat || 0);
     const vatAmountNum = Number(details.vatAmount || 0);
     const totalWithVatNum = Number(details.totalWithVat || 0);
-    const registrationFeeNum = Number(details.registrationFee || 0);
-    const theftInsuranceNum = Number(details.theftInsuranceFee || 0);
-    const driveAwayNum = Number(details.totalDriveAwayCost || 0);
 
     const quotationAltText = `📄 ใบเสนอราคาเช่าซื้อ คุณ${customerName} (${bikeModel}${bikeModelCode ? ` · ${bikeModelCode}` : ''}) ค่างวด ${monthlyStr} บาท/เดือน × ${totalTerms} งวด`;
 
@@ -1835,64 +1821,6 @@ function buildDocumentFlexMessage(params: {
         contents: quotationBreakdownRows,
       },
     ];
-
-    if (registrationFeeNum > 0 || theftInsuranceNum > 0) {
-      quotationBodyContents.push({
-        type: 'box',
-        layout: 'vertical',
-        backgroundColor: '#F8FAFC',
-        cornerRadius: '12px',
-        paddingAll: '10px',
-        borderWidth: '1px',
-        borderColor: '#CBD5E1',
-        spacing: 'xs',
-        margin: 'md',
-        contents: [
-          {
-            type: 'text',
-            text: 'สรุปเงินเตรียมพร้อมออกรถ (วันรับรถ)',
-            size: 'xs',
-            weight: 'bold',
-            color: '#1E293B',
-          },
-          buildLineFlexRow('• เงินดาวน์', `${formatBahtNumber(downNum)} บาท`, '#334155', false, {
-            labelFlex: 7,
-            valueFlex: 5,
-            size: 'xxs',
-          }),
-          ...(registrationFeeNum > 0
-            ? [
-                buildLineFlexRow(
-                  '• ค่าจดทะเบียน + พ.ร.บ.',
-                  `${formatBahtNumber(registrationFeeNum)} บาท`,
-                  '#334155',
-                  false,
-                  { labelFlex: 7, valueFlex: 5, size: 'xxs' }
-                ),
-              ]
-            : []),
-          ...(theftInsuranceNum > 0
-            ? [
-                buildLineFlexRow(
-                  '• ประกันรถหาย',
-                  `${formatBahtNumber(theftInsuranceNum)} บาท`,
-                  '#334155',
-                  false,
-                  { labelFlex: 7, valueFlex: 5, size: 'xxs' }
-                ),
-              ]
-            : []),
-          { type: 'separator', color: '#E2E8F0', margin: 'xs' },
-          buildLineFlexRow(
-            'รวมเงินวันออกรถสุทธิ',
-            `${formatBahtNumber(driveAwayNum)} บาท`,
-            '#1D4ED8',
-            true,
-            { labelFlex: 7, valueFlex: 5, labelColor: '#1E40AF' }
-          ),
-        ],
-      });
-    }
 
     if (customText) {
       quotationBodyContents.push({ type: 'separator', margin: 'md' });

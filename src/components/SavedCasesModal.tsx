@@ -45,7 +45,6 @@ import {
   ShieldCheck,
   Percent,
   BadgePercent,
-  Receipt,
   RotateCcw,
   FileText,
   Eye,
@@ -120,6 +119,7 @@ interface Props {
   onDeleteCase?: (deletedId?: string) => void;
   activeEditingId?: string | null;
   initialShowAllMonths?: boolean;
+  isTabletFullScreen?: boolean;
 }
 
 const THAI_MONTHS = [
@@ -315,6 +315,7 @@ export const SavedCasesModal: React.FC<Props> = ({
   onDeleteCase,
   activeEditingId,
   initialShowAllMonths = false,
+  isTabletFullScreen = false,
 }) => {
   const [cases, setCases] = useState<SavedCaseRecord[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -1189,38 +1190,76 @@ export const SavedCasesModal: React.FC<Props> = ({
 
   if (!shouldRender || typeof document === 'undefined') return null;
 
+  const fullscreenAnimClass = isClosing
+    ? 'animate-tablet-fullscreen-out pointer-events-none'
+    : 'animate-tablet-fullscreen-in';
+
   return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       data-modal-portal="true"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !isClosing) {
+        if (!isTabletFullScreen && e.target === e.currentTarget && !isClosing) {
           onClose();
         }
       }}
-      className={`fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-slate-950/80 overflow-hidden overscroll-contain ${backdropAnimClass}`}
+      className={
+        isTabletFullScreen
+          ? 'fixed inset-0 z-50 flex flex-col overflow-hidden overscroll-contain saas-workspace-canvas'
+          : `fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-slate-950/80 overflow-hidden overscroll-contain ${backdropAnimClass}`
+      }
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`bg-white dark:bg-slate-900 rounded-[28px] sm:rounded-[32px] w-full ${
-          viewMode === 'table' && !detailCase
-            ? 'max-w-5xl'
-            : viewMode === 'cards' && !detailCase
-            ? 'max-w-4xl'
-            : 'max-w-2xl'
-        } max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] min-h-0 my-auto flex flex-col shadow-2xl border border-slate-200 dark:border-slate-700/80 overflow-hidden relative ${sheetAnimClass}`}
+        className={
+          isTabletFullScreen
+            ? `w-full h-full max-w-none max-h-none rounded-none border-0 shadow-none flex flex-col relative overflow-hidden ${fullscreenAnimClass}`
+            : `bg-white dark:bg-slate-900 rounded-[28px] sm:rounded-[32px] w-full ${
+                viewMode === 'table' && !detailCase
+                  ? 'max-w-5xl'
+                  : viewMode === 'cards' && !detailCase
+                  ? 'max-w-4xl'
+                  : 'max-w-2xl'
+              } max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] min-h-0 my-auto flex flex-col shadow-2xl border border-slate-200 dark:border-slate-700/80 overflow-hidden relative ${sheetAnimClass}`
+        }
       >
         {/* Top Specular Accent Sheen */}
-        <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-sky-400 via-cyan-400 to-indigo-600 opacity-95" />
+        <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-sky-400 via-cyan-400 to-indigo-600 opacity-95 z-30 pointer-events-none" />
+
+        {/* Ambient GPU-Composited Aura Layer (Tablet Fullscreen Workspace Only) */}
+        {isTabletFullScreen && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden z-0">
+            <div className="absolute -top-24 -right-20 w-80 h-80 rounded-full bg-gradient-to-br from-sky-300/25 via-cyan-300/15 to-transparent dark:from-sky-500/15 dark:via-cyan-500/8 blur-3xl animate-tablet-aurora" />
+            <div className="absolute -bottom-28 -left-24 w-96 h-96 rounded-full bg-gradient-to-tr from-indigo-300/20 via-sky-200/12 to-transparent dark:from-indigo-600/14 dark:via-sky-500/8 blur-3xl animate-case-ambient-float" />
+          </div>
+        )}
 
         {/* =========================================================================
             PANEL 1: SAVED CASES LIST / CARDS VIEW (หน้ารวมเคสทั้งหมด)
             ========================================================================= */}
-        <div className={`flex-1 flex flex-col min-h-0 ${detailCase ? 'hidden' : 'flex'}`}>
+        <div className={`relative z-10 flex-1 flex flex-col min-h-0 ${detailCase ? 'hidden' : 'flex'}`}>
           {/* Modal Header */}
-        <div className="p-3.5 sm:p-5 pb-3 border-b border-sky-100 dark:border-slate-800 flex items-center justify-between gap-2.5 bg-gradient-to-b from-sky-50/80 dark:from-slate-800/80 to-transparent shrink-0">
+        <div
+          className={
+            isTabletFullScreen
+              ? 'saas-topbar-surface backdrop-blur-md px-4 sm:px-6 lg:px-8 py-3 border-b border-slate-200/80 dark:border-slate-800 shrink-0'
+              : 'p-3.5 sm:p-5 pb-3 border-b border-sky-100 dark:border-slate-800 bg-gradient-to-b from-sky-50/80 dark:from-slate-800/80 to-transparent shrink-0'
+          }
+        >
+          <div className={`flex items-center justify-between gap-2.5 ${isTabletFullScreen ? 'w-full max-w-[1380px] mx-auto' : ''}`}>
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            {isTabletFullScreen && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-2.5 py-1.5 rounded-xl bg-slate-100/90 hover:bg-sky-50 dark:bg-slate-800 dark:hover:bg-sky-950/60 text-slate-700 hover:text-sky-800 dark:text-slate-200 dark:hover:text-sky-300 font-bold text-xs flex items-center gap-1 border border-slate-200/80 dark:border-slate-700 cursor-pointer transition-all duration-150 shrink-0 active:scale-95 select-none touch-manipulation"
+                title="กลับไปยังหน้าหลัก"
+              >
+                <ChevronLeft className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                <span className="hidden sm:inline">หน้าหลัก</span>
+              </button>
+            )}
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-br from-sky-500 to-cyan-600 text-white flex items-center justify-center shadow-md shadow-sky-500/25 shrink-0">
               <FolderArchive className="w-5 h-5 text-white" />
             </div>
@@ -1281,18 +1320,32 @@ export const SavedCasesModal: React.FC<Props> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 flex items-center justify-center transition-colors cursor-pointer shrink-0 active:scale-95"
               title="ปิดหน้าต่าง"
             >
               <X className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
           </div>
+          </div>
         </div>
 
         {/* Action & Search Bar */}
-        <div className="p-2.5 sm:p-4 pb-2.5 space-y-2 bg-slate-50/70 dark:bg-slate-800/40 border-b border-slate-200/60 dark:border-slate-800 shrink-0">
+        <div
+          className={
+            isTabletFullScreen
+              ? 'px-4 sm:px-6 lg:px-8 py-2.5 bg-white/65 dark:bg-slate-900/55 backdrop-blur-md border-b border-slate-200/70 dark:border-slate-800 shrink-0'
+              : 'p-2.5 sm:p-4 pb-2.5 space-y-2 bg-slate-50/70 dark:bg-slate-800/40 border-b border-slate-200/60 dark:border-slate-800 shrink-0'
+          }
+        >
+          <div
+            className={
+              isTabletFullScreen
+                ? 'w-full max-w-[1380px] mx-auto flex flex-col lg:flex-row lg:items-center gap-2.5'
+                : 'space-y-2'
+            }
+          >
           {/* Full-width Search Input */}
-          <div className="relative w-full">
+          <div className={`relative w-full ${isTabletFullScreen ? 'lg:flex-1' : ''}`}>
             <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
@@ -1313,8 +1366,8 @@ export const SavedCasesModal: React.FC<Props> = ({
             )}
           </div>
 
-          {/* Quick Actions Row (single aligned row below search bar) */}
-          <div className="flex items-center justify-between gap-1 sm:gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+          {/* Quick Actions Row */}
+          <div className={`flex items-center justify-between gap-1 sm:gap-1.5 flex-nowrap overflow-x-auto no-scrollbar ${isTabletFullScreen ? 'lg:shrink-0' : ''}`}>
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               {onSaveCurrentCase && (
                 <button
@@ -1418,6 +1471,7 @@ export const SavedCasesModal: React.FC<Props> = ({
               )}
             </div>
           </div>
+          </div>
         </div>
 
         {/* Toast Feedback */}
@@ -1429,7 +1483,14 @@ export const SavedCasesModal: React.FC<Props> = ({
         )}
 
         {/* Main Scrollable Content Area (Controls + Filters + Cases List) */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5 sm:p-4 space-y-2.5">
+        <div
+          className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${
+            isTabletFullScreen
+              ? 'tsd-slim-scroll px-4 sm:px-6 lg:px-8 py-4'
+              : 'p-2.5 sm:p-4'
+          }`}
+        >
+          <div className={isTabletFullScreen ? 'w-full max-w-[1380px] mx-auto space-y-3' : 'space-y-2.5'}>
           {/* Cloud Sync / Google Sign-In Status Bar */}
           <CloudSyncCard compact localCount={cases.length} />
 
@@ -2147,8 +2208,14 @@ export const SavedCasesModal: React.FC<Props> = ({
 
                   {/* Customer Records: LIST VIEW (รายการชื่อลูกค้า) */}
                   {viewMode === 'list' && (
-                    <div className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 shadow-xs overflow-hidden">
-                      {group.items.map((record) => {
+                    <div
+                      className={
+                        isTabletFullScreen
+                          ? 'grid grid-cols-1 md:grid-cols-2 gap-3'
+                          : 'divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 shadow-xs overflow-hidden'
+                      }
+                    >
+                      {group.items.map((record, listIdx) => {
                         const isCurrentEditing = activeEditingId === record.id;
                         const isApproved = record.approvalStatus === 'approved';
                         const isDelivered = record.deliveryStatus === 'delivered';
@@ -2196,8 +2263,19 @@ export const SavedCasesModal: React.FC<Props> = ({
                           <div
                             key={record.id}
                             onClick={() => setDetailCase(record)}
-                            className={`p-3 sm:p-3.5 hover:bg-sky-50/60 dark:hover:bg-sky-950/40 transition-colors duration-150 cursor-pointer group active:bg-sky-100/60 dark:active:bg-sky-900/50 space-y-1.5 ${
-                              isCurrentEditing ? 'bg-amber-50/35 dark:bg-amber-950/30' : ''
+                            style={
+                              isTabletFullScreen
+                                ? ({ '--card-stagger': `${Math.min(listIdx, 11) * 24}ms` } as React.CSSProperties)
+                                : undefined
+                            }
+                            className={`p-3 sm:p-3.5 transition-all duration-200 cursor-pointer group active:scale-[0.99] space-y-1.5 ${
+                              isTabletFullScreen
+                                ? `animate-tablet-case-card case-detail-surface rounded-2xl hover:-translate-y-0.5 hover:border-sky-300/80 dark:hover:border-sky-500/60 ${
+                                    isCurrentEditing ? 'ring-2 ring-amber-400/75 dark:ring-amber-500/60' : ''
+                                  }`
+                                : `hover:bg-sky-50/60 dark:hover:bg-sky-950/40 active:bg-sky-100/60 dark:active:bg-sky-900/50 ${
+                                    isCurrentEditing ? 'bg-amber-50/35 dark:bg-amber-950/30' : ''
+                                  }`
                             }`}
                           >
                             {/* Top Row */}
@@ -2382,8 +2460,14 @@ export const SavedCasesModal: React.FC<Props> = ({
 
                   {/* Customer Records: THAI ID CARDS VIEW (การ์ดรูปแบบบัตรประชาชนลูกค้า) */}
                   {viewMode === 'cards' && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {group.items.map((record) => {
+                    <div
+                      className={
+                        isTabletFullScreen
+                          ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5'
+                          : 'grid grid-cols-1 md:grid-cols-2 gap-3'
+                      }
+                    >
+                      {group.items.map((record, cardIdx) => {
                         const isCurrentEditing = activeEditingId === record.id;
                         const isApproved = record.approvalStatus === 'approved';
                         const isDelivered = record.deliveryStatus === 'delivered';
@@ -2408,7 +2492,7 @@ export const SavedCasesModal: React.FC<Props> = ({
                           }
                         }
 
-                        return (
+                        const cardEl = (
                           <ThaiIdCustomerCard
                             key={record.id}
                             record={record}
@@ -2429,6 +2513,19 @@ export const SavedCasesModal: React.FC<Props> = ({
                             }
                           />
                         );
+
+                        if (isTabletFullScreen) {
+                          return (
+                            <div
+                              key={record.id}
+                              className="animate-tablet-case-card min-w-0"
+                              style={{ '--card-stagger': `${Math.min(cardIdx, 11) * 28}ms` } as React.CSSProperties}
+                            >
+                              {cardEl}
+                            </div>
+                          );
+                        }
+                        return cardEl;
                       })}
                     </div>
                   )}
@@ -2436,20 +2533,29 @@ export const SavedCasesModal: React.FC<Props> = ({
               ))}
             </div>
           )}
+          </div>
         </div>
 
         {/* Modal Footer */}
-        <div className="p-3 sm:px-5 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 shrink-0">
-          <MarqueeText className="flex-1 min-w-0 text-[11px] pr-2">
-            บันทึกลงในเครื่อง (LocalStorage) ปลอดภัย เป็นส่วนตัว
-          </MarqueeText>
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer transition-colors shrink-0"
-          >
-            ปิด
-          </button>
+        <div
+          className={
+            isTabletFullScreen
+              ? 'saas-topbar-surface backdrop-blur-md px-4 sm:px-6 lg:px-8 py-2.5 border-t border-slate-200/80 dark:border-slate-800 shrink-0'
+              : 'p-3 sm:px-5 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200/70 dark:border-slate-800 shrink-0'
+          }
+        >
+          <div className={`flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 ${isTabletFullScreen ? 'w-full max-w-[1380px] mx-auto' : ''}`}>
+            <MarqueeText className="flex-1 min-w-0 text-[11px] pr-2">
+              บันทึกลงในเครื่อง (LocalStorage) ปลอดภัย เป็นส่วนตัว
+            </MarqueeText>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer transition-colors shrink-0 active:scale-95"
+            >
+              ปิด
+            </button>
+          </div>
         </div>
       </div>
 
@@ -2465,833 +2571,800 @@ export const SavedCasesModal: React.FC<Props> = ({
               .sort((a, b) => a.num - b.num)
           : [];
         const paidInstallmentCount = installmentEntries.filter((i) => i.status === 'paid').length;
-        const hasDeliveryFees =
-          detailCase.includeDeliveryFees ||
-          detailCase.registrationFee > 0 ||
-          detailCase.theftInsuranceFee > 0;
-        const driveAwayTotal =
-          detailCase.snapshot.totalDriveAwayCost ??
-          (detailCase.vehiclePrice +
-            (detailCase.includeDeliveryFees
-              ? (detailCase.registrationFee || 0) + (detailCase.theftInsuranceFee || 0)
-              : 0));
+        const statusRibbonClass =
+          statusMeta.key === 'delivered'
+            ? 'from-teal-400 via-emerald-400 to-cyan-500'
+            : statusMeta.key === 'approved_pending'
+            ? 'from-emerald-400 via-sky-400 to-cyan-500'
+            : statusMeta.key === 'rejected'
+            ? 'from-rose-400 via-red-500 to-rose-400'
+            : statusMeta.key === 'cancelled'
+            ? 'from-slate-300 via-slate-400 to-slate-300 dark:from-slate-600 dark:via-slate-500 dark:to-slate-600'
+            : 'from-sky-400 via-blue-500 to-indigo-500';
 
-        return (
-          <div className="flex-1 flex flex-col min-h-0 animate-case-detail-rise">
-            {/* Compact Top Navigation Bar (No squeezed customer name here) */}
-            <div className="px-3.5 sm:px-5 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2.5 bg-white/95 dark:bg-slate-900/95 shrink-0">
-              <button
-                type="button"
-                onClick={() => setDetailCase(null)}
-                className="px-3 py-1.5 rounded-xl bg-slate-100/90 hover:bg-sky-50 dark:bg-slate-800 dark:hover:bg-sky-950/60 text-slate-700 hover:text-sky-800 dark:text-slate-200 dark:hover:text-sky-300 font-bold text-xs flex items-center gap-1 border border-slate-200/80 dark:border-slate-700 cursor-pointer transition-colors duration-150 shrink-0 active:scale-95 select-none touch-manipulation"
-                title="กลับไปยังหน้ารายการเคสทั้งหมด"
+        const section1 = (
+              <section
+                className={`case-detail-surface case-detail-section rounded-2xl relative overflow-hidden ${
+                  isTabletFullScreen ? 'hover:-translate-y-0.5' : ''
+                }`}
+                style={{ '--case-stagger': '0ms' } as React.CSSProperties}
               >
-                <ChevronLeft className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                <span>รายการ</span>
-              </button>
+                {/* Top Status Metallic Ribbon */}
+                <div className={`h-[3px] w-full bg-gradient-to-r ${statusRibbonClass}`} />
 
-              {/* Quiet unboxed status indicator */}
-              <div className="min-w-0 flex-1 flex items-center justify-center gap-1.5 text-xs font-extrabold">
-                <span className={`inline-flex items-center gap-1 min-w-0 max-w-full ${statusMeta.iconColorClass}`}>
-                  {statusMeta.key === 'delivered' ? (
-                    <PackageCheck className="w-3.5 h-3.5 shrink-0" />
-                  ) : statusMeta.key === 'approved_pending' ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  ) : statusMeta.key === 'rejected' ? (
-                    <XCircle className="w-3.5 h-3.5 shrink-0" />
-                  ) : statusMeta.key === 'cancelled' ? (
-                    <Ban className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <Clock className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  <MarqueeText fitContent className="text-slate-800 dark:text-slate-100">
-                    {statusMeta.label}
-                    {statusMeta.subLabel ? ` · ${statusMeta.subLabel}` : ''}
-                  </MarqueeText>
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setDetailCase(null);
-                  onClose();
-                }}
-                className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 flex items-center justify-center transition-colors cursor-pointer shrink-0 active:scale-95"
-                title="ปิดหน้าต่าง"
-              >
-                <X className="w-4.5 h-4.5" />
-              </button>
-            </div>
-
-            {/* Scrollable Body */}
-            <div
-              ref={detailScrollRef}
-              className="flex-1 min-h-0 overflow-y-auto tsd-slim-scroll p-3.5 sm:p-5 space-y-3.5 sm:space-y-4 overscroll-contain bg-slate-50/85 dark:bg-slate-950/85"
-            >
-              {/* 1. HERO PROFILE & CASE STATUS CARD */}
-              <section className="case-detail-surface rounded-2xl p-4 sm:p-5 relative overflow-hidden space-y-3.5">
-                {/* Lightweight static subtle corner glow */}
+                {/* Subtle Ambient Corner Glow */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute -top-14 -right-12 w-44 h-44 rounded-full bg-gradient-to-br from-sky-400/15 via-cyan-300/10 to-transparent dark:from-sky-500/10 dark:via-cyan-500/5 dark:to-transparent"
+                  className="pointer-events-none absolute -top-12 -right-12 w-36 h-36 rounded-full bg-gradient-to-br from-sky-400/18 via-cyan-300/10 to-transparent dark:from-sky-500/12 dark:via-cyan-500/5 dark:to-transparent animate-case-ambient-float"
                 />
 
-                {/* Hero Customer Identity Row (Unclipped Full Name) */}
-                <div className="relative flex items-start gap-3.5">
-                  {detailCase.customerPhotoUrl ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('light');
-                        setShowPhotoPreview((v) => !v);
-                      }}
-                      className="relative shrink-0 cursor-pointer group/avatar focus:outline-none"
-                      title="แตะเพื่อดูรูปโปรไฟล์จากบัตรประชาชน"
-                    >
-                      <CustomerAvatar
-                        photoUrl={detailCase.customerPhotoUrl}
-                        customerName={getCustomerDisplayName(detailCase)}
-                        size="lg"
-                        className="relative w-14 h-14 sm:w-16 sm:h-16"
-                        imgRingClassName="border-2 border-white dark:border-slate-900 ring-2 ring-emerald-500/50 shadow-md"
-                      />
-                    </button>
-                  ) : (
-                    <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-sky-500 via-sky-600 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-sky-500/25 shrink-0">
-                      <User className="w-7 h-7 text-white" />
-                    </div>
-                  )}
-
-                  <div className="min-w-0 flex-1 space-y-1">
-                    {editingId === detailCase.id ? (
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          value={editTitleInput}
-                          onChange={(e) => setEditTitleInput(e.target.value)}
-                          autoFocus
-                          className="px-2.5 py-1.5 text-sm font-bold text-slate-900 dark:text-slate-100 bg-sky-50 dark:bg-slate-800 border border-sky-300 dark:border-sky-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/25 w-full"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleSaveTitle(detailCase.id)}
-                          className="p-2 rounded-xl bg-emerald-600 text-white text-xs cursor-pointer hover:bg-emerald-700 shrink-0 active:scale-95 transition-all"
-                          title="บันทึกชื่อ"
-                        >
-                          <Check className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditingId(null)}
-                          className="p-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs cursor-pointer hover:bg-slate-300 dark:hover:bg-slate-600 shrink-0 active:scale-95 transition-all"
-                          title="ยกเลิก"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="flex items-start justify-between gap-2">
-                        <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-50 leading-snug break-words">
-                          {getCustomerDisplayName(detailCase)}
-                        </h3>
-                        <button
-                          type="button"
-                          onClick={() => handleStartEditTitle(detailCase)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/50 transition-colors cursor-pointer shrink-0"
-                          title="แก้ไขชื่อลูกค้า"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Unboxed Metadata Line */}
-                    <p className="text-[11.5px] text-slate-500 dark:text-slate-400 leading-relaxed flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
-                      <span>บันทึกเมื่อ {formatThaiDateTime(detailCase.createdAt)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-bold text-sky-700 dark:text-sky-300">
-                        {detailCase.snapshot.proposalCode}
-                      </span>
-                      {detailCase.isAceCustomer && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-extrabold text-amber-600 dark:text-amber-400 inline-flex items-center gap-0.5">
-                            <Sparkles className="w-3 h-3" />
-                            ลูกค้า ACE
-                          </span>
-                        </>
-                      )}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Expandable ID Card Portrait Preview */}
-                {showPhotoPreview && detailCase.customerPhotoUrl && (
-                  <div className="p-3 rounded-xl bg-emerald-50/75 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center justify-between gap-3 animate-fade-in">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <img
-                        src={detailCase.customerPhotoUrl}
-                        alt={getCustomerDisplayName(detailCase)}
-                        className="w-20 h-20 rounded-2xl object-cover object-top border-2 border-emerald-400 dark:border-emerald-500 shadow-md shrink-0"
-                      />
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="text-xs font-black text-slate-900 dark:text-slate-100">
-                          <MarqueeText>{getCustomerDisplayName(detailCase)}</MarqueeText>
-                        </div>
-                        <div className="text-[10.5px] text-emerald-800 dark:text-emerald-300 font-semibold">
-                          รูปโปรไฟล์จากบัตรประชาชน (เก็บในเคสเท่านั้น)
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic('warning');
-                            const updated = updateCaseCustomerPhoto(detailCase.id, undefined);
-                            setCases(updated);
-                            setShowPhotoPreview(false);
-                            showToast('ลบรูปโปรไฟล์ออกจากเคสนี้แล้ว');
-                          }}
-                          className="text-[10.5px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
-                        >
-                          ลบรูปโปรไฟล์นี้ออก
-                        </button>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowPhotoPreview(false)}
-                      className="p-1.5 rounded-xl bg-white/80 hover:bg-white dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300 cursor-pointer shrink-0"
-                      aria-label="ซ่อนตัวอย่างรูปโปรไฟล์"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
-
-                {/* Status Switcher Section */}
-                <div className="pt-3 border-t border-slate-200/70 dark:border-slate-800 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-black text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                      สถานะการพิจารณาเคส
-                    </span>
-                    <span className="text-[10.5px] text-slate-400 dark:text-slate-500 font-medium">
-                      แตะเพื่อเปลี่ยนสถานะ
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-4 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 text-xs font-bold">
-                    <button
-                      type="button"
-                      onClick={() => handleSetApprovalStatus(detailCase.id, 'pending')}
-                      className={`py-2 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1 text-[11px] active:scale-[0.97] ${
-                        (!detailCase.approvalStatus || detailCase.approvalStatus === 'pending')
-                          ? 'bg-white dark:bg-slate-800 text-sky-800 dark:text-sky-300 shadow-xs font-extrabold'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      <Clock className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400 shrink-0" />
-                      <span>รอผล</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleSetApprovalStatus(detailCase.id, 'approved')}
-                      className={`py-2 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1 text-[11px] active:scale-[0.97] ${
-                        detailCase.approvalStatus === 'approved'
-                          ? 'bg-emerald-600 text-white shadow-xs font-extrabold'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400'
-                      }`}
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>อนุมัติ</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleSetApprovalStatus(detailCase.id, 'rejected')}
-                      className={`py-2 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1 text-[11px] active:scale-[0.97] ${
-                        detailCase.approvalStatus === 'rejected'
-                          ? 'bg-rose-600 text-white shadow-xs font-extrabold'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-rose-700 dark:hover:text-rose-400'
-                      }`}
-                    >
-                      <XCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>ไม่อนุมัติ</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleSetApprovalStatus(detailCase.id, 'cancelled')}
-                      className={`py-2 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1 text-[11px] active:scale-[0.97] ${
-                        detailCase.approvalStatus === 'cancelled'
-                          ? 'bg-slate-700 dark:bg-slate-600 text-white shadow-xs font-extrabold'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      <Ban className="w-3.5 h-3.5 shrink-0" />
-                      <span>ยกเลิก</span>
-                    </button>
-                  </div>
-
-                  {/* Rejected Workflow: Manual LINE OA Notification Only (No Auto-Send) */}
-                  {detailCase.approvalStatus === 'rejected' && (
-                    <div className="p-3 rounded-xl bg-rose-50/75 dark:bg-rose-950/35 border border-rose-200/80 dark:border-rose-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-fade-in">
-                      <div className="space-y-0.5 min-w-0">
-                        <span className="text-xs font-black text-rose-900 dark:text-rose-200 block">
-                          แจ้งผลไม่ผ่านอนุมัติผ่าน LINE OA (ส่งด้วยตนเอง)
-                        </span>
-                        <span className="text-[10.5px] text-rose-700/85 dark:text-rose-300/85 block">
-                          ระบบจะไม่ส่งข้อความอัตโนมัติ คุณสามารถเลือกเหตุผลและคำแนะนำสุภาพก่อนกดส่งเองได้
-                        </span>
-                      </div>
+                <div className="p-3 sm:p-4 relative space-y-2.5">
+                  {/* Compact Customer Identity Row */}
+                  <div className="relative flex items-center gap-3">
+                    {detailCase.customerPhotoUrl ? (
                       <button
                         type="button"
                         onClick={() => {
                           triggerHaptic('light');
-                          setLineModalState({
-                            caseId: detailCase.id,
-                            tab: detailCase.lineUserId ? 'send' : 'link',
-                            messageType: 'rejection',
-                          });
+                          setShowPhotoPreview((v) => !v);
                         }}
-                        className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs shrink-0 active:scale-95 transition-all"
+                        className="relative shrink-0 cursor-pointer group/avatar focus:outline-none active:scale-95 transition-transform"
+                        title="แตะเพื่อดูรูปโปรไฟล์จากบัตรประชาชน"
                       >
-                        <Send className="w-3.5 h-3.5" />
-                        <span>ส่งแจ้งผลไม่ผ่าน + เหตุผล</span>
+                        <CustomerAvatar
+                          photoUrl={detailCase.customerPhotoUrl}
+                          customerName={getCustomerDisplayName(detailCase)}
+                          size="lg"
+                          className="relative w-12 h-12 sm:w-14 sm:h-14"
+                          imgRingClassName="border-2 border-white dark:border-slate-900 ring-2 ring-emerald-500/55 shadow-md"
+                        />
                       </button>
-                    </div>
-                  )}
+                    ) : (
+                      <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-sky-500 via-sky-600 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-sky-500/25 shrink-0">
+                        <User className="w-6 h-6 text-white" />
+                      </div>
+                    )}
 
-                  {/* Approved Workflow: Delivery, Dates, Due Date, Engine/Chassis, Certificate */}
-                  {detailCase.approvalStatus === 'approved' && (
-                    <div className="space-y-3 pt-3 border-t border-slate-200/70 dark:border-slate-800 animate-fade-in">
-                      {/* Delivery Status Switch */}
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <span className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                          <Bike className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                          การรับมอบรถ
-                        </span>
-                        <div className="inline-flex rounded-xl p-0.5 bg-slate-100 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 text-xs font-bold gap-1">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      {editingId === detailCase.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={editTitleInput}
+                            onChange={(e) => setEditTitleInput(e.target.value)}
+                            autoFocus
+                            className="px-2.5 py-1 text-sm font-bold text-slate-900 dark:text-slate-100 bg-sky-50 dark:bg-slate-800 border border-sky-300 dark:border-sky-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/25 w-full"
+                          />
                           <button
                             type="button"
-                            onClick={() => handleSetDeliveryStatus(detailCase.id, 'pending_delivery')}
-                            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 text-[11px] active:scale-[0.97] ${
-                              (!detailCase.deliveryStatus || detailCase.deliveryStatus === 'pending_delivery')
-                                ? 'bg-amber-500 text-white shadow-xs font-extrabold'
-                                : 'text-slate-600 dark:text-slate-400 hover:text-amber-800 dark:hover:text-amber-300'
-                            }`}
+                            onClick={() => handleSaveTitle(detailCase.id)}
+                            className="p-1.5 rounded-xl bg-emerald-600 text-white text-xs cursor-pointer hover:bg-emerald-700 shrink-0 active:scale-95 transition-all"
+                            title="บันทึกชื่อ"
                           >
-                            <Clock className="w-3 h-3" />
-                            <span>รอรับรถ</span>
+                            <Check className="w-4 h-4" />
                           </button>
-
                           <button
                             type="button"
-                            onClick={() => handleSetDeliveryStatus(detailCase.id, 'delivered')}
-                            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 text-[11px] active:scale-[0.97] ${
-                              detailCase.deliveryStatus === 'delivered'
-                                ? 'bg-teal-600 text-white shadow-xs font-extrabold'
-                                : 'text-slate-600 dark:text-slate-400 hover:text-teal-800 dark:hover:text-teal-300'
-                            }`}
+                            onClick={() => setEditingId(null)}
+                            className="p-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs cursor-pointer hover:bg-slate-300 dark:hover:bg-slate-600 shrink-0 active:scale-95 transition-all"
+                            title="ยกเลิก"
                           >
-                            <Check className="w-3 h-3" />
-                            <span>รับรถแล้ว</span>
+                            <X className="w-4 h-4" />
                           </button>
                         </div>
-                      </div>
-
-                      {/* Date Pickers */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <div className="px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-slate-900/75 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                            <span>วันอนุมัติ</span>
-                          </div>
-                          <input
-                            type="date"
-                            value={detailCase.approvalDate || toInputDateStr(detailCase.createdAt)}
-                            onChange={(e) => handleSetDates(detailCase.id, { approvalDate: e.target.value })}
-                            className="text-xs font-bold text-slate-800 dark:text-slate-100 bg-emerald-50 dark:bg-emerald-950/60 dark:[color-scheme:dark] px-2 py-1 rounded-lg border border-emerald-200 dark:border-emerald-800/70 focus:outline-none cursor-pointer tabular-nums"
-                          />
-                        </div>
-
-                        <div className="px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-slate-900/75 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-teal-800 dark:text-teal-300">
-                            <PackageCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                            <span>
-                              {detailCase.deliveryStatus === 'delivered' ? 'วันรับรถ' : 'วันนัดรับ'}
-                            </span>
-                          </div>
-                          <input
-                            type="date"
-                            value={detailCase.deliveryDate || (detailCase.deliveryStatus === 'delivered' ? toInputDateStr(detailCase.createdAt) : '')}
-                            onChange={(e) => handleSetDates(detailCase.id, { deliveryDate: e.target.value })}
-                            className="text-xs font-bold text-slate-800 dark:text-slate-100 bg-teal-50 dark:bg-teal-950/60 dark:[color-scheme:dark] px-2 py-1 rounded-lg border border-teal-200 dark:border-teal-800/70 focus:outline-none cursor-pointer tabular-nums"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Automatic First Payment Due */}
-                      {detailCase.deliveryStatus === 'delivered' && (() => {
-                        const firstDue = calculateFirstPaymentDueDate(detailCase.deliveryDate || detailCase.createdAt);
-                        return (
-                          <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/60 space-y-2 animate-fade-in">
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
-                                  <CalendarClock className="w-4 h-4" />
-                                </div>
-                                <div>
-                                  <span className="text-xs font-black text-indigo-950 dark:text-indigo-200 block">
-                                    กำหนดชำระงวดแรก
-                                  </span>
-                                  <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                                    คำนวณอัตโนมัติ · ชำระทุกวันที่ 2 ของเดือน
-                                  </span>
-                                </div>
-                              </div>
-                              <span className="text-sm font-black text-indigo-900 dark:text-indigo-200 tracking-tight tabular-nums text-right">
-                                {firstDue.formattedLong}
-                              </span>
-                            </div>
-
-                            <div className="pt-1.5 border-t border-indigo-200/60 dark:border-indigo-800/50 flex items-center justify-between gap-2 text-[10.5px] text-slate-600 dark:text-slate-300 flex-wrap">
-                              <span>
-                                {firstDue.cycleRangeText} ➔ งวดแรก 2 {firstDue.monthName}
-                              </span>
-                              <span className="text-[10.5px] text-indigo-800 dark:text-indigo-300 font-bold">
-                                งวดถัดไป: ทุกวันที่ 2
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })()}
-
-                      {/* Engine & Chassis Numbers */}
-                      {detailCase.deliveryStatus === 'delivered' && (
-                        <div className="p-3 rounded-xl bg-teal-50/70 dark:bg-teal-950/35 border border-teal-200/80 dark:border-teal-800/60 space-y-2.5 animate-fade-in">
-                          <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <div className="flex items-center gap-2">
-                              <div className="w-7 h-7 rounded-lg bg-teal-600 text-white flex items-center justify-center shadow-xs shrink-0">
-                                <Barcode className="w-4 h-4" />
-                              </div>
-                              <div>
-                                <span className="text-xs font-black text-teal-950 dark:text-teal-100 block">
-                                  เลขเครื่อง / เลขตัวถัง
-                                </span>
-                                <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                                  กรอกหรือสแกนบาร์โค้ดสติ๊กเกอร์รถ
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              {(detailCase.engineNumber || detailCase.chassisNumber) && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const lines = [
-                                      detailCase.engineNumber ? `เลขเครื่อง: ${detailCase.engineNumber}` : '',
-                                      detailCase.chassisNumber ? `เลขตัวถัง: ${detailCase.chassisNumber}` : '',
-                                    ]
-                                      .filter(Boolean)
-                                      .join('\n');
-                                    navigator.clipboard?.writeText(lines);
-                                    triggerHaptic('success');
-                                    showToast('✓ คัดลอกเลขเครื่อง/เลขถังแล้ว');
-                                  }}
-                                  className="px-2 py-1 rounded-lg bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
-                                >
-                                  <ClipboardCopy className="w-3 h-3" />
-                                  <span>คัดลอกคู่</span>
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  triggerHaptic('light');
-                                  setBarcodeScannerState({ caseId: detailCase.id, target: 'both' });
-                                }}
-                                className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-teal-600 to-cyan-600 hover:from-teal-700 hover:to-cyan-700 text-white text-[10.5px] font-extrabold shadow-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
-                              >
-                                <ScanLine className="w-3.5 h-3.5" />
-                                <span>สแกนสติ๊กเกอร์</span>
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <div className="p-2 rounded-lg bg-white/95 dark:bg-slate-900/90 border border-teal-200/70 dark:border-teal-800/50 space-y-1.5">
-                              <div className="flex items-center justify-between gap-1">
-                                <span className="text-[10.5px] font-extrabold text-teal-900 dark:text-teal-200">
-                                  เลขเครื่อง (Engine No.)
-                                </span>
-                                <div className="flex items-center gap-1">
-                                  {detailCase.engineNumber && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        navigator.clipboard?.writeText(detailCase.engineNumber || '');
-                                        triggerHaptic('success');
-                                        showToast('✓ คัดลอกเลขเครื่องแล้ว');
-                                      }}
-                                      className="p-1 rounded-md text-slate-400 hover:text-teal-700 dark:hover:text-teal-300 cursor-pointer transition-colors"
-                                      title="คัดลอกเลขเครื่อง"
-                                    >
-                                      <ClipboardCopy className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      triggerHaptic('light');
-                                      setBarcodeScannerState({ caseId: detailCase.id, target: 'engine' });
-                                    }}
-                                    className="px-2 py-0.5 rounded-md bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/70 dark:hover:bg-teal-900/70 text-teal-800 dark:text-teal-200 border border-teal-200 dark:border-teal-800/70 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
-                                    title="สแกนบาร์โค้ดเลขเครื่อง"
-                                  >
-                                    <ScanLine className="w-3 h-3" />
-                                    <span>สแกน</span>
-                                  </button>
-                                </div>
-                              </div>
-                              <div className="relative">
-                                <input
-                                  type="text"
-                                  value={detailCase.engineNumber || ''}
-                                  onChange={(e) =>
-                                    handleSaveVehicleNumbers(detailCase.id, {
-                                      engineNumber: normalizeVehicleSerial(e.target.value),
-                                    })
-                                  }
-                                  placeholder="เช่น JC75E-1234567"
-                                  autoCapitalize="characters"
-                                  spellCheck={false}
-                                  className="w-full pl-2.5 pr-7 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 focus:border-teal-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none font-mono font-extrabold text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 uppercase tracking-wide tabular-nums"
-                                />
-                                {detailCase.engineNumber && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleSaveVehicleNumbers(
-                                        detailCase.id,
-                                        { engineNumber: '' },
-                                        'ล้างเลขเครื่องแล้ว'
-                                      )
-                                    }
-                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-500 text-xs cursor-pointer p-0.5"
-                                    title="ล้างเลขเครื่อง"
-                                  >
-                                    ✕
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="p-2 rounded-lg bg-white/95 dark:bg-slate-900/90 border border-cyan-200/70 dark:border-cyan-800/50 space-y-1.5">
-                              <div className="flex items-center justify-between gap-1">
-                                <span className="text-[10.5px] font-extrabold text-cyan-900 dark:text-cyan-200">
-                                  เลขตัวถัง (Chassis / VIN)
-                                </span>
-                                <div className="flex items-center gap-1">
-                                  {detailCase.chassisNumber && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        navigator.clipboard?.writeText(detailCase.chassisNumber || '');
-                                        triggerHaptic('success');
-                                        showToast('✓ คัดลอกเลขตัวถังแล้ว');
-                                      }}
-                                      className="p-1 rounded-md text-slate-400 hover:text-cyan-700 dark:hover:text-cyan-300 cursor-pointer transition-colors"
-                                      title="คัดลอกเลขตัวถัง"
-                                    >
-                                      <ClipboardCopy className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      triggerHaptic('light');
-                                      setBarcodeScannerState({ caseId: detailCase.id, target: 'chassis' });
-                                    }}
-                                    className="px-2 py-0.5 rounded-md bg-cyan-50 hover:bg-cyan-100 dark:bg-cyan-950/70 dark:hover:bg-cyan-900/70 text-cyan-800 dark:text-cyan-200 border border-cyan-200 dark:border-cyan-800/70 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
-                                    title="สแกนบาร์โค้ดเลขตัวถัง"
-                                  >
-                                    <ScanLine className="w-3 h-3" />
-                                    <span>สแกน</span>
-                                  </button>
-                                </div>
-                              </div>
-                              <div className="relative">
-                                <input
-                                  type="text"
-                                  value={detailCase.chassisNumber || ''}
-                                  onChange={(e) =>
-                                    handleSaveVehicleNumbers(detailCase.id, {
-                                      chassisNumber: normalizeVehicleSerial(e.target.value),
-                                    })
-                                  }
-                                  placeholder="เช่น MLHJC7500R5001234"
-                                  autoCapitalize="characters"
-                                  spellCheck={false}
-                                  className="w-full pl-2.5 pr-7 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 focus:border-cyan-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none font-mono font-extrabold text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 uppercase tracking-wide tabular-nums"
-                                />
-                                {detailCase.chassisNumber && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleSaveVehicleNumbers(
-                                        detailCase.id,
-                                        { chassisNumber: '' },
-                                        'ล้างเลขตัวถังแล้ว'
-                                      )
-                                    }
-                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-500 text-xs cursor-pointer p-0.5"
-                                    title="ล้างเลขตัวถัง"
-                                  >
-                                    ✕
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-1.5 min-w-0">
+                          <h3 className="min-w-0 flex-1 text-[15px] sm:text-base font-black text-slate-900 dark:text-slate-50 leading-tight">
+                            <MarqueeText>{getCustomerDisplayName(detailCase)}</MarqueeText>
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditTitle(detailCase)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/50 transition-colors cursor-pointer shrink-0 active:scale-95"
+                            title="แก้ไขชื่อลูกค้า"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       )}
 
-                      {/* Cross-Month Accounting Notice Banner */}
-                      {detailCase.deliveryStatus === 'delivered' && (() => {
-                        const approvalYM = getCaseApprovalYM(detailCase);
-                        const deliveryYM = getCaseDeliveryYM(detailCase);
-                        if (approvalYM && deliveryYM && approvalYM !== deliveryYM) {
-                          const isCarried = approvalYM < deliveryYM;
-                          return (
-                            <div className="p-3 rounded-xl bg-teal-50/80 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800/70 text-teal-950 dark:text-teal-100 text-xs flex items-start gap-2.5">
-                              <BadgePercent className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
-                              <div className="space-y-0.5">
-                                <div className="font-extrabold text-teal-900 dark:text-teal-200 flex flex-wrap items-center gap-x-1.5">
-                                  <span>{isCarried ? 'เคสยกยอดมารับรถข้ามเดือน' : 'การนับยอดข้ามเดือน'}</span>
-                                  <span className="text-[11px] font-bold text-teal-700 dark:text-teal-300">
-                                    · อนุมัติ {formatYearMonthLabel(approvalYM)} ➔ รับรถ {formatYearMonthLabel(deliveryYM)}
-                                  </span>
-                                </div>
-                                <p className="text-[11px] text-teal-800 dark:text-teal-200/90 leading-relaxed font-medium">
-                                  ลูกค้ารับรถในเดือน <strong>{formatYearMonthLabel(deliveryYM)}</strong> ระบบจึงนับเป็น<strong>ยอดรับรถของเดือน {formatYearMonthLabel(deliveryYM)}</strong> แต่<strong>ผลอนุมัติยังเป็นยอดของเดือน {formatYearMonthLabel(approvalYM)}</strong> ตามเกณฑ์บันทึกข้อมูล
-                                </p>
-                              </div>
-                            </div>
-                          );
-                        }
-                        return null;
-                      })()}
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums min-w-0">
+                        <MarqueeText>
+                          <span>บันทึกเมื่อ {formatThaiDateTime(detailCase.createdAt)}</span>
+                          <span className="mx-1.5" aria-hidden="true">·</span>
+                          <span className="font-bold text-sky-700 dark:text-sky-300">
+                            {detailCase.snapshot.proposalCode}
+                          </span>
+                          {detailCase.isAceCustomer && (
+                            <>
+                              <span className="mx-1.5" aria-hidden="true">·</span>
+                              <span className="font-extrabold text-amber-600 dark:text-amber-400 inline-flex items-center gap-0.5 align-baseline">
+                                <Sparkles className="w-3 h-3 inline" /> ลูกค้า ACE
+                              </span>
+                            </>
+                          )}
+                        </MarqueeText>
+                      </div>
+                    </div>
+                  </div>
 
-                      {/* Notice Banner: เคสที่อนุมัติเดือนก่อนและยังรอรับรถ */}
-                      {detailCase.approvalStatus === 'approved' && detailCase.deliveryStatus !== 'delivered' && (() => {
-                        const approvalYM = getCaseApprovalYM(detailCase);
-                        const currentYM = getCurrentYearMonthKey();
-                        const targetYM = selectedMonthKey !== 'all' ? selectedMonthKey : currentYM;
-                        if (approvalYM && approvalYM < targetYM) {
-                          return (
-                            <div className="p-3 rounded-xl bg-amber-50/85 dark:bg-amber-950/45 border border-amber-300/80 dark:border-amber-800/70 text-amber-950 dark:text-amber-100 text-xs flex items-start gap-2.5">
-                              <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                              <div className="space-y-0.5">
-                                <div className="font-extrabold text-amber-900 dark:text-amber-200 flex flex-wrap items-center gap-x-1.5">
-                                  <span>เคสยกยอดรอรับรถจากเดือนก่อน</span>
-                                  <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
-                                    · อนุมัติ {formatYearMonthLabel(approvalYM)} ({formatThaiDateOnly(detailCase.approvalDate)})
-                                  </span>
-                                </div>
-                                <p className="text-[11px] text-amber-800 dark:text-amber-200/90 leading-relaxed font-medium">
-                                  เคสนี้ผ่านการอนุมัติตั้งแต่เดือน <strong>{formatYearMonthLabel(approvalYM)}</strong> แต่ยังไม่ได้รับรถ ระบบจึงยกยอดมารอรับรถในงวดปัจจุบัน เมื่อลูกค้ามารับรถแล้วสามารถกดเลือก <strong>&ldquo;รับรถแล้ว&rdquo;</strong> และระบุวันรับรถได้ทันที
-                                </p>
-                              </div>
-                            </div>
-                          );
-                        }
-                        return null;
-                      })()}
-
+                  {/* Expandable ID Card Portrait Preview */}
+                  {showPhotoPreview && detailCase.customerPhotoUrl && (
+                    <div className="p-2.5 rounded-xl bg-emerald-50/75 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center justify-between gap-2.5 animate-fade-in">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <img
+                          src={detailCase.customerPhotoUrl}
+                          alt={getCustomerDisplayName(detailCase)}
+                          className="w-16 h-16 rounded-xl object-cover object-top border-2 border-emerald-400 dark:border-emerald-500 shadow-sm shrink-0"
+                        />
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="text-xs font-black text-slate-900 dark:text-slate-100">
+                            <MarqueeText>{getCustomerDisplayName(detailCase)}</MarqueeText>
+                          </div>
+                          <div className="text-[10.5px] text-emerald-800 dark:text-emerald-300 font-semibold">
+                            <MarqueeText>รูปโปรไฟล์จากบัตรประชาชน (เก็บในเคสเท่านั้น)</MarqueeText>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('warning');
+                              const updated = updateCaseCustomerPhoto(detailCase.id, undefined);
+                              setCases(updated);
+                              setShowPhotoPreview(false);
+                              showToast('ลบรูปโปรไฟล์ออกจากเคสนี้แล้ว');
+                            }}
+                            className="text-[10.5px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                          >
+                            ลบรูปโปรไฟล์นี้ออก
+                          </button>
+                        </div>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => {
-                          triggerHaptic('medium');
-                          setApprovalModalCase(detailCase);
-                        }}
-                        className="w-full py-2.5 px-3.5 rounded-xl font-black text-xs flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-700 text-white shadow-sm shadow-emerald-600/25 active:scale-[0.98] transition-all cursor-pointer border border-emerald-400/30"
+                        onClick={() => setShowPhotoPreview(false)}
+                        className="p-1.5 rounded-xl bg-white/80 hover:bg-white dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300 cursor-pointer shrink-0"
+                        aria-label="ซ่อนตัวอย่างรูปโปรไฟล์"
                       >
-                        <FileCheck className="w-4 h-4 text-emerald-100 shrink-0" />
-                        <span className="whitespace-nowrap">ดู / พิมพ์ / โหลดภาพ ใบอนุมัติผลชั่วคราว</span>
+                        <X className="w-4 h-4" />
                       </button>
                     </div>
                   )}
+
+                  {/* Compact Status Switcher Section */}
+                  <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <span className="text-[11.5px] font-black text-slate-800 dark:text-slate-100 flex items-center gap-1.5 min-w-0">
+                        <SlidersHorizontal className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                        <MarqueeText fitContent>สถานะการพิจารณาเคส</MarqueeText>
+                      </span>
+                      <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium whitespace-nowrap shrink-0">
+                        แตะเพื่อเปลี่ยนสถานะ
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100/90 dark:bg-slate-950/75 border border-slate-200/70 dark:border-slate-800 text-xs font-bold">
+                      <button
+                        type="button"
+                        onClick={() => handleSetApprovalStatus(detailCase.id, 'pending')}
+                        className={`py-1.5 px-1 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1 text-[11px] active:scale-[0.96] min-w-0 ${
+                          (!detailCase.approvalStatus || detailCase.approvalStatus === 'pending')
+                            ? 'bg-white dark:bg-slate-800 text-sky-800 dark:text-sky-300 shadow-xs font-extrabold'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <Clock className="w-3 h-3 text-sky-500 dark:text-sky-400 shrink-0" />
+                        <MarqueeText fitContent>รอผล</MarqueeText>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleSetApprovalStatus(detailCase.id, 'approved')}
+                        className={`py-1.5 px-1 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1 text-[11px] active:scale-[0.96] min-w-0 ${
+                          detailCase.approvalStatus === 'approved'
+                            ? 'bg-emerald-600 text-white shadow-xs font-extrabold'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400'
+                        }`}
+                      >
+                        <CheckCircle2 className="w-3 h-3 shrink-0" />
+                        <MarqueeText fitContent>อนุมัติ</MarqueeText>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleSetApprovalStatus(detailCase.id, 'rejected')}
+                        className={`py-1.5 px-1 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1 text-[11px] active:scale-[0.96] min-w-0 ${
+                          detailCase.approvalStatus === 'rejected'
+                            ? 'bg-rose-600 text-white shadow-xs font-extrabold'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-rose-700 dark:hover:text-rose-400'
+                        }`}
+                      >
+                        <XCircle className="w-3 h-3 shrink-0" />
+                        <MarqueeText fitContent>ไม่อนุมัติ</MarqueeText>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleSetApprovalStatus(detailCase.id, 'cancelled')}
+                        className={`py-1.5 px-1 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1 text-[11px] active:scale-[0.96] min-w-0 ${
+                          detailCase.approvalStatus === 'cancelled'
+                            ? 'bg-slate-700 dark:bg-slate-600 text-white shadow-xs font-extrabold'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <Ban className="w-3 h-3 shrink-0" />
+                        <MarqueeText fitContent>ยกเลิก</MarqueeText>
+                      </button>
+                    </div>
+
+                    {/* Rejected Workflow */}
+                    {detailCase.approvalStatus === 'rejected' && (
+                      <div className="p-2.5 rounded-xl bg-rose-50/75 dark:bg-rose-950/35 border border-rose-200/80 dark:border-rose-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 animate-fade-in">
+                        <div className="space-y-0.5 min-w-0 flex-1">
+                          <MarqueeText className="text-xs font-black text-rose-900 dark:text-rose-200">
+                            แจ้งผลไม่ผ่านอนุมัติผ่าน LINE OA (ส่งด้วยตนเอง)
+                          </MarqueeText>
+                          <MarqueeText className="text-[10.5px] text-rose-700/85 dark:text-rose-300/85">
+                            ระบบจะไม่ส่งข้อความอัตโนมัติ คุณสามารถเลือกเหตุผลและคำแนะนำสุภาพก่อนกดส่งเองได้
+                          </MarqueeText>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            setLineModalState({
+                              caseId: detailCase.id,
+                              tab: detailCase.lineUserId ? 'send' : 'link',
+                              messageType: 'rejection',
+                            });
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs shrink-0 active:scale-95 transition-all"
+                        >
+                          <Send className="w-3.5 h-3.5 shrink-0" />
+                          <MarqueeText fitContent>ส่งแจ้งผลไม่ผ่าน + เหตุผล</MarqueeText>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Approved Workflow: Compact Delivery, Side-by-Side Dates, Due Date, Engine/Chassis, Certificate */}
+                    {detailCase.approvalStatus === 'approved' && (
+                      <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-slate-800 animate-fade-in">
+                        {/* Delivery Status Switch */}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11.5px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 min-w-0">
+                            <Bike className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                            <MarqueeText fitContent>การรับมอบรถ</MarqueeText>
+                          </span>
+                          <div className="inline-flex rounded-xl p-0.5 bg-slate-100 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 text-xs font-bold gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleSetDeliveryStatus(detailCase.id, 'pending_delivery')}
+                              className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1 text-[11px] active:scale-[0.96] whitespace-nowrap ${
+                                (!detailCase.deliveryStatus || detailCase.deliveryStatus === 'pending_delivery')
+                                  ? 'bg-amber-500 text-white shadow-xs font-extrabold'
+                                  : 'text-slate-600 dark:text-slate-400 hover:text-amber-800 dark:hover:text-amber-300'
+                              }`}
+                            >
+                              <Clock className="w-3 h-3 shrink-0" />
+                              <span>รอรับรถ</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleSetDeliveryStatus(detailCase.id, 'delivered')}
+                              className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1 text-[11px] active:scale-[0.96] whitespace-nowrap ${
+                                detailCase.deliveryStatus === 'delivered'
+                                  ? 'bg-teal-600 text-white shadow-xs font-extrabold'
+                                  : 'text-slate-600 dark:text-slate-400 hover:text-teal-800 dark:hover:text-teal-300'
+                              }`}
+                            >
+                              <Check className="w-3 h-3 shrink-0" />
+                              <span>รับรถแล้ว</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Compact 2-Column Side-by-Side Date Pickers on ALL Viewports */}
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <div className="px-2.5 py-1.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/75 border border-slate-200/80 dark:border-slate-800 space-y-1 min-w-0">
+                            <div className="flex items-center gap-1 text-[10.5px] font-bold text-emerald-800 dark:text-emerald-300 min-w-0">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              <MarqueeText fitContent>วันอนุมัติ</MarqueeText>
+                            </div>
+                            <input
+                              type="date"
+                              value={detailCase.approvalDate || toInputDateStr(detailCase.createdAt)}
+                              onChange={(e) => handleSetDates(detailCase.id, { approvalDate: e.target.value })}
+                              className="w-full text-[11px] font-bold text-slate-800 dark:text-slate-100 bg-emerald-50 dark:bg-emerald-950/60 dark:[color-scheme:dark] px-2 py-1 rounded-lg border border-emerald-200 dark:border-emerald-800/70 focus:outline-none cursor-pointer tabular-nums"
+                            />
+                          </div>
+
+                          <div className="px-2.5 py-1.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/75 border border-slate-200/80 dark:border-slate-800 space-y-1 min-w-0">
+                            <div className="flex items-center gap-1 text-[10.5px] font-bold text-teal-800 dark:text-teal-300 min-w-0">
+                              <PackageCheck className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0" />
+                              <MarqueeText fitContent>
+                                {detailCase.deliveryStatus === 'delivered' ? 'วันรับรถ' : 'วันนัดรับ'}
+                              </MarqueeText>
+                            </div>
+                            <input
+                              type="date"
+                              value={detailCase.deliveryDate || (detailCase.deliveryStatus === 'delivered' ? toInputDateStr(detailCase.createdAt) : '')}
+                              onChange={(e) => handleSetDates(detailCase.id, { deliveryDate: e.target.value })}
+                              className="w-full text-[11px] font-bold text-slate-800 dark:text-slate-100 bg-teal-50 dark:bg-teal-950/60 dark:[color-scheme:dark] px-2 py-1 rounded-lg border border-teal-200 dark:border-teal-800/70 focus:outline-none cursor-pointer tabular-nums"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Automatic First Payment Due */}
+                        {detailCase.deliveryStatus === 'delivered' && (() => {
+                          const firstDue = calculateFirstPaymentDueDate(detailCase.deliveryDate || detailCase.createdAt);
+                          return (
+                            <div className="p-2.5 rounded-xl bg-indigo-50/75 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/60 space-y-1.5 animate-fade-in">
+                              <div className="flex items-center justify-between gap-2 min-w-0">
+                                <div className="flex items-center gap-2 min-w-0 flex-1">
+                                  <div className="w-6 h-6 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
+                                    <CalendarClock className="w-3.5 h-3.5" />
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <MarqueeText className="text-[11.5px] font-black text-indigo-950 dark:text-indigo-200">
+                                      กำหนดชำระงวดแรก
+                                    </MarqueeText>
+                                    <MarqueeText className="text-[10px] text-slate-500 dark:text-slate-400">
+                                      คำนวณอัตโนมัติ · ชำระทุกวันที่ 2 ของเดือน
+                                    </MarqueeText>
+                                  </div>
+                                </div>
+                                <span className="text-xs sm:text-sm font-black text-indigo-900 dark:text-indigo-200 tracking-tight tabular-nums text-right whitespace-nowrap shrink-0">
+                                  {firstDue.formattedLong}
+                                </span>
+                              </div>
+
+                              <div className="pt-1 border-t border-indigo-200/60 dark:border-indigo-800/50 flex items-center justify-between gap-2 text-[10px] text-slate-600 dark:text-slate-300 min-w-0">
+                                <MarqueeText className="min-w-0 flex-1">
+                                  {firstDue.cycleRangeText} ➔ งวดแรก 2 {firstDue.monthName}
+                                </MarqueeText>
+                                <span className="text-[10px] text-indigo-800 dark:text-indigo-300 font-bold whitespace-nowrap shrink-0">
+                                  งวดถัดไป: ทุกวันที่ 2
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })()}
+
+                        {/* Engine & Chassis Numbers */}
+                        {detailCase.deliveryStatus === 'delivered' && (
+                          <div className="p-2.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/35 border border-teal-200/80 dark:border-teal-800/60 space-y-2 animate-fade-in">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0 flex-1">
+                                <div className="w-6 h-6 rounded-lg bg-teal-600 text-white flex items-center justify-center shadow-xs shrink-0">
+                                  <Barcode className="w-3.5 h-3.5" />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <MarqueeText className="text-[11.5px] font-black text-teal-950 dark:text-teal-100">
+                                    เลขเครื่อง / เลขตัวถัง
+                                  </MarqueeText>
+                                  <MarqueeText className="text-[10px] text-slate-500 dark:text-slate-400">
+                                    กรอกหรือสแกนบาร์โค้ดสติ๊กเกอร์รถ
+                                  </MarqueeText>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                {(detailCase.engineNumber || detailCase.chassisNumber) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const lines = [
+                                        detailCase.engineNumber ? `เลขเครื่อง: ${detailCase.engineNumber}` : '',
+                                        detailCase.chassisNumber ? `เลขตัวถัง: ${detailCase.chassisNumber}` : '',
+                                      ]
+                                        .filter(Boolean)
+                                        .join('\n');
+                                      navigator.clipboard?.writeText(lines);
+                                      triggerHaptic('success');
+                                      showToast('✓ คัดลอกเลขเครื่อง/เลขถังแล้ว');
+                                    }}
+                                    className="px-2 py-1 rounded-lg bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                                  >
+                                    <ClipboardCopy className="w-3 h-3" />
+                                    <span>คัดลอกคู่</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    triggerHaptic('light');
+                                    setBarcodeScannerState({ caseId: detailCase.id, target: 'both' });
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-gradient-to-r from-teal-600 to-cyan-600 hover:from-teal-700 hover:to-cyan-700 text-white text-[10px] font-extrabold shadow-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all whitespace-nowrap"
+                                >
+                                  <ScanLine className="w-3 h-3" />
+                                  <span>สแกนสติ๊กเกอร์</span>
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                              <div className="p-2 rounded-lg bg-white/95 dark:bg-slate-900/90 border border-teal-200/70 dark:border-teal-800/50 space-y-1">
+                                <div className="flex items-center justify-between gap-1">
+                                  <MarqueeText className="text-[10px] font-extrabold text-teal-900 dark:text-teal-200 flex-1 min-w-0">
+                                    เลขเครื่อง (Engine No.)
+                                  </MarqueeText>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    {detailCase.engineNumber && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          navigator.clipboard?.writeText(detailCase.engineNumber || '');
+                                          triggerHaptic('success');
+                                          showToast('✓ คัดลอกเลขเครื่องแล้ว');
+                                        }}
+                                        className="p-1 rounded-md text-slate-400 hover:text-teal-700 dark:hover:text-teal-300 cursor-pointer transition-colors"
+                                        title="คัดลอกเลขเครื่อง"
+                                      >
+                                        <ClipboardCopy className="w-3 h-3" />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        triggerHaptic('light');
+                                        setBarcodeScannerState({ caseId: detailCase.id, target: 'engine' });
+                                      }}
+                                      className="px-1.5 py-0.5 rounded-md bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/70 dark:hover:bg-teal-900/70 text-teal-800 dark:text-teal-200 border border-teal-200 dark:border-teal-800/70 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                      title="สแกนบาร์โค้ดเลขเครื่อง"
+                                    >
+                                      <ScanLine className="w-3 h-3" />
+                                      <span>สแกน</span>
+                                    </button>
+                                  </div>
+                                </div>
+                                <div className="relative">
+                                  <input
+                                    type="text"
+                                    value={detailCase.engineNumber || ''}
+                                    onChange={(e) =>
+                                      handleSaveVehicleNumbers(detailCase.id, {
+                                        engineNumber: normalizeVehicleSerial(e.target.value),
+                                      })
+                                    }
+                                    placeholder="เช่น JC75E-1234567"
+                                    autoCapitalize="characters"
+                                    spellCheck={false}
+                                    className="w-full pl-2.5 pr-7 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 focus:border-teal-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none font-mono font-extrabold text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 uppercase tracking-wide tabular-nums"
+                                  />
+                                  {detailCase.engineNumber && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleSaveVehicleNumbers(
+                                          detailCase.id,
+                                          { engineNumber: '' },
+                                          'ล้างเลขเครื่องแล้ว'
+                                        )
+                                      }
+                                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-500 text-xs cursor-pointer p-0.5"
+                                      title="ล้างเลขเครื่อง"
+                                    >
+                                      ✕
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="p-2 rounded-lg bg-white/95 dark:bg-slate-900/90 border border-cyan-200/70 dark:border-cyan-800/50 space-y-1">
+                                <div className="flex items-center justify-between gap-1">
+                                  <MarqueeText className="text-[10px] font-extrabold text-cyan-900 dark:text-cyan-200 flex-1 min-w-0">
+                                    เลขตัวถัง (Chassis / VIN)
+                                  </MarqueeText>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    {detailCase.chassisNumber && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          navigator.clipboard?.writeText(detailCase.chassisNumber || '');
+                                          triggerHaptic('success');
+                                          showToast('✓ คัดลอกเลขตัวถังแล้ว');
+                                        }}
+                                        className="p-1 rounded-md text-slate-400 hover:text-cyan-700 dark:hover:text-cyan-300 cursor-pointer transition-colors"
+                                        title="คัดลอกเลขตัวถัง"
+                                      >
+                                        <ClipboardCopy className="w-3 h-3" />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        triggerHaptic('light');
+                                        setBarcodeScannerState({ caseId: detailCase.id, target: 'chassis' });
+                                      }}
+                                      className="px-1.5 py-0.5 rounded-md bg-cyan-50 hover:bg-cyan-100 dark:bg-cyan-950/70 dark:hover:bg-cyan-900/70 text-cyan-800 dark:text-cyan-200 border border-cyan-200 dark:border-cyan-800/70 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                      title="สแกนบาร์โค้ดเลขตัวถัง"
+                                    >
+                                      <ScanLine className="w-3 h-3" />
+                                      <span>สแกน</span>
+                                    </button>
+                                  </div>
+                                </div>
+                                <div className="relative">
+                                  <input
+                                    type="text"
+                                    value={detailCase.chassisNumber || ''}
+                                    onChange={(e) =>
+                                      handleSaveVehicleNumbers(detailCase.id, {
+                                        chassisNumber: normalizeVehicleSerial(e.target.value),
+                                      })
+                                    }
+                                    placeholder="เช่น MLHJC7500R5001234"
+                                    autoCapitalize="characters"
+                                    spellCheck={false}
+                                    className="w-full pl-2.5 pr-7 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 focus:border-cyan-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none font-mono font-extrabold text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 uppercase tracking-wide tabular-nums"
+                                  />
+                                  {detailCase.chassisNumber && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleSaveVehicleNumbers(
+                                          detailCase.id,
+                                          { chassisNumber: '' },
+                                          'ล้างเลขตัวถังแล้ว'
+                                        )
+                                      }
+                                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-500 text-xs cursor-pointer p-0.5"
+                                      title="ล้างเลขตัวถัง"
+                                    >
+                                      ✕
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Cross-Month Accounting Notice Banner */}
+                        {detailCase.deliveryStatus === 'delivered' && (() => {
+                          const approvalYM = getCaseApprovalYM(detailCase);
+                          const deliveryYM = getCaseDeliveryYM(detailCase);
+                          if (approvalYM && deliveryYM && approvalYM !== deliveryYM) {
+                            const isCarried = approvalYM < deliveryYM;
+                            return (
+                              <div className="p-2.5 rounded-xl bg-teal-50/80 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800/70 text-teal-950 dark:text-teal-100 text-xs flex items-start gap-2">
+                                <BadgePercent className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
+                                <div className="space-y-0.5 min-w-0 flex-1">
+                                  <MarqueeText className="font-extrabold text-teal-900 dark:text-teal-200 text-[11px]">
+                                    <span>{isCarried ? 'เคสยกยอดมารับรถข้ามเดือน' : 'การนับยอดข้ามเดือน'}</span>
+                                    <span className="font-bold text-teal-700 dark:text-teal-300 ml-1">
+                                      · อนุมัติ {formatYearMonthLabel(approvalYM)} ➔ รับรถ {formatYearMonthLabel(deliveryYM)}
+                                    </span>
+                                  </MarqueeText>
+                                  <p className="text-[10.5px] text-teal-800 dark:text-teal-200/90 leading-snug font-medium">
+                                    ลูกค้ารับรถในเดือน <strong>{formatYearMonthLabel(deliveryYM)}</strong> ระบบจึงนับเป็น<strong>ยอดรับรถของเดือน {formatYearMonthLabel(deliveryYM)}</strong> แต่<strong>ผลอนุมัติยังเป็นยอดของเดือน {formatYearMonthLabel(approvalYM)}</strong> ตามเกณฑ์บันทึกข้อมูล
+                                  </p>
+                                </div>
+                              </div>
+                            );
+                          }
+                          return null;
+                        })()}
+
+                        {/* Notice Banner: Pending Delivery Carried From Prior Month */}
+                        {detailCase.approvalStatus === 'approved' && detailCase.deliveryStatus !== 'delivered' && (() => {
+                          const approvalYM = getCaseApprovalYM(detailCase);
+                          const currentYM = getCurrentYearMonthKey();
+                          const targetYM = selectedMonthKey !== 'all' ? selectedMonthKey : currentYM;
+                          if (approvalYM && approvalYM < targetYM) {
+                            return (
+                              <div className="p-2.5 rounded-xl bg-amber-50/85 dark:bg-amber-950/45 border border-amber-300/80 dark:border-amber-800/70 text-amber-950 dark:text-amber-100 text-xs flex items-start gap-2">
+                                <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                                <div className="space-y-0.5 min-w-0 flex-1">
+                                  <MarqueeText className="font-extrabold text-amber-900 dark:text-amber-200 text-[11px]">
+                                    <span>เคสยกยอดรอรับรถจากเดือนก่อน</span>
+                                    <span className="font-bold text-amber-700 dark:text-amber-300 ml-1">
+                                      · อนุมัติ {formatYearMonthLabel(approvalYM)} ({formatThaiDateOnly(detailCase.approvalDate)})
+                                    </span>
+                                  </MarqueeText>
+                                  <p className="text-[10.5px] text-amber-800 dark:text-amber-200/90 leading-snug font-medium">
+                                    เคสนี้ผ่านการอนุมัติตั้งแต่เดือน <strong>{formatYearMonthLabel(approvalYM)}</strong> แต่ยังไม่ได้รับรถ ระบบจึงยกยอดมารอรับรถในงวดปัจจุบัน เมื่อลูกค้ามารับรถแล้วสามารถกดเลือก <strong>&ldquo;รับรถแล้ว&rdquo;</strong> และระบุวันรับรถได้ทันที
+                                  </p>
+                                </div>
+                              </div>
+                            );
+                          }
+                          return null;
+                        })()}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('medium');
+                            setApprovalModalCase(detailCase);
+                          }}
+                          className="relative overflow-hidden w-full py-2 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-700 text-white shadow-sm shadow-emerald-600/25 active:scale-[0.98] transition-all cursor-pointer border border-emerald-400/30"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/35 to-transparent animate-case-cta-sheen"
+                          />
+                          <FileCheck className="w-3.5 h-3.5 text-emerald-100 shrink-0 relative" />
+                          <MarqueeText fitContent className="relative min-w-0">
+                            ดู / พิมพ์ / โหลดภาพ ใบอนุมัติผลชั่วคราว
+                          </MarqueeText>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </section>
+        );
 
-              {/* 2. FINANCIAL & INSTALLMENT SHOWCASE CARD */}
-              <section className="case-detail-surface rounded-2xl overflow-hidden">
-                {/* Gradient Hero Financial Strip */}
-                <div className="relative overflow-hidden bg-gradient-to-br from-sky-600 via-sky-700 to-indigo-700 dark:from-sky-900 dark:via-slate-900 dark:to-indigo-950 p-4 sm:p-5 text-white">
+        const section2 = (
+              <section
+                className={`case-detail-surface case-detail-section rounded-2xl overflow-hidden ${
+                  isTabletFullScreen ? 'hover:-translate-y-0.5' : ''
+                }`}
+                style={{ '--case-stagger': '45ms' } as React.CSSProperties}
+              >
+                {/* Animated Gradient Hero Financial Strip */}
+                <div className="relative overflow-hidden bg-gradient-to-br from-sky-600 via-sky-700 to-indigo-700 dark:from-sky-900 dark:via-slate-900 dark:to-indigo-950 p-3.5 sm:p-4 text-white">
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-transparent via-white/10 to-transparent"
+                    className="pointer-events-none absolute -top-10 -left-10 w-36 h-36 rounded-full bg-cyan-300/20 dark:bg-cyan-400/15 blur-xl animate-case-ambient-float"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/20 to-transparent animate-case-hero-sheen"
                   />
 
-                  <div className="relative flex items-start justify-between gap-3">
+                  <div className="relative flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <span className="text-[11px] font-bold text-sky-100/90 flex items-center gap-1.5">
+                      <span className="text-[10.5px] font-bold text-sky-100/90 flex items-center gap-1">
                         <Banknote className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
                         ค่างวดต่อเดือน
                       </span>
-                      <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
-                        <span className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+                      <div className="mt-0.5 flex items-baseline gap-1.5 tabular-nums">
+                        <span className="text-2xl sm:text-[28px] font-black tracking-tight text-white leading-none">
                           {formatBaht(detailCase.snapshot.monthlyInstallment)}
                         </span>
-                        <span className="text-xs font-semibold text-sky-100/80">/ งวด</span>
+                        <span className="text-[11px] font-semibold text-sky-100/80">/ งวด</span>
                       </div>
                     </div>
 
                     <div className="text-right shrink-0 tabular-nums">
-                      <span className="text-[11px] font-bold text-sky-100/80 block">
+                      <span className="text-[10.5px] font-bold text-sky-100/80 block">
                         ระยะเวลาผ่อน
                       </span>
-                      <span className="text-xl sm:text-2xl font-black text-white leading-tight block mt-0.5">
-                        {detailCase.term} <span className="text-xs font-semibold text-sky-100/80">งวด</span>
+                      <span className="text-xl sm:text-2xl font-black text-white leading-none block mt-0.5">
+                        {detailCase.term} <span className="text-[11px] font-semibold text-sky-100/80">งวด</span>
                       </span>
                     </div>
                   </div>
 
-                  <div className="relative mt-3 pt-2.5 border-t border-white/15 flex items-center justify-between gap-x-3 gap-y-1 text-[11px] text-sky-100/90 min-w-0">
-                    <MarqueeText className="flex-1 min-w-0 font-bold">
-                      {detailCase.snapshot.proposalCode}
-                      {detailCase.snapshot.proposalName ? ` · ${detailCase.snapshot.proposalName}` : ''}
-                    </MarqueeText>
-                    <span className="font-extrabold text-white tabular-nums shrink-0">
-                      {detailCase.snapshot.rateDisplayText}
-                    </span>
+                  <div className="relative mt-2.5 pt-2 border-t border-white/15 flex items-center justify-between gap-2 text-[11px] text-sky-100/90 min-w-0">
+                    <div className="min-w-0 flex-1">
+                      <MarqueeText className="font-bold">
+                        {detailCase.snapshot.proposalCode}
+                        {detailCase.snapshot.proposalName ? ` · ${detailCase.snapshot.proposalName}` : ''}
+                      </MarqueeText>
+                    </div>
+                    <div className="max-w-[52%] min-w-0 shrink-0">
+                      <MarqueeText fitContent className="font-extrabold text-white tabular-nums">
+                        {detailCase.snapshot.rateDisplayText}
+                      </MarqueeText>
+                    </div>
                   </div>
                 </div>
 
                 {/* 3-Column Unified Key Metrics Strip */}
                 <div className="grid grid-cols-3 divide-x divide-slate-200/80 dark:divide-slate-800 border-b border-slate-200/80 dark:border-slate-800 bg-white/75 dark:bg-slate-900/60 text-center tabular-nums">
-                  <div className="p-2.5 sm:p-3">
-                    <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 block">
+                  <div className="p-2 sm:p-2.5 min-w-0">
+                    <MarqueeText className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
                       ราคารถเงินสด
-                    </span>
-                    <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100 mt-0.5 block">
+                    </MarqueeText>
+                    <MarqueeText className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100 mt-0.5">
                       {formatBaht(detailCase.vehiclePrice)}
-                    </span>
+                    </MarqueeText>
                   </div>
 
-                  <div className="p-2.5 sm:p-3">
-                    <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 block">
+                  <div className="p-2 sm:p-2.5 min-w-0">
+                    <MarqueeText className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
                       เงินดาวน์ ({detailCase.snapshot.downPercent.toFixed(1)}%)
-                    </span>
-                    <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100 mt-0.5 block">
+                    </MarqueeText>
+                    <MarqueeText className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100 mt-0.5">
                       {formatBaht(detailCase.snapshot.downAmount)}
-                    </span>
+                    </MarqueeText>
                   </div>
 
-                  <div className="p-2.5 sm:p-3">
-                    <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 block">
+                  <div className="p-2 sm:p-2.5 min-w-0">
+                    <MarqueeText className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
                       ยอดจัดไฟแนนซ์
-                    </span>
-                    <span className="text-xs sm:text-sm font-black text-sky-700 dark:text-sky-300 mt-0.5 block">
+                    </MarqueeText>
+                    <MarqueeText className="text-xs sm:text-sm font-black text-sky-700 dark:text-sky-300 mt-0.5">
                       {formatBaht(detailCase.snapshot.financeAmount, true)}
-                    </span>
-                    <span className="text-[10px] text-slate-400 dark:text-slate-500 block">
+                    </MarqueeText>
+                    <MarqueeText className="text-[9.5px] text-slate-400 dark:text-slate-500">
                       ถอด VAT {formatBaht(detailCase.snapshot.financeAmount / 1.07)}
-                    </span>
+                    </MarqueeText>
                   </div>
                 </div>
 
-                {/* Complete Hairline Breakdown Rows */}
-                <div className="px-4 py-1 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs tabular-nums">
-                  <div className="py-2.5 flex items-center justify-between gap-2">
-                    <span className="text-slate-500 dark:text-slate-400 font-medium">
+                {/* Compact 2-Column Contract & Interest Strip */}
+                <div className="grid grid-cols-2 divide-x divide-slate-100 dark:divide-slate-800/80 border-b border-slate-100 dark:border-slate-800/80 text-xs tabular-nums">
+                  <div className="px-3 py-2 min-w-0">
+                    <MarqueeText className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
                       รวมเงินค่างวดทั้งสิ้น
-                    </span>
-                    <span className="font-extrabold text-slate-900 dark:text-slate-100">
+                    </MarqueeText>
+                    <MarqueeText className="font-extrabold text-slate-900 dark:text-slate-100 text-xs mt-0.5">
                       {formatBaht(detailCase.snapshot.totalWithVat)}
-                    </span>
+                    </MarqueeText>
                   </div>
 
-                  <div className="py-2.5 flex items-center justify-between gap-2">
-                    <span className="text-slate-500 dark:text-slate-400 font-medium">
+                  <div className="px-3 py-2 min-w-0 text-right">
+                    <MarqueeText className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
                       ดอกเบี้ยรวมทั้งสัญญา
-                    </span>
-                    <span className="font-extrabold text-slate-900 dark:text-slate-100">
+                    </MarqueeText>
+                    <MarqueeText className="font-extrabold text-slate-900 dark:text-slate-100 text-xs mt-0.5">
                       {formatBaht(detailCase.snapshot.totalInterest)}
-                    </span>
+                    </MarqueeText>
                   </div>
+                </div>
 
-                  <div className="py-2.5 flex items-center justify-between gap-2 flex-wrap">
-                    <span className="text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1">
+                {/* Hairline Breakdown Rows (Single-Line RTL Marquee Protected) */}
+                <div className="px-3 sm:px-4 divide-y divide-slate-100 dark:divide-slate-800/80 text-xs tabular-nums">
+                  <div className="py-2 flex items-center justify-between gap-2 min-w-0">
+                    <span className="text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1 min-w-0 max-w-[46%]">
                       <Percent className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400 shrink-0" />
-                      อัตราดอกเบี้ยแท้จริง (EIR) & โหมดดอกเบี้ย
+                      <MarqueeText fitContent>EIR & โหมดดอกเบี้ย</MarqueeText>
                     </span>
-                    <span className="font-bold text-slate-800 dark:text-slate-200 text-right">
-                      {detailCase.snapshot.eirAnnualPercent.toFixed(2)}% /ปี ·{' '}
-                      {detailCase.isCustomRateEnabled
-                        ? `กำหนดเอง (${detailCase.customRateInput || '—'}% ${detailCase.customRateType === 'annual' ? 'ต่อปี' : 'ต่อเดือน'})`
-                        : 'ตามตารางแคมเปญ'}
-                      {detailCase.enforceEirCap ? ' · คุมเพดาน 23%' : ''}
-                    </span>
-                  </div>
-
-                  <div className="py-2.5 flex items-center justify-between gap-2 flex-wrap">
-                    <span className="text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1">
-                      <Receipt className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />
-                      ค่าทะเบียน / ประกันรถหาย
-                    </span>
-                    <div className="text-right">
-                      {hasDeliveryFees ? (
-                        <>
-                          <span className="font-extrabold text-slate-900 dark:text-slate-100 block">
-                            ทะเบียน {formatBaht(detailCase.registrationFee || 0)} · รถหาย {formatBaht(detailCase.theftInsuranceFee || 0)}
-                          </span>
-                          <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                            {detailCase.includeDeliveryFees ? 'รวมในวันออกรถแล้ว' : 'ไม่ได้รวมในยอดจัด'} · รวมออกรถ {formatBaht(driveAwayTotal)}
-                          </span>
-                        </>
-                      ) : (
-                        <span className="font-semibold text-slate-500 dark:text-slate-400">
-                          ไม่รวมค่าใช้จ่ายเพิ่มเติม
-                        </span>
-                      )}
+                    <div className="min-w-0 flex-1 text-right">
+                      <MarqueeText className="font-bold text-slate-800 dark:text-slate-200">
+                        {detailCase.snapshot.eirAnnualPercent.toFixed(2)}% /ปี ·{' '}
+                        {detailCase.isCustomRateEnabled
+                          ? `กำหนดเอง (${detailCase.customRateInput || '—'}% ${detailCase.customRateType === 'annual' ? 'ต่อปี' : 'ต่อเดือน'})`
+                          : 'ตามตารางแคมเปญ'}
+                        {detailCase.enforceEirCap ? ' · คุมเพดาน 23%' : ''}
+                      </MarqueeText>
                     </div>
                   </div>
 
-                  <div className="py-2.5 flex items-center justify-between gap-2">
-                    <span className="text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1">
+                  <div className="py-2 flex items-center justify-between gap-2 min-w-0">
+                    <span className="text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1 min-w-0 max-w-[46%]">
                       <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                      ประกันภัยกลุ่ม PA
+                      <MarqueeText fitContent>ประกันภัยกลุ่ม PA</MarqueeText>
                     </span>
-                    <span className={`font-extrabold ${detailCase.insurancePlan && detailCase.insurancePlan !== 'none' ? 'text-teal-800 dark:text-teal-300' : 'text-slate-500 dark:text-slate-400 font-semibold'}`}>
-                      {detailCase.insurancePlan && detailCase.insurancePlan !== 'none'
-                        ? `${detailCase.insurancePlan.toUpperCase()} (${detailCase.insuranceYears} ปี)`
-                        : 'ไม่ทำประกัน PA'}
-                    </span>
+                    <div className="min-w-0 flex-1 text-right">
+                      <MarqueeText
+                        className={`font-extrabold ${
+                          detailCase.insurancePlan && detailCase.insurancePlan !== 'none'
+                            ? 'text-teal-800 dark:text-teal-300'
+                            : 'text-slate-500 dark:text-slate-400 font-semibold'
+                        }`}
+                      >
+                        {detailCase.insurancePlan && detailCase.insurancePlan !== 'none'
+                          ? `${detailCase.insurancePlan.toUpperCase()} (${detailCase.insuranceYears} ปี)`
+                          : 'ไม่ทำประกัน PA'}
+                      </MarqueeText>
+                    </div>
                   </div>
 
-                  {/* 9-Installment Payment Summary (if recorded) */}
+                  {/* 9-Installment Payment Summary */}
                   {installmentEntries.length > 0 && (
-                    <div className="py-3 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-700 dark:text-slate-200 font-bold flex items-center gap-1">
+                    <div className="py-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <span className="text-slate-700 dark:text-slate-200 font-bold flex items-center gap-1 min-w-0">
                           <CalendarDays className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
-                          ประวัติการติดตามค่างวด (1–9)
+                          <MarqueeText fitContent>ประวัติการติดตามค่างวด (1–9)</MarqueeText>
                         </span>
-                        <span className="text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                        <span className="text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
                           ชำระแล้ว {paidInstallmentCount}/{installmentEntries.length} งวด
                         </span>
                       </div>
-                      <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                      <div className="grid grid-cols-3 sm:grid-cols-5 gap-1">
                         {installmentEntries.map((item) => {
                           const isPaid = item.status === 'paid';
                           return (
                             <div
                               key={item.num}
-                              className={`px-2 py-1.5 rounded-lg border text-[10.5px] font-bold flex items-center justify-between gap-1 ${
+                              className={`px-2 py-1 rounded-lg border text-[10.5px] font-bold flex items-center justify-between gap-1 ${
                                 isPaid
                                   ? 'bg-emerald-50/80 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200'
                                   : 'bg-rose-50/70 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300'
@@ -3307,29 +3380,35 @@ export const SavedCasesModal: React.FC<Props> = ({
                   )}
                 </div>
               </section>
+        );
 
-              {/* 3. CUSTOMER PROFILE & THAI ID KYC CARD */}
-              <section className="case-detail-surface rounded-2xl p-4 sm:p-5 space-y-3">
+        const section3 = (
+              <section
+                className={`case-detail-surface case-detail-section rounded-2xl p-3 sm:p-4 space-y-2.5 ${
+                  isTabletFullScreen ? 'hover:-translate-y-0.5' : ''
+                }`}
+                style={{ '--case-stagger': isTabletFullScreen ? '90ms' : '90ms' } as React.CSSProperties}
+              >
                 <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-xs font-black text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                  <h4 className="text-xs font-black text-slate-800 dark:text-slate-100 flex items-center gap-1.5 min-w-0">
                     <UserCheck className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                    ข้อมูลลูกค้าและเอกสารยืนยันตัวตน
+                    <MarqueeText fitContent>ข้อมูลลูกค้าและเอกสารยืนยันตัวตน</MarqueeText>
                   </h4>
                 </div>
 
-                {/* Structured 2-Column Customer Info Table */}
+                {/* Compact Structured 2-Column Customer Info Table (Zero Wrap, RTL Marquee) */}
                 <div className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900/90 overflow-hidden shadow-2xs">
-                  <table className="w-full border-collapse text-xs">
+                  <table className="w-full table-fixed border-collapse text-xs">
                     <thead>
-                      <tr className="bg-slate-50/95 dark:bg-slate-800/75 border-b border-slate-200/85 dark:border-slate-700/80 text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
+                      <tr className="bg-slate-50/95 dark:bg-slate-800/75 border-b border-slate-200/85 dark:border-slate-700/80 text-[10px] font-bold text-slate-500 dark:text-slate-400">
                         <th
                           scope="col"
-                          className="w-[43%] sm:w-[38%] px-3 py-2 text-left border-r border-slate-200/70 dark:border-slate-700/70"
+                          className="w-[41%] sm:w-[35%] px-2.5 py-1.5 text-left border-r border-slate-200/70 dark:border-slate-700/70"
                         >
-                          รายการข้อมูล
+                          <MarqueeText>รายการข้อมูล</MarqueeText>
                         </th>
-                        <th scope="col" className="px-3 py-2 text-left">
-                          รายละเอียดลูกค้า
+                        <th scope="col" className="px-2.5 py-1.5 text-left">
+                          <MarqueeText>รายละเอียดลูกค้า</MarqueeText>
                         </th>
                       </tr>
                     </thead>
@@ -3337,40 +3416,42 @@ export const SavedCasesModal: React.FC<Props> = ({
                       <tr className="bg-white dark:bg-slate-900/90">
                         <th
                           scope="row"
-                          className="px-3 py-2.5 text-left align-middle font-semibold text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/45 dark:bg-slate-800/25 border-r border-slate-100 dark:border-slate-800/80"
+                          className="px-2.5 py-2 text-left align-middle font-semibold text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/45 dark:bg-slate-800/25 border-r border-slate-100 dark:border-slate-800/80"
                         >
-                          <span className="inline-flex items-center gap-1.5">
+                          <span className="flex items-center gap-1.5 min-w-0">
                             <User className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400 shrink-0" />
-                            <span>ชื่อ-นามสกุล</span>
+                            <MarqueeText>ชื่อ-นามสกุล</MarqueeText>
                           </span>
                         </th>
-                        <td className="px-3 py-2.5 align-middle font-extrabold text-slate-900 dark:text-slate-100">
-                          {detailCase.customerName || 'ไม่ระบุชื่อ'}
+                        <td className="px-2.5 py-2 align-middle font-extrabold text-slate-900 dark:text-slate-100 min-w-0">
+                          <MarqueeText>{detailCase.customerName || 'ไม่ระบุชื่อ'}</MarqueeText>
                         </td>
                       </tr>
 
                       <tr className="bg-slate-50/30 dark:bg-slate-800/15">
                         <th
                           scope="row"
-                          className="px-3 py-2.5 text-left align-middle font-semibold text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/45 dark:bg-slate-800/25 border-r border-slate-100 dark:border-slate-800/80"
+                          className="px-2.5 py-2 text-left align-middle font-semibold text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/45 dark:bg-slate-800/25 border-r border-slate-100 dark:border-slate-800/80"
                         >
-                          <span className="inline-flex items-center gap-1.5">
+                          <span className="flex items-center gap-1.5 min-w-0">
                             <Phone className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400 shrink-0" />
-                            <span>เบอร์โทรศัพท์</span>
+                            <MarqueeText>เบอร์โทรศัพท์</MarqueeText>
                           </span>
                         </th>
-                        <td className="px-3 py-2 align-middle">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
-                              {detailCase.customerPhone || 'ไม่ระบุเบอร์'}
-                            </span>
+                        <td className="px-2.5 py-1.5 align-middle min-w-0">
+                          <div className="flex items-center justify-between gap-1.5 min-w-0">
+                            <div className="min-w-0 flex-1">
+                              <MarqueeText className="font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
+                                {detailCase.customerPhone || 'ไม่ระบุเบอร์'}
+                              </MarqueeText>
+                            </div>
                             {detailCase.customerPhone &&
                               detailCase.customerPhone.replace(/[^0-9+*#,;-]/g, '') && (
                                 <a
                                   href={`tel:${detailCase.customerPhone.replace(/[^0-9+*#,;-]/g, '')}`}
-                                  className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 font-bold text-[10.5px] border border-emerald-200 dark:border-emerald-800/70 inline-flex items-center gap-1 transition-colors shrink-0 active:scale-95"
+                                  className="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] border border-emerald-200 dark:border-emerald-800/70 inline-flex items-center gap-1 transition-colors shrink-0 active:scale-95 whitespace-nowrap"
                                 >
-                                  <Phone className="w-3 h-3" />
+                                  <Phone className="w-2.5 h-2.5" />
                                   <span>โทรออก</span>
                                 </a>
                               )}
@@ -3381,108 +3462,110 @@ export const SavedCasesModal: React.FC<Props> = ({
                       <tr className="bg-white dark:bg-slate-900/90">
                         <th
                           scope="row"
-                          className="px-3 py-2.5 text-left align-middle font-semibold text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/45 dark:bg-slate-800/25 border-r border-slate-100 dark:border-slate-800/80"
+                          className="px-2.5 py-2 text-left align-middle font-semibold text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/45 dark:bg-slate-800/25 border-r border-slate-100 dark:border-slate-800/80"
                         >
-                          <span className="inline-flex items-center gap-1.5">
+                          <span className="flex items-center gap-1.5 min-w-0">
                             <Briefcase className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            <span>อาชีพ</span>
+                            <MarqueeText>อาชีพ</MarqueeText>
                           </span>
                         </th>
-                        <td className="px-3 py-2.5 align-middle font-bold text-slate-800 dark:text-slate-100">
-                          {detailCase.customerOccupation?.trim() || '—'}
+                        <td className="px-2.5 py-2 align-middle font-bold text-slate-800 dark:text-slate-100 min-w-0">
+                          <MarqueeText>{detailCase.customerOccupation?.trim() || '—'}</MarqueeText>
                         </td>
                       </tr>
 
                       <tr className="bg-slate-50/30 dark:bg-slate-800/15 tabular-nums">
                         <th
                           scope="row"
-                          className="px-3 py-2.5 text-left align-middle font-semibold text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/45 dark:bg-slate-800/25 border-r border-slate-100 dark:border-slate-800/80"
+                          className="px-2.5 py-2 text-left align-middle font-semibold text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/45 dark:bg-slate-800/25 border-r border-slate-100 dark:border-slate-800/80"
                         >
-                          <span className="inline-flex items-center gap-1.5">
+                          <span className="flex items-center gap-1.5 min-w-0">
                             <Banknote className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400 shrink-0" />
-                            <span>รายได้ต่อเดือน</span>
+                            <MarqueeText>รายได้ต่อเดือน</MarqueeText>
                           </span>
                         </th>
-                        <td className="px-3 py-2.5 align-middle font-extrabold text-emerald-700 dark:text-emerald-300">
-                          {formatMonthlyIncomeThai(detailCase.customerIncome)}
+                        <td className="px-2.5 py-2 align-middle font-extrabold text-emerald-700 dark:text-emerald-300 min-w-0">
+                          <MarqueeText>{formatMonthlyIncomeThai(detailCase.customerIncome)}</MarqueeText>
                         </td>
                       </tr>
 
                       <tr className="bg-white dark:bg-slate-900/90 tabular-nums">
                         <th
                           scope="row"
-                          className="px-3 py-2.5 text-left align-middle font-semibold text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/45 dark:bg-slate-800/25 border-r border-slate-100 dark:border-slate-800/80"
+                          className="px-2.5 py-2 text-left align-middle font-semibold text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/45 dark:bg-slate-800/25 border-r border-slate-100 dark:border-slate-800/80"
                         >
-                          <span className="inline-flex items-center gap-1.5">
+                          <span className="flex items-center gap-1.5 min-w-0">
                             <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            <span>อายุงาน</span>
+                            <MarqueeText>อายุงาน</MarqueeText>
                           </span>
                         </th>
-                        <td className="px-3 py-2.5 align-middle font-bold text-slate-800 dark:text-slate-100">
-                          {formatMonthsToThaiDuration(detailCase.customerWorkMonths)}
+                        <td className="px-2.5 py-2 align-middle font-bold text-slate-800 dark:text-slate-100 min-w-0">
+                          <MarqueeText>{formatMonthsToThaiDuration(detailCase.customerWorkMonths)}</MarqueeText>
                         </td>
                       </tr>
 
                       <tr className="bg-slate-50/30 dark:bg-slate-800/15 tabular-nums">
                         <th
                           scope="row"
-                          className="px-3 py-2.5 text-left align-middle font-semibold text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/45 dark:bg-slate-800/25 border-r border-slate-100 dark:border-slate-800/80"
+                          className="px-2.5 py-2 text-left align-middle font-semibold text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/45 dark:bg-slate-800/25 border-r border-slate-100 dark:border-slate-800/80"
                         >
-                          <span className="inline-flex items-center gap-1.5">
+                          <span className="flex items-center gap-1.5 min-w-0">
                             <Home className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            <span>ระยะเวลาพักอาศัย</span>
+                            <MarqueeText>ระยะเวลาพักอาศัย</MarqueeText>
                           </span>
                         </th>
-                        <td className="px-3 py-2.5 align-middle font-bold text-slate-800 dark:text-slate-100">
-                          {formatMonthsToThaiDuration(detailCase.customerResidenceMonths)}
+                        <td className="px-2.5 py-2 align-middle font-bold text-slate-800 dark:text-slate-100 min-w-0">
+                          <MarqueeText>{formatMonthsToThaiDuration(detailCase.customerResidenceMonths)}</MarqueeText>
                         </td>
                       </tr>
 
                       <tr className="bg-white dark:bg-slate-900/90">
                         <th
                           scope="row"
-                          className="px-3 py-2.5 text-left align-middle font-semibold text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/45 dark:bg-slate-800/25 border-r border-slate-100 dark:border-slate-800/80"
+                          className="px-2.5 py-2 text-left align-middle font-semibold text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/45 dark:bg-slate-800/25 border-r border-slate-100 dark:border-slate-800/80"
                         >
-                          <span className="inline-flex items-center gap-1.5">
+                          <span className="flex items-center gap-1.5 min-w-0">
                             <BadgeCheck className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />
-                            <span>ประเภทลูกค้า ACE</span>
+                            <MarqueeText>ประเภทลูกค้า ACE</MarqueeText>
                           </span>
                         </th>
-                        <td className="px-3 py-2.5 align-middle">
-                          <span
-                            className={`inline-flex items-center font-extrabold ${
+                        <td className="px-2.5 py-2 align-middle min-w-0">
+                          <MarqueeText
+                            className={`font-extrabold ${
                               detailCase.isAceCustomer
                                 ? 'text-amber-600 dark:text-amber-400'
                                 : 'text-slate-700 dark:text-slate-300'
                             }`}
                           >
                             {detailCase.isAceCustomer ? 'ลูกค้า ACE' : 'ลูกค้าทั่วไป'}
-                          </span>
+                          </MarqueeText>
                         </td>
                       </tr>
 
                       <tr className="bg-slate-50/30 dark:bg-slate-800/15 tabular-nums">
                         <th
                           scope="row"
-                          className="px-3 py-2.5 text-left align-middle font-semibold text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/45 dark:bg-slate-800/25 border-r border-slate-100 dark:border-slate-800/80"
+                          className="px-2.5 py-2 text-left align-middle font-semibold text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/45 dark:bg-slate-800/25 border-r border-slate-100 dark:border-slate-800/80"
                         >
-                          <span className="inline-flex items-center gap-1.5">
+                          <span className="flex items-center gap-1.5 min-w-0">
                             <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            <span>อายุ / วันเดือนปีเกิด</span>
+                            <MarqueeText>อายุ / วันเดือนปีเกิด</MarqueeText>
                           </span>
                         </th>
-                        <td className="px-3 py-2.5 align-middle font-bold text-slate-800 dark:text-slate-100">
-                          {detailCase.customerAge || detailCase.customerBirthDate ? (
-                            <>
-                              {detailCase.customerAge ? `อายุ ${detailCase.customerAge} ปี` : ''}
-                              {detailCase.customerAge && detailCase.customerBirthDate ? ' · ' : ''}
-                              {detailCase.customerBirthDate
-                                ? `เกิด ${formatThaiDateFromIso(detailCase.customerBirthDate)}`
-                                : ''}
-                            </>
-                          ) : (
-                            '—'
-                          )}
+                        <td className="px-2.5 py-2 align-middle font-bold text-slate-800 dark:text-slate-100 min-w-0">
+                          <MarqueeText>
+                            {detailCase.customerAge || detailCase.customerBirthDate ? (
+                              <>
+                                {detailCase.customerAge ? `อายุ ${detailCase.customerAge} ปี` : ''}
+                                {detailCase.customerAge && detailCase.customerBirthDate ? ' · ' : ''}
+                                {detailCase.customerBirthDate
+                                  ? `เกิด ${formatThaiDateFromIso(detailCase.customerBirthDate)}`
+                                  : ''}
+                              </>
+                            ) : (
+                              '—'
+                            )}
+                          </MarqueeText>
                         </td>
                       </tr>
                     </tbody>
@@ -3494,30 +3577,30 @@ export const SavedCasesModal: React.FC<Props> = ({
                   detailCase.customerAddress ||
                   detailCase.customerBirthDate ||
                   detailCase.customerAge) && (
-                  <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/60 space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="text-[11px] font-extrabold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                  <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/60 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5 min-w-0">
                         <CreditCard className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <span>ข้อมูลบัตรประชาชน</span>
+                        <MarqueeText fitContent>ข้อมูลบัตรประชาชน</MarqueeText>
                       </span>
-                      <span className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
                         เก็บในเคสเท่านั้น
                       </span>
                     </div>
 
                     {detailCase.customerIdCard && (
-                      <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-white/90 dark:bg-slate-900/80 border border-emerald-200/70 dark:border-emerald-800/50">
-                        <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white/90 dark:bg-slate-900/80 border border-emerald-200/70 dark:border-emerald-800/50">
+                        <div className="min-w-0 flex-1">
                           <span className="text-[10px] text-slate-400 dark:text-slate-500 block">
                             เลขประจำตัวประชาชน 13 หลัก
                           </span>
-                          <span className="font-mono font-black text-slate-900 dark:text-slate-100 text-xs sm:text-sm tracking-wider tabular-nums">
+                          <MarqueeText className="font-mono font-black text-slate-900 dark:text-slate-100 text-xs sm:text-sm tracking-wider tabular-nums">
                             {showFullIdCard
                               ? formatThaiIdDisplay(detailCase.customerIdCard)
                               : maskThaiIdDisplay(detailCase.customerIdCard)}
-                          </span>
+                          </MarqueeText>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
                             onClick={() => {
@@ -3540,7 +3623,7 @@ export const SavedCasesModal: React.FC<Props> = ({
                               triggerHaptic('success');
                               showToast('คัดลอกเลขบัตรประชาชนแล้ว');
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-900/70 dark:hover:bg-emerald-800/70 text-emerald-800 dark:text-emerald-200 font-bold text-[10.5px] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            className="px-2 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-900/70 dark:hover:bg-emerald-800/70 text-emerald-800 dark:text-emerald-200 font-bold text-[10.5px] inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
                           >
                             <ClipboardCopy className="w-3 h-3" />
                             <span>คัดลอก</span>
@@ -3550,7 +3633,10 @@ export const SavedCasesModal: React.FC<Props> = ({
                     )}
 
                     {detailCase.customerAddress && (
-                      <div className="p-2.5 rounded-lg bg-white/90 dark:bg-slate-900/80 border border-emerald-200/70 dark:border-emerald-800/50 space-y-1">
+                      <div
+                        className="p-2 rounded-lg bg-white/90 dark:bg-slate-900/80 border border-emerald-200/70 dark:border-emerald-800/50 space-y-1"
+                        title={detailCase.customerAddress}
+                      >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[10px] text-slate-400 dark:text-slate-500">
                             ที่อยู่ตามบัตรประชาชน
@@ -3562,57 +3648,62 @@ export const SavedCasesModal: React.FC<Props> = ({
                               triggerHaptic('success');
                               showToast('คัดลอกที่อยู่ตามบัตรแล้ว');
                             }}
-                            className="text-[10.5px] font-bold text-sky-700 dark:text-sky-300 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                            className="text-[10.5px] font-bold text-sky-700 dark:text-sky-300 hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0"
                           >
                             <ClipboardCopy className="w-3 h-3" />
                             <span>คัดลอกที่อยู่</span>
                           </button>
                         </div>
-                        <p className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-200 leading-relaxed">
+                        <MarqueeText className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-200">
                           {detailCase.customerAddress}
-                        </p>
+                        </MarqueeText>
                       </div>
                     )}
                   </div>
                 )}
 
                 {/* LINE OA Customer Link & Notification Card */}
-                <div className="p-3 rounded-xl bg-gradient-to-br from-emerald-50/85 via-white to-teal-50/75 dark:from-emerald-950/40 dark:via-slate-900/80 dark:to-teal-950/30 border border-emerald-200/85 dark:border-emerald-800/60 space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="text-[11px] font-extrabold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                <div className="p-2.5 rounded-xl bg-gradient-to-br from-emerald-50/85 via-white to-teal-50/75 dark:from-emerald-950/40 dark:via-slate-900/80 dark:to-teal-950/30 border border-emerald-200/85 dark:border-emerald-800/60 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <span className="text-[11px] font-extrabold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5 shrink-0">
                       <MessageCircle className="w-3.5 h-3.5 text-[#06C755] shrink-0" />
                       <span>เชื่อมต่อ LINE OA ลูกค้า</span>
                     </span>
                     {detailCase.lineUserId ? (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
-                        ผูกบัญชีแล้ว · แจ้งเตือนอัตโนมัติเมื่ออนุมัติ
-                      </span>
+                      <div className="min-w-0 max-w-[56%]">
+                        <MarqueeText
+                          fitContent
+                          className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold"
+                        >
+                          ผูกบัญชีแล้ว · แจ้งเตือนอัตโนมัติเมื่ออนุมัติ
+                        </MarqueeText>
+                      </div>
                     ) : (
-                      <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                      <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
                         ยังไม่ได้ผูก LINE
                       </span>
                     )}
                   </div>
 
                   {detailCase.lineUserId ? (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-emerald-200/70 dark:border-emerald-800/50">
-                      <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-emerald-200/70 dark:border-emerald-800/50">
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
                         {detailCase.linePictureUrl ? (
                           <img
                             src={detailCase.linePictureUrl}
                             alt={detailCase.lineDisplayName || 'LINE'}
-                            className="w-9 h-9 rounded-full object-cover border-2 border-[#06C755] shrink-0"
+                            className="w-8 h-8 rounded-full object-cover border-2 border-[#06C755] shrink-0"
                           />
                         ) : (
-                          <div className="w-9 h-9 rounded-full bg-[#06C755] text-white flex items-center justify-center font-black text-xs shrink-0">
+                          <div className="w-8 h-8 rounded-full bg-[#06C755] text-white flex items-center justify-center font-black text-xs shrink-0">
                             L
                           </div>
                         )}
                         <div className="min-w-0 flex-1">
-                          <MarqueeText className="font-extrabold text-slate-900 dark:text-white text-xs block">
+                          <MarqueeText className="font-extrabold text-slate-900 dark:text-white text-xs">
                             {detailCase.lineDisplayName || 'ลูกค้า LINE OA'}
                           </MarqueeText>
-                          <MarqueeText className="text-[10.5px] text-slate-500 dark:text-slate-400 block">
+                          <MarqueeText className="text-[10.5px] text-slate-500 dark:text-slate-400">
                             {detailCase.lineLastNotifySummary
                               ? `${detailCase.lineLastNotifySummary}${detailCase.lineLastNotifiedAt ? ` · ${formatThaiDateTime(detailCase.lineLastNotifiedAt)}` : ''}`
                               : detailCase.approvalStatus === 'rejected'
@@ -3637,7 +3728,7 @@ export const SavedCasesModal: React.FC<Props> = ({
                                   : 'approval',
                             });
                           }}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#06C755] hover:bg-emerald-600 text-white font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+                          className="px-2.5 py-1.5 rounded-lg bg-[#06C755] hover:bg-emerald-600 text-white font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer shadow-2xs whitespace-nowrap active:scale-95 transition-transform"
                         >
                           <Send className="w-3 h-3" />
                           <span>ส่งข้อความ LINE</span>
@@ -3648,7 +3739,7 @@ export const SavedCasesModal: React.FC<Props> = ({
                             triggerHaptic('light');
                             setLineModalState({ caseId: detailCase.id, tab: 'link' });
                           }}
-                          className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap active:scale-95 transition-transform"
                         >
                           <Link2 className="w-3 h-3" />
                           <span>เปลี่ยน</span>
@@ -3656,17 +3747,17 @@ export const SavedCasesModal: React.FC<Props> = ({
                       </div>
                     </div>
                   ) : (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-dashed border-emerald-300/80 dark:border-emerald-800/60">
-                      <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                        ผูกบัญชี LINE OA ของลูกค้าเพื่อส่งใบแจ้งเตือนค่างวด และแจ้งเตือนเข้า LINE ทันทีเมื่อกดปุ่ม <strong>อนุมัติ</strong>
-                      </p>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-dashed border-emerald-300/80 dark:border-emerald-800/60">
+                      <MarqueeText className="text-[11px] text-slate-600 dark:text-slate-300 flex-1 min-w-0">
+                        ผูกบัญชี LINE OA ของลูกค้าเพื่อส่งใบแจ้งเตือนค่างวด และแจ้งเตือนเข้า LINE ทันทีเมื่อกดปุ่ม อนุมัติ
+                      </MarqueeText>
                       <button
                         type="button"
                         onClick={() => {
                           triggerHaptic('light');
                           setLineModalState({ caseId: detailCase.id, tab: 'link' });
                         }}
-                        className="px-3 py-1.5 rounded-xl bg-[#06C755] hover:bg-emerald-600 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 shadow-2xs"
+                        className="px-3 py-1.5 rounded-xl bg-[#06C755] hover:bg-emerald-600 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 shadow-2xs whitespace-nowrap active:scale-95 transition-transform"
                       >
                         <Link2 className="w-3.5 h-3.5" />
                         <span>ผูกบัญชี LINE OA</span>
@@ -3675,32 +3766,38 @@ export const SavedCasesModal: React.FC<Props> = ({
                   )}
                 </div>
               </section>
+        );
 
-              {/* 4. MOTORCYCLE, DEALER & OFFICER CARD */}
-              <section className="case-detail-surface rounded-2xl p-4 sm:p-5 space-y-3">
-                <h4 className="text-xs font-black text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+        const section4 = (
+              <section
+                className={`case-detail-surface case-detail-section rounded-2xl p-3 sm:p-4 space-y-2 ${
+                  isTabletFullScreen ? 'hover:-translate-y-0.5' : ''
+                }`}
+                style={{ '--case-stagger': isTabletFullScreen ? '90ms' : '135ms' } as React.CSSProperties}
+              >
+                <h4 className="text-xs font-black text-slate-800 dark:text-slate-100 flex items-center gap-1.5 min-w-0">
                   <Bike className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                  ข้อมูลรถ ร้านตัวแทน และเจ้าหน้าที่
+                  <MarqueeText fitContent>ข้อมูลรถ ร้านตัวแทน และเจ้าหน้าที่</MarqueeText>
                 </h4>
 
                 <div className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
-                  <div className="pb-2.5 flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <span className="text-[10.5px] text-slate-400 dark:text-slate-500 block">
+                  <div className="pb-2 flex items-start justify-between gap-2.5 min-w-0">
+                    <div className="min-w-0 flex-1">
+                      <span className="text-[10px] text-slate-400 dark:text-slate-500 block">
                         ยี่ห้อ / รุ่นรถมอเตอร์ไซค์
                       </span>
-                      <span className="font-extrabold text-slate-900 dark:text-slate-100 text-xs sm:text-sm mt-0.5 block">
+                      <MarqueeText className="font-extrabold text-slate-900 dark:text-slate-100 text-xs sm:text-sm mt-0.5">
                         {detailCase.bikeBrand ? `${detailCase.bikeBrand} · ` : ''}
                         {detailCase.bikeModelName || 'ไม่ระบุรุ่น'}
-                      </span>
+                      </MarqueeText>
                       {detailCase.bikeModelCode && (
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium block">
+                        <MarqueeText className="text-[10.5px] text-slate-500 dark:text-slate-400 font-medium">
                           รหัสรุ่น: {detailCase.bikeModelCode}
-                        </span>
+                        </MarqueeText>
                       )}
                     </div>
                     <div className="text-right shrink-0 tabular-nums">
-                      <span className="text-[10.5px] text-slate-400 dark:text-slate-500 block">
+                      <span className="text-[10px] text-slate-400 dark:text-slate-500 block">
                         ราคารถเงินสด
                       </span>
                       <span className="font-black text-slate-900 dark:text-slate-100 text-sm mt-0.5 block">
@@ -3709,48 +3806,51 @@ export const SavedCasesModal: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  <div className="py-2.5 flex items-center justify-between gap-2">
-                    <span className="text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5">
+                  <div className="py-2 flex items-center justify-between gap-2 min-w-0">
+                    <span className="text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5 shrink-0 max-w-[46%]">
                       <Building2 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                      ร้านตัวแทนจำหน่าย (Dealer)
+                      <MarqueeText fitContent>ร้านตัวแทน (Dealer)</MarqueeText>
                     </span>
-                    <span className="font-extrabold text-sky-900 dark:text-sky-300 text-right">
-                      {detailCase.dealerName || '—'}
-                    </span>
+                    <div className="min-w-0 flex-1 text-right">
+                      <MarqueeText className="font-extrabold text-sky-900 dark:text-sky-300">
+                        {detailCase.dealerName || '—'}
+                      </MarqueeText>
+                    </div>
                   </div>
 
-                  <div className="pt-2.5 flex items-start justify-between gap-2">
-                    <span className="text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5 shrink-0">
+                  <div className="pt-2 flex items-center justify-between gap-2 min-w-0">
+                    <span className="text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5 shrink-0 max-w-[46%]">
                       <BadgeCheck className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
-                      เจ้าหน้าที่ผู้ดูแล
+                      <MarqueeText fitContent>เจ้าหน้าที่ผู้ดูแล</MarqueeText>
                     </span>
-                    <div className="text-right">
-                      <span className="font-extrabold text-slate-900 dark:text-slate-100 block">
+                    <div className="min-w-0 flex-1 text-right">
+                      <MarqueeText className="font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
                         {detailCase.officerName || '—'}
-                      </span>
-                      {(detailCase.officerCode || detailCase.officerLicense) && (
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums block">
-                          {detailCase.officerCode ? `รหัส ${detailCase.officerCode}` : ''}
-                          {detailCase.officerCode && detailCase.officerLicense ? ' · ' : ''}
-                          {detailCase.officerLicense ? `ใบอนุญาต ${detailCase.officerLicense}` : ''}
-                        </span>
-                      )}
+                        {detailCase.officerCode ? ` · รหัส ${detailCase.officerCode}` : ''}
+                        {detailCase.officerLicense ? ` · ใบอนุญาต ${detailCase.officerLicense}` : ''}
+                      </MarqueeText>
                     </div>
                   </div>
                 </div>
               </section>
+        );
 
-              {/* 5. GOOGLE MAPS LOCATION & NAVIGATION CARD */}
-              <section className="case-detail-surface rounded-2xl p-4 sm:p-5 space-y-2.5">
+        const section5 = (
+              <section
+                className={`case-detail-surface case-detail-section rounded-2xl p-3 sm:p-4 space-y-2 ${
+                  isTabletFullScreen ? 'hover:-translate-y-0.5' : ''
+                }`}
+                style={{ '--case-stagger': isTabletFullScreen ? '135ms' : '180ms' } as React.CSSProperties}
+              >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-black text-slate-900 dark:text-slate-100">
+                  <div className="flex items-center gap-1.5 text-xs font-black text-slate-900 dark:text-slate-100 min-w-0 flex-1">
                     <MapPin className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
-                    <span>ตำแหน่งที่อยู่ปัจจุบัน (Google Maps)</span>
+                    <MarqueeText fitContent>ตำแหน่งที่อยู่ปัจจุบัน (Google Maps)</MarqueeText>
                   </div>
                   <button
                     type="button"
                     onClick={() => handlePasteLocation(detailCase.id)}
-                    className="text-[11px] font-bold text-sky-700 dark:text-sky-300 hover:text-sky-900 dark:hover:text-sky-200 bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/60 px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-800/70 flex items-center gap-1 cursor-pointer transition-colors shrink-0 active:scale-95"
+                    className="text-[11px] font-bold text-sky-700 dark:text-sky-300 hover:text-sky-900 dark:hover:text-sky-200 bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/60 px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-800/70 flex items-center gap-1 cursor-pointer transition-colors shrink-0 active:scale-95 whitespace-nowrap"
                   >
                     <ClipboardCopy className="w-3 h-3" />
                     <span>วางที่อยู่/ลิงก์</span>
@@ -3763,7 +3863,7 @@ export const SavedCasesModal: React.FC<Props> = ({
                     value={detailCase.googleMapsLocation || ''}
                     onChange={(e) => handleSaveLocation(detailCase.id, e.target.value)}
                     placeholder="วางลิงก์ Google Maps, พิกัด GPS หรือที่อยู่ลูกค้า..."
-                    className="w-full pl-3 pr-8 py-2 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:bg-white dark:focus:bg-slate-900 focus:border-sky-400 font-medium"
+                    className="w-full pl-3 pr-8 py-1.5 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:bg-white dark:focus:bg-slate-900 focus:border-sky-400 font-medium"
                   />
                   {detailCase.googleMapsLocation && (
                     <button
@@ -3781,29 +3881,34 @@ export const SavedCasesModal: React.FC<Props> = ({
                   type="button"
                   onClick={() => handleOpenGoogleMaps(detailCase.googleMapsLocation)}
                   disabled={!detailCase.googleMapsLocation?.trim()}
-                  className={`w-full py-2.5 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer ${
+                  className={`w-full py-2 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer min-w-0 ${
                     detailCase.googleMapsLocation?.trim()
                       ? 'bg-gradient-to-r from-blue-600 via-sky-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white active:scale-[0.98]'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700 cursor-not-allowed'
                   }`}
                 >
-                  <Navigation className="w-4 h-4 shrink-0" />
-                  <span>
+                  <Navigation className="w-3.5 h-3.5 shrink-0" />
+                  <MarqueeText fitContent className="min-w-0">
                     {detailCase.googleMapsLocation?.trim()
                       ? 'เปิด Google Maps เพื่อนำทางไปยังที่อยู่นี้'
                       : 'กรุณากรอกหรือวางที่อยู่ Google Maps เพื่อเปิดนำทาง'}
-                  </span>
+                  </MarqueeText>
                   {detailCase.googleMapsLocation?.trim() && (
                     <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-80" />
                   )}
                 </button>
               </section>
+        );
 
-              {/* 6. NOTES & APPROVAL PDF DOCUMENT CARD */}
-              {(detailCase.customerNote || detailCase.approvalStatus === 'approved') && (
-                <section className="case-detail-surface rounded-2xl p-4 sm:p-5 space-y-3.5">
+        const section6 = (detailCase.customerNote || detailCase.approvalStatus === 'approved') ? (
+                <section
+                  className={`case-detail-surface case-detail-section rounded-2xl p-3 sm:p-4 space-y-2.5 ${
+                    isTabletFullScreen ? 'hover:-translate-y-0.5' : ''
+                  }`}
+                  style={{ '--case-stagger': isTabletFullScreen ? '180ms' : '225ms' } as React.CSSProperties}
+                >
                   {detailCase.customerNote && (
-                    <div className="p-3 rounded-xl bg-amber-50/75 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 text-xs space-y-1">
+                    <div className="p-2.5 rounded-xl bg-amber-50/75 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 text-xs space-y-0.5">
                       <span className="font-extrabold text-amber-900 dark:text-amber-200 block">
                         บันทึกเพิ่มเติม
                       </span>
@@ -3814,14 +3919,14 @@ export const SavedCasesModal: React.FC<Props> = ({
                   )}
 
                   {detailCase.approvalStatus === 'approved' && (
-                    <div className="space-y-3">
+                    <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 text-xs font-black text-rose-950 dark:text-rose-200">
+                        <div className="flex items-center gap-1.5 text-xs font-black text-rose-950 dark:text-rose-200 min-w-0">
                           <FileText className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
-                          <span>เอกสารการอนุมัติ (PDF)</span>
+                          <MarqueeText fitContent>เอกสารการอนุมัติ (PDF)</MarqueeText>
                         </div>
                         <span
-                          className={`text-[11px] font-bold ${
+                          className={`text-[11px] font-bold whitespace-nowrap shrink-0 ${
                             detailCase.approvalDoc
                               ? 'text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1'
                               : 'text-slate-400 dark:text-slate-500'
@@ -3852,10 +3957,10 @@ export const SavedCasesModal: React.FC<Props> = ({
                       />
 
                       {detailCase.approvalDoc ? (
-                        <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-900/90 border border-rose-200/70 dark:border-rose-800/50 space-y-3">
+                        <div className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/90 border border-rose-200/70 dark:border-rose-800/50 space-y-2.5">
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-500 to-red-600 text-white flex items-center justify-center shadow-xs shrink-0">
-                              <FileText className="w-5 h-5" />
+                            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-rose-500 to-red-600 text-white flex items-center justify-center shadow-xs shrink-0">
+                              <FileText className="w-4.5 h-4.5" />
                             </div>
                             <div className="min-w-0 flex-1" title={detailCase.approvalDoc.name}>
                               <MarqueeText className="text-xs font-black text-slate-900 dark:text-slate-100">
@@ -3868,7 +3973,7 @@ export const SavedCasesModal: React.FC<Props> = ({
                           </div>
 
                           {inlinePdfDataUrl ? (
-                            <div className="space-y-1 pt-1">
+                            <div className="space-y-1 pt-0.5">
                               <PdfCanvasViewer
                                 dataUrl={inlinePdfDataUrl}
                                 fileName={detailCase.approvalDoc.name}
@@ -3877,22 +3982,22 @@ export const SavedCasesModal: React.FC<Props> = ({
                               />
                             </div>
                           ) : isLoadingInlinePdf ? (
-                            <div className="py-8 bg-slate-900 rounded-xl text-center text-xs text-white flex flex-col items-center justify-center gap-2">
+                            <div className="py-6 bg-slate-900 rounded-xl text-center text-xs text-white flex flex-col items-center justify-center gap-2">
                               <div className="w-5 h-5 border-2 border-rose-500 border-t-transparent rounded-full animate-spin"></div>
                               <span className="text-[11px] text-slate-300">กำลังแสดงตัวอย่างเอกสาร...</span>
                             </div>
                           ) : null}
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div className="grid grid-cols-2 gap-1.5">
                             <button
                               type="button"
                               onClick={() => handleOpenExternalPdf(detailCase)}
                               disabled={isLoadingPdf}
-                              className="w-full py-2.5 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm shadow-rose-500/20 bg-gradient-to-r from-rose-600 via-red-600 to-pink-600 hover:from-rose-700 hover:to-pink-700 text-white active:scale-[0.98] transition-all cursor-pointer"
+                              className="w-full py-2 px-2.5 rounded-xl font-extrabold text-[11px] flex items-center justify-center gap-1.5 shadow-sm shadow-rose-500/20 bg-gradient-to-r from-rose-600 via-red-600 to-pink-600 hover:from-rose-700 hover:to-pink-700 text-white active:scale-[0.98] transition-all cursor-pointer min-w-0"
                               title="เปิดดูเอกสารด้วยแอพภายนอกของเครื่อง"
                             >
-                              <ExternalLink className="w-4 h-4 shrink-0" />
-                              <span>เปิดดูเอกสารจากแอพภายนอก</span>
+                              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                              <MarqueeText fitContent>เปิดดูจากแอพภายนอก</MarqueeText>
                             </button>
 
                             <button
@@ -3909,11 +4014,11 @@ export const SavedCasesModal: React.FC<Props> = ({
                                   showToast('✓ ดาวน์โหลดไฟล์ PDF เรียบร้อย');
                                 }
                               }}
-                              className="w-full py-2.5 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-2 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 active:scale-[0.98] transition-all cursor-pointer"
+                              className="w-full py-2 px-2.5 rounded-xl font-extrabold text-[11px] flex items-center justify-center gap-1.5 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 active:scale-[0.98] transition-all cursor-pointer min-w-0"
                               title="ดาวน์โหลดไฟล์ PDF เก็บไว้ในอุปกรณ์"
                             >
-                              <Download className="w-4 h-4 shrink-0 text-slate-600 dark:text-slate-300" />
-                              <span>ดาวน์โหลด PDF</span>
+                              <Download className="w-3.5 h-3.5 shrink-0 text-slate-600 dark:text-slate-300" />
+                              <MarqueeText fitContent>ดาวน์โหลด PDF</MarqueeText>
                             </button>
                           </div>
 
@@ -3963,109 +4068,222 @@ export const SavedCasesModal: React.FC<Props> = ({
                       ) : (
                         <div
                           onClick={() => pdfFileInputRef.current?.click()}
-                          className="p-4 rounded-xl border-2 border-dashed border-rose-300 dark:border-rose-800/70 hover:border-rose-400 dark:hover:border-rose-600 bg-rose-50/30 dark:bg-slate-900/70 hover:bg-rose-50/70 dark:hover:bg-rose-950/30 flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors group text-center"
+                          className="p-3 rounded-xl border-2 border-dashed border-rose-300 dark:border-rose-800/70 hover:border-rose-400 dark:hover:border-rose-600 bg-rose-50/30 dark:bg-slate-900/70 hover:bg-rose-50/70 dark:hover:bg-rose-950/30 flex items-center justify-between gap-2.5 cursor-pointer transition-colors group"
                         >
-                          <div className="w-10 h-10 rounded-2xl bg-rose-50 dark:bg-rose-950/60 group-hover:bg-rose-100 dark:group-hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 flex items-center justify-center transition-colors shadow-2xs">
-                            <UploadCloud className="w-5 h-5" />
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/60 group-hover:bg-rose-100 dark:group-hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 flex items-center justify-center transition-colors shadow-2xs shrink-0">
+                              <UploadCloud className="w-4.5 h-4.5" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <MarqueeText className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-rose-700 dark:group-hover:text-rose-300">
+                                {isUploadingPdf ? 'กำลังอัปโหลดไฟล์...' : 'คลิกเพื่ออัปโหลดไฟล์ PDF เอกสารการอนุมัติ'}
+                              </MarqueeText>
+                              <MarqueeText className="text-[10px] text-slate-400 dark:text-slate-500">
+                                รองรับไฟล์ .PDF (เช่น เอกสารอนุมัติสินเชื่อ, ใบแจ้งผลการพิจารณา)
+                              </MarqueeText>
+                            </div>
                           </div>
-                          <div>
-                            <span className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-rose-700 dark:group-hover:text-rose-300 block">
-                              {isUploadingPdf ? 'กำลังอัปโหลดไฟล์...' : 'คลิกเพื่ออัปโหลดไฟล์ PDF เอกสารการอนุมัติ'}
-                            </span>
-                            <span className="text-[10.5px] text-slate-400 dark:text-slate-500 mt-0.5 block">
-                              รองรับไฟล์ .PDF (เช่น เอกสารอนุมัติสินเชื่อ, ใบแจ้งผลการพิจารณา)
-                            </span>
-                          </div>
-                          <div className="mt-1 px-3 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 group-hover:bg-rose-600 text-rose-700 dark:text-rose-300 group-hover:text-white text-xs font-bold transition-colors inline-flex items-center gap-1.5 pointer-events-none">
+                          <div className="px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 group-hover:bg-rose-600 text-rose-700 dark:text-rose-300 group-hover:text-white text-[11px] font-bold transition-colors inline-flex items-center gap-1 pointer-events-none shrink-0 whitespace-nowrap">
                             <Paperclip className="w-3.5 h-3.5" />
-                            <span>เลือกไฟล์ PDF จากอุปกรณ์</span>
+                            <span>เลือกไฟล์</span>
                           </div>
                         </div>
                       )}
                     </div>
                   )}
                 </section>
-              )}
-            </div>
+        ) : null;
 
-            {/* Sticky Action Footer */}
-            <div className="p-3 sm:px-5 bg-white/95 dark:bg-slate-900/95 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
-              {deleteConfirmId === detailCase.id ? (
-                <div className="flex items-center gap-1 bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800/70 px-2 py-1 rounded-xl shadow-2xs">
-                  <span className="text-[10px] text-rose-800 dark:text-rose-200 font-bold">ลบเคสนี้?</span>
-                  <button
-                    type="button"
-                    onClick={() => executeDelete(detailCase.id)}
-                    className="px-2 py-0.5 rounded-lg bg-rose-600 text-white font-bold text-[10px] cursor-pointer"
-                  >
-                    ลบเลย
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteConfirmId(null)}
-                    className="px-2 py-0.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] cursor-pointer"
-                  >
-                    ยกเลิก
-                  </button>
-                </div>
-              ) : (
+        return (
+          <div className="relative z-10 flex-1 flex flex-col min-h-0 animate-case-detail-rise">
+            {/* Compact Top Navigation Bar */}
+            <div
+              className={
+                isTabletFullScreen
+                  ? 'saas-topbar-surface backdrop-blur-md px-4 sm:px-6 lg:px-8 py-2.5 border-b border-slate-200/80 dark:border-slate-800 shrink-0'
+                  : 'px-3 sm:px-5 py-2.5 border-b border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 shrink-0'
+              }
+            >
+              <div className={`flex items-center justify-between gap-2.5 ${isTabletFullScreen ? 'w-full max-w-[1380px] mx-auto' : ''}`}>
                 <button
                   type="button"
-                  onClick={() => setDeleteConfirmId(detailCase.id)}
-                  className="p-2 rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer shrink-0"
-                  title="ลบเคสนี้"
+                  onClick={() => setDetailCase(null)}
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-100/90 hover:bg-sky-50 dark:bg-slate-800 dark:hover:bg-sky-950/60 text-slate-700 hover:text-sky-800 dark:text-slate-200 dark:hover:text-sky-300 font-bold text-xs flex items-center gap-1 border border-slate-200/80 dark:border-slate-700 cursor-pointer transition-all duration-150 shrink-0 active:scale-95 select-none touch-manipulation"
+                  title="กลับไปยังหน้ารายการเคสทั้งหมด"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <ChevronLeft className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                  <span>{isTabletFullScreen ? 'รายการเคสทั้งหมด' : 'รายการ'}</span>
                 </button>
-              )}
 
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                {detailCase.approvalStatus === 'approved' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('medium');
-                      setApprovalModalCase(detailCase);
-                    }}
-                    className="px-2.5 sm:px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white font-bold text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 shadow-sm shadow-emerald-600/20 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
-                    title="เปิดดูใบอนุมัติผลชั่วคราว (Provisional Approval Certificate)"
-                  >
-                    <FileCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span className="whitespace-nowrap">ใบอนุมัติผล</span>
-                  </button>
-                )}
-
-                {onEditCase && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('medium');
-                      onEditCase(detailCase);
-                      setDetailCase(null);
-                      onClose();
-                    }}
-                    className="px-2.5 sm:px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500 via-amber-600 to-orange-500 text-white font-bold text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 shadow-sm shadow-amber-500/20 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
-                    title="ดึงเคสนี้กลับมาแก้ไขในโปรแกรมคำนวณ"
-                  >
-                    <Pencil className="w-3.5 h-3.5 shrink-0" />
-                    <span className="whitespace-nowrap">แก้ไขเคส</span>
-                  </button>
-                )}
+                <div className="min-w-0 flex-1 flex items-center justify-center gap-2 text-xs font-extrabold">
+                  {isTabletFullScreen && (
+                    <>
+                      <MarqueeText fitContent className="hidden sm:block max-w-[260px] text-slate-900 dark:text-white font-black">
+                        {getCustomerDisplayName(detailCase)}
+                      </MarqueeText>
+                      <span className="hidden sm:inline text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+                    </>
+                  )}
+                  <span className={`inline-flex items-center gap-1 min-w-0 max-w-full ${statusMeta.iconColorClass}`}>
+                    {statusMeta.key === 'delivered' ? (
+                      <PackageCheck className="w-3.5 h-3.5 shrink-0" />
+                    ) : statusMeta.key === 'approved_pending' ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    ) : statusMeta.key === 'rejected' ? (
+                      <XCircle className="w-3.5 h-3.5 shrink-0" />
+                    ) : statusMeta.key === 'cancelled' ? (
+                      <Ban className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <Clock className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <MarqueeText fitContent className="text-slate-800 dark:text-slate-100">
+                      {statusMeta.label}
+                      {statusMeta.subLabel ? ` · ${statusMeta.subLabel}` : ''}
+                    </MarqueeText>
+                  </span>
+                </div>
 
                 <button
                   type="button"
                   onClick={() => {
-                    triggerHaptic('success');
-                    onLoadCase(detailCase);
                     setDetailCase(null);
                     onClose();
                   }}
-                  className="px-2.5 sm:px-4 py-2 rounded-xl bg-gradient-to-r from-sky-500 via-sky-600 to-cyan-500 text-white font-black text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 shadow-sm shadow-sky-500/25 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
-                  title="นำตัวเลขในเคสนี้มาใช้งานเป็นเคสใหม่"
+                  className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 flex items-center justify-center transition-colors cursor-pointer shrink-0 active:scale-95"
+                  title="ปิดหน้าต่าง"
                 >
-                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                  <span className="whitespace-nowrap">นำมาใช้งาน</span>
+                  <X className="w-4 h-4" />
                 </button>
+              </div>
+            </div>
+
+            {/* Scrollable Compact Body */}
+            <div
+              ref={detailScrollRef}
+              className={`flex-1 min-h-0 overflow-y-auto tsd-slim-scroll overscroll-contain ${
+                isTabletFullScreen
+                  ? 'px-4 sm:px-6 lg:px-8 py-4'
+                  : 'p-2.5 sm:p-4 space-y-2.5 sm:space-y-3 bg-slate-50/85 dark:bg-slate-950/85'
+              }`}
+            >
+              {isTabletFullScreen ? (
+                <div className="w-full max-w-[1380px] mx-auto grid grid-cols-1 md:grid-cols-12 gap-4 lg:gap-5 items-start">
+                  <div className="md:col-span-6 space-y-3.5 min-w-0">
+                    {section1}
+                    {section4}
+                    {section5}
+                  </div>
+                  <div className="md:col-span-6 space-y-3.5 min-w-0">
+                    {section2}
+                    {section3}
+                    {section6}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {section1}
+                  {section2}
+                  {section3}
+                  {section4}
+                  {section5}
+                  {section6}
+                </>
+              )}
+            </div>
+
+            {/* Compact Sticky Action Footer */}
+            <div
+              className={
+                isTabletFullScreen
+                  ? 'saas-topbar-surface backdrop-blur-md px-4 sm:px-6 lg:px-8 py-2.5 border-t border-slate-200/80 dark:border-slate-800 shrink-0'
+                  : 'px-3 py-2.5 sm:px-5 bg-white/95 dark:bg-slate-900/95 border-t border-slate-200/80 dark:border-slate-800 shrink-0'
+              }
+            >
+              <div className={`flex items-center justify-between gap-2 ${isTabletFullScreen ? 'w-full max-w-[1380px] mx-auto' : ''}`}>
+                {deleteConfirmId === detailCase.id ? (
+                  <div className="flex items-center gap-1 bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800/70 px-2 py-1 rounded-xl shadow-2xs">
+                    <span className="text-[10px] text-rose-800 dark:text-rose-200 font-bold">ลบเคสนี้?</span>
+                    <button
+                      type="button"
+                      onClick={() => executeDelete(detailCase.id)}
+                      className="px-2 py-0.5 rounded-lg bg-rose-600 text-white font-bold text-[10px] cursor-pointer"
+                    >
+                      ลบเลย
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteConfirmId(null)}
+                      className="px-2 py-0.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] cursor-pointer"
+                    >
+                      ยกเลิก
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setDeleteConfirmId(detailCase.id)}
+                    className="p-2 rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer shrink-0 active:scale-95 flex items-center gap-1.5"
+                    title="ลบเคสนี้"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    {isTabletFullScreen && (
+                      <span className="hidden sm:inline text-xs font-bold">ลบเคสนี้</span>
+                    )}
+                  </button>
+                )}
+
+                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                  {detailCase.approvalStatus === 'approved' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('medium');
+                        setApprovalModalCase(detailCase);
+                      }}
+                      className="px-2.5 sm:px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white font-bold text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 shadow-sm shadow-emerald-600/20 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                      title="เปิดดูใบอนุมัติผลชั่วคราว (Provisional Approval Certificate)"
+                    >
+                      <FileCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span>ใบอนุมัติผล</span>
+                    </button>
+                  )}
+
+                  {onEditCase && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('medium');
+                        onEditCase(detailCase);
+                        setDetailCase(null);
+                        onClose();
+                      }}
+                      className="px-2.5 sm:px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 via-amber-600 to-orange-500 text-white font-bold text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 shadow-sm shadow-amber-500/20 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                      title="ดึงเคสนี้กลับมาแก้ไขในโปรแกรมคำนวณ"
+                    >
+                      <Pencil className="w-3.5 h-3.5 shrink-0" />
+                      <span>แก้ไขเคส</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('success');
+                      onLoadCase(detailCase);
+                      setDetailCase(null);
+                      onClose();
+                    }}
+                    className="relative overflow-hidden px-3 sm:px-4 py-2 rounded-xl bg-gradient-to-r from-sky-500 via-sky-600 to-cyan-500 text-white font-black text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 shadow-sm shadow-sky-500/25 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                    title="นำตัวเลขในเคสนี้มาใช้งานเป็นเคสใหม่"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/30 to-transparent animate-case-cta-sheen"
+                    />
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0 relative" />
+                    <span className="relative">นำมาใช้งาน</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>

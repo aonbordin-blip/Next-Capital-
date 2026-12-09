@@ -24,7 +24,6 @@ import {
   Sun,
   ShieldAlert,
   ShieldCheck,
-  Receipt,
   Download,
   Printer,
   UserCheck,
@@ -150,11 +149,6 @@ export default function App() {
   const [insurancePlan, setInsurancePlan] = useState<InsurancePlan>('none');
   const [insuranceYears, setInsuranceYears] = useState<InsuranceYears>(1);
   const [showInsuranceModal, setShowInsuranceModal] = useState<boolean>(false);
-
-  // Additional options (dealer on-delivery fees)
-  const [includeDeliveryFees, setIncludeDeliveryFees] = useState<boolean>(false);
-  const [registrationFee, setRegistrationFee] = useState<number>(1500); // พรบ.+ทะเบียน
-  const [theftInsuranceFee, setTheftInsuranceFee] = useState<number>(2500); // ประกันรถหาย
 
   // Custom Interest Rate State (ฟังก์ชันแก้ไขอัตราดอกเบี้ยให้ตรงกับระบบบริษัท)
   const [isCustomRateEnabled, setIsCustomRateEnabled] = useState<boolean>(() => {
@@ -973,8 +967,8 @@ export default function App() {
     downValue,
     downMode,
     term,
-    includeDeliveryFees ? registrationFee : 0,
-    includeDeliveryFees ? theftInsuranceFee : 0,
+    0,
+    0,
     insurancePlan,
     insuranceYears,
     customRateConfig
@@ -1146,9 +1140,6 @@ export default function App() {
             currentCalculation.term
           } งวด (รวม VAT)`
         );
-        if (includeDeliveryFees && currentCalculation.totalDriveAwayCost) {
-          lines.push(`รับรถรวม ${formatBaht(currentCalculation.totalDriveAwayCost)}`);
-        }
         lines.push(`ติดต่อ: ${shortOfficerText}`);
         return lines.join('\n');
       };
@@ -1231,9 +1222,6 @@ export default function App() {
         `📌 เลือกงวดผ่อนสบายๆ (รวม VAT 7%)`,
         ...termLines,
       );
-      if (includeDeliveryFees && currentCalculation.totalDriveAwayCost) {
-        lines.push(``, `🏁 เงินพร้อมออกรถ : ${formatBaht(currentCalculation.totalDriveAwayCost)} บาท`);
-      }
       lines.push(
         ``,
         `━━━━━━━━━━━━━━━━━━━━`,
@@ -1285,9 +1273,6 @@ export default function App() {
     );
     if (currentComp && currentComp.hasInsurance && currentComp.insuranceMonthlyDiff > 0) {
       lines.push(`▸ ค่างวดไม่รวมประกัน : ${formatBaht(currentComp.monthlyInstallmentWithoutInsurance)} บ./ด.`);
-    }
-    if (includeDeliveryFees && currentCalculation.totalDriveAwayCost) {
-      lines.push(`▸ เงินพร้อมออกรถ : ${formatBaht(currentCalculation.totalDriveAwayCost)} บาท`);
     }
     if (currentCalculation.isCappedByEir) {
       lines.push(`⚖️ คุมเพดานดอกเบี้ยตามเกณฑ์ สคบ. (≤ 23%/ปี)`);
@@ -1409,10 +1394,6 @@ export default function App() {
     setInsurancePlan(record.insurancePlan);
     setInsuranceYears(record.insuranceYears);
 
-    setIncludeDeliveryFees(record.includeDeliveryFees);
-    setRegistrationFee(record.registrationFee || 1500);
-    setTheftInsuranceFee(record.theftInsuranceFee || 2500);
-
     setIsCustomRateEnabled(record.isCustomRateEnabled);
     setCustomRateInput(record.customRateInput || '');
     setCustomRateType(record.customRateType || 'monthly');
@@ -1510,9 +1491,9 @@ export default function App() {
       downMode,
       downValue,
       term,
-      includeDeliveryFees,
-      registrationFee,
-      theftInsuranceFee,
+      includeDeliveryFees: false,
+      registrationFee: 0,
+      theftInsuranceFee: 0,
       isCustomRateEnabled,
       customRateInput,
       customRateType,
@@ -1586,10 +1567,6 @@ export default function App() {
 
     setInsurancePlan(record.insurancePlan);
     setInsuranceYears(record.insuranceYears);
-
-    setIncludeDeliveryFees(record.includeDeliveryFees);
-    setRegistrationFee(record.registrationFee || 1500);
-    setTheftInsuranceFee(record.theftInsuranceFee || 2500);
 
     setIsCustomRateEnabled(record.isCustomRateEnabled);
     setCustomRateInput(record.customRateInput || '');
@@ -4036,58 +4013,6 @@ export default function App() {
                     </div>
                   )}
                 </div>
-
-                {/* Delivery Day Extra Costs Accordion */}
-                <div className="pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setIncludeDeliveryFees(!includeDeliveryFees)}
-                    className="w-full flex items-center justify-between py-1.5 px-2.5 glass-pill rounded-xl text-[11px] font-medium text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <Receipt className="w-3.5 h-3.5 text-blue-700 dark:text-sky-400" />
-                      ค่าใช้จ่ายวันออกรถ (พ.ร.บ. / ทะเบียน / ประกันรถหาย)
-                    </span>
-                    <span className="text-[10px] text-blue-700 dark:text-sky-400 font-bold">
-                      {includeDeliveryFees ? 'ซ่อน' : '+ เพิ่ม'}
-                    </span>
-                  </button>
-
-                  {includeDeliveryFees && (
-                    <div className="mt-2 p-2.5 glass-mini-card text-xs space-y-2 elevated-data-box">
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
-                            ค่าจดทะเบียน + พ.ร.บ.
-                          </label>
-                          <input
-                            type="number"
-                            value={registrationFee}
-                            onChange={(e) => setRegistrationFee(Number(e.target.value))}
-                            className="w-full glass-input-field px-2 py-1 rounded-lg text-xs font-semibold text-slate-900 dark:text-slate-100"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
-                            ประกันรถหาย (1-2 ปี)
-                          </label>
-                          <input
-                            type="number"
-                            value={theftInsuranceFee}
-                            onChange={(e) => setTheftInsuranceFee(Number(e.target.value))}
-                            className="w-full glass-input-field px-2 py-1 rounded-lg text-xs font-semibold text-slate-900 dark:text-slate-100"
-                          />
-                        </div>
-                      </div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 flex justify-between pt-1 border-t border-slate-200/50 dark:border-slate-700/60">
-                        <span>รวมค่าใช้จ่ายส่วนเพิ่ม:</span>
-                        <span className="font-bold text-slate-800 dark:text-slate-100">
-                          {formatBaht(registrationFee + theftInsuranceFee)}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </div>
               </div>
             )}
           </div>
@@ -4251,23 +4176,6 @@ export default function App() {
                   </div>
                 </div>
               </div>
-
-              {/* Drive Away Summary if extra fees enabled */}
-              {includeDeliveryFees && (
-                <div className="mt-2.5 p-2.5 glass-panel-amber rounded-2xl text-left flex justify-between items-center text-xs shadow-2xs">
-                  <div>
-                    <span className="font-bold text-amber-950 dark:text-amber-100 text-[11px] block">
-                      เงินพร้อมออกรถ (วันรับรถ):
-                    </span>
-                    <span className="text-[10px] text-amber-800 dark:text-amber-300">
-                      ดาวน์ {formatBaht(currentCalculation.downAmount)} + ทะเบียน พรบ. ประกัน
-                    </span>
-                  </div>
-                  <span className="text-sm font-extrabold text-amber-900 dark:text-amber-200">
-                    {formatBaht(currentCalculation.totalDriveAwayCost)}
-                  </span>
-                </div>
-              )}
 
               {/* Save Case & Native Share Actions inside Hero card */}
               <div className="mt-3 pt-3 border-t border-sky-100/80 dark:border-slate-700/70 space-y-2">
@@ -4980,7 +4888,6 @@ export default function App() {
         hasCustomerInfo={Boolean(customerName || customerPhone)}
         officerInfo={officerDisplay}
         dealerName={dealerName}
-        includeDeliveryFees={includeDeliveryFees}
         onShareSuccess={(msg) => triggerToast(msg)}
       />
 
@@ -5045,6 +4952,7 @@ export default function App() {
       {/* Saved Cases Modal (เปิดดู / นำข้อมูลมาใช้งาน / จัดการเคสที่บันทึก) */}
       <SavedCasesModal
         isOpen={showSavedCases}
+        isTabletFullScreen={isSaasWorkspace}
         onClose={() => {
           setShowSavedCases(false);
           setSavedCasesPreferAll(false);
@@ -5188,11 +5096,9 @@ export default function App() {
           totalBeforeVat: currentCalculation.totalBeforeVat || 0,
           vatAmount: currentCalculation.vatAmount || 0,
           totalWithVat: currentCalculation.totalWithVat || 0,
-          registrationFee: includeDeliveryFees ? Math.round(currentCalculation.registrationFee || 0) : 0,
-          theftInsuranceFee: includeDeliveryFees ? Math.round(currentCalculation.theftInsuranceFee || 0) : 0,
-          totalDriveAwayCost: includeDeliveryFees
-            ? Math.round(currentCalculation.totalDriveAwayCost)
-            : undefined,
+          registrationFee: 0,
+          theftInsuranceFee: 0,
+          totalDriveAwayCost: undefined,
           rateDisplayText: currentCalculation.rateDisplayText,
           proposalCode: currentCalculation.proposalCode,
           officerName: officerName.trim() || undefined,
@@ -5250,11 +5156,9 @@ export default function App() {
           totalBeforeVat: currentCalculation.totalBeforeVat || 0,
           vatAmount: currentCalculation.vatAmount || 0,
           totalWithVat: currentCalculation.totalWithVat || 0,
-          registrationFee: includeDeliveryFees ? Math.round(currentCalculation.registrationFee || 0) : 0,
-          theftInsuranceFee: includeDeliveryFees ? Math.round(currentCalculation.theftInsuranceFee || 0) : 0,
-          totalDriveAwayCost: includeDeliveryFees
-            ? Math.round(currentCalculation.totalDriveAwayCost)
-            : Math.round(currentCalculation.downAmount),
+          registrationFee: 0,
+          theftInsuranceFee: 0,
+          totalDriveAwayCost: Math.round(currentCalculation.downAmount),
           rateDisplayText: currentCalculation.rateDisplayText,
           monthlyInstallment: Math.round(currentCalculation.monthlyInstallment),
           totalTerms: currentCalculation.term,

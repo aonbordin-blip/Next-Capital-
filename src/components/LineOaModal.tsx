@@ -2121,7 +2121,6 @@ export const LineOaModal: React.FC<Props> = ({
                             currentDetails.vehicleFinanceAmount ?? Math.max(0, vehiclePriceNum - downNum)
                           );
                           const insuranceNum = Number(currentDetails.insuranceTotalWithVat || 0);
-                          const driveAwayNum = Number(currentDetails.totalDriveAwayCost || 0);
                           const proposalCode = currentDetails.proposalCode?.trim() || '';
                           const downPctText =
                             typeof currentDetails.downPercent === 'number' &&
@@ -2213,14 +2212,6 @@ export const LineOaModal: React.FC<Props> = ({
                                         : currentDetails.insurancePlanName || 'ไม่รับประกันภัย'}
                                     </span>
                                   </div>
-                                  {driveAwayNum > 0 && (
-                                    <div className="flex items-baseline justify-between gap-3">
-                                      <span className="text-[#64748B] shrink-0">รวมจ่ายวันออกรถ</span>
-                                      <span className="font-bold text-[#B45309] text-right">
-                                        {Math.round(driveAwayNum).toLocaleString('th-TH')} บาท
-                                      </span>
-                                    </div>
-                                  )}
                                 </div>
 
                                 {trimmedNote && (

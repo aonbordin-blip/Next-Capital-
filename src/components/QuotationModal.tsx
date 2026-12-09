@@ -260,9 +260,9 @@ export const QuotationModal: React.FC<Props> = ({
     totalBeforeVat: result.totalBeforeVat || 0,
     vatAmount: result.vatAmount || 0,
     totalWithVat: result.totalWithVat || 0,
-    registrationFee: Math.round(result.registrationFee || 0),
-    theftInsuranceFee: Math.round(result.theftInsuranceFee || 0),
-    totalDriveAwayCost: Math.round(result.totalDriveAwayCost || 0),
+    registrationFee: 0,
+    theftInsuranceFee: 0,
+    totalDriveAwayCost: undefined,
     rateDisplayText: result.rateDisplayText,
     monthlyInstallment: Math.round(result.monthlyInstallment || 0),
     totalTerms: result.term,
@@ -307,11 +307,6 @@ ${result.isCappedByEir ? `⚖️ ควบคุมดอกเบี้ย: ${r
 • ยอดรวมทั้งสัญญา: ${formatBaht(result.totalWithVat, true)}
 • มูลค่าก่อน VAT: ${formatBaht(result.totalBeforeVat, true)}
 • ภาษีมูลค่าเพิ่ม VAT 7%: ${formatBaht(result.vatAmount, true)}
-${
-  result.totalDriveAwayCost > result.downAmount
-    ? `• เงินพร้อมออกรถสุทธิ: ${formatBaht(result.totalDriveAwayCost)}`
-    : ''
-}
 
 * ยอดจริงอาจมีการเปลี่ยนแปลงตามผลการอนุมัติสินเชื่อ Next Capital
 (เอกสารนี้เป็นเพียงการจำลองคำนวณค่างวดเบื้องต้นเพื่อประกอบการตัดสินใจ)`;
@@ -1075,77 +1070,6 @@ ${
           ระยะเวลาผ่อนชำระ: {result.term} งวด ( {formatTermYearMonth(result.term)} )
         </div>
       </div>
-
-      {/* Delivery day expenses if applicable */}
-      {(result.registrationFee > 0 || result.theftInsuranceFee > 0) && (
-        <div
-          style={{
-            border: '1px solid #e2e8f0',
-            borderRadius: '12px',
-            padding: '12px 16px',
-            backgroundColor: '#f8fafc',
-            fontSize: '12px',
-            marginBottom: '16px',
-            lineHeight: 1.4,
-          }}
-        >
-          <div style={{ fontWeight: 'bold', color: '#1e293b', marginBottom: '6px' }}>
-            สรุปเงินเตรียมพร้อมออกรถ (วันรับรถ)
-          </div>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              color: '#475569',
-              marginBottom: '3px',
-            }}
-          >
-            <span>• เงินดาวน์:</span>
-            <span style={{ fontWeight: '500' }}>{formatBaht(result.downAmount)} บาท</span>
-          </div>
-          {result.registrationFee > 0 && (
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                color: '#475569',
-                marginBottom: '3px',
-              }}
-            >
-              <span>• ค่าจดทะเบียน + พ.ร.บ.:</span>
-              <span style={{ fontWeight: '500' }}>{formatBaht(result.registrationFee)} บาท</span>
-            </div>
-          )}
-          {result.theftInsuranceFee > 0 && (
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                color: '#475569',
-                marginBottom: '3px',
-              }}
-            >
-              <span>• ประกันรถหาย:</span>
-              <span style={{ fontWeight: '500' }}>{formatBaht(result.theftInsuranceFee)} บาท</span>
-            </div>
-          )}
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              fontWeight: 'bold',
-              color: '#1d4ed8',
-              paddingTop: '6px',
-              borderTop: '1px solid #e2e8f0',
-              marginTop: '4px',
-              fontSize: '12px',
-            }}
-          >
-            <span>รวมเงินที่ต้องชำระวันออกรถสุทธิ:</span>
-            <span>{formatBaht(result.totalDriveAwayCost)} บาท</span>
-          </div>
-        </div>
-      )}
 
       {/* Signature Footer - 2 Symmetrical Columns */}
       <div

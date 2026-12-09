@@ -591,9 +591,6 @@ export const LineSendDocumentModal: React.FC<Props> = ({
                 const totalBeforeVatNum = Number(details.totalBeforeVat || 0);
                 const vatAmountNum = Number(details.vatAmount || 0);
                 const totalWithVatNum = Number(details.totalWithVat || 0);
-                const regFeeNum = Number(details.registrationFee || 0);
-                const theftFeeNum = Number(details.theftInsuranceFee || 0);
-                const driveAwayNum = Number(details.totalDriveAwayCost || 0);
                 const downPctStr =
                   typeof details.downPercent === 'number' && Number.isFinite(details.downPercent)
                     ? ` (${details.downPercent.toFixed(1)}%)`
@@ -815,35 +812,6 @@ export const LineSendDocumentModal: React.FC<Props> = ({
                             </span>
                           </div>
                         </div>
-
-                        {/* Drive-away Summary */}
-                        {(regFeeNum > 0 || theftFeeNum > 0) && (
-                          <div className="rounded-xl p-2.5 bg-[#F8FAFC] border border-[#CBD5E1] space-y-1 text-[11px]">
-                            <div className="font-bold text-[#1E293B]">
-                              สรุปเงินเตรียมพร้อมออกรถ (วันรับรถ)
-                            </div>
-                            <div className="flex items-baseline justify-between text-[#334155]">
-                              <span>• เงินดาวน์</span>
-                              <span>{fmtInt(downNum)} บาท</span>
-                            </div>
-                            {regFeeNum > 0 && (
-                              <div className="flex items-baseline justify-between text-[#334155]">
-                                <span>• ค่าจดทะเบียน + พ.ร.บ.</span>
-                                <span>{fmtInt(regFeeNum)} บาท</span>
-                              </div>
-                            )}
-                            {theftFeeNum > 0 && (
-                              <div className="flex items-baseline justify-between text-[#334155]">
-                                <span>• ประกันรถหาย</span>
-                                <span>{fmtInt(theftFeeNum)} บาท</span>
-                              </div>
-                            )}
-                            <div className="pt-1 border-t border-slate-200 flex items-baseline justify-between font-bold text-[#1D4ED8]">
-                              <span>รวมเงินวันออกรถสุทธิ</span>
-                              <span>{fmtInt(driveAwayNum)} บาท</span>
-                            </div>
-                          </div>
-                        )}
 
                         {trimmedNote && (
                           <div className="pt-2 border-t border-slate-200 text-xs text-[#334155] leading-relaxed whitespace-pre-wrap">

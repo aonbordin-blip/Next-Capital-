@@ -316,11 +316,9 @@ export function buildLineNotifyDetailsFromCase(
     totalWithVat: record.snapshot?.totalWithVat,
     rateDisplayText: record.snapshot?.rateDisplayText,
     proposalCode: record.snapshot?.proposalCode || undefined,
-    registrationFee: record.includeDeliveryFees ? record.registrationFee : undefined,
-    theftInsuranceFee: record.includeDeliveryFees ? record.theftInsuranceFee : undefined,
-    totalDriveAwayCost: record.includeDeliveryFees
-      ? Math.round(record.snapshot?.totalDriveAwayCost || 0)
-      : undefined,
+    registrationFee: undefined,
+    theftInsuranceFee: undefined,
+    totalDriveAwayCost: undefined,
     approvalDateText,
     deliveryDateText,
     firstDueDateText,

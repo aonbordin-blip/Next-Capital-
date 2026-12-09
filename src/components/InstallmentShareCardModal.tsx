@@ -179,7 +179,6 @@ export const InstallmentShareCardModal: React.FC<Props> = ({
   hasCustomerInfo,
   officerInfo,
   dealerName,
-  includeDeliveryFees,
   onShareSuccess,
 }) => {
   const [themeKey, setThemeKey] = useState<CardThemeKey>(() => {
@@ -816,32 +815,6 @@ export const InstallmentShareCardModal: React.FC<Props> = ({
           </div>
         </div>
       </div>
-
-      {/* Optional Drive Away Cost Banner */}
-      {includeDeliveryFees && result.totalDriveAwayCost && result.totalDriveAwayCost > 0 && (
-        <div
-          style={{
-            position: 'relative',
-            zIndex: 1,
-            background: 'rgba(251, 191, 36, 0.16)',
-            border: '1px solid rgba(251, 191, 36, 0.45)',
-            borderRadius: '12px',
-            padding: '9px 14px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: '12px',
-            fontSize: '12px',
-          }}
-        >
-          <span style={{ fontWeight: '700', flex: '1 1 0%', minWidth: 0, color: themeKey === 'bright' ? '#92400e' : '#fde68a' }}>
-            🏁 เงินพร้อมออกรถ (รวมค่าใช้จ่ายวันรับรถ)
-          </span>
-          <span style={{ fontWeight: '800', fontSize: '14px', flexShrink: 0, whiteSpace: 'nowrap', marginLeft: '8px', color: themeKey === 'bright' ? '#78350f' : '#fef3c7' }}>
-            {formatBaht(result.totalDriveAwayCost)} บาท
-          </span>
-        </div>
-      )}
 
       {/* Alternative Terms Mini Strip */}
       {comparisons.length > 1 && (
