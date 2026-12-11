@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build",
+    "build": "vite build && node scripts/patch-html2canvas.js --clean-cache",
     "start": "node server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
@@ -16,7 +16,7 @@
     "@google/genai": "^2.31.0",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
-    "tesseract.js": "^7.0.0"
+    "firebase-admin": "^14.6.0"
   },
   "devDependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
@@ -38,6 +38,7 @@
     "react-dom": "^19.0.1",
     "recharts": "^3.10.1",
     "tailwindcss": "^4.3.3",
+    "tesseract.js": "^7.0.0",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.0",

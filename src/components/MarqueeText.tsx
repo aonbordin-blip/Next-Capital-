@@ -26,7 +26,7 @@ export const MarqueeText: React.FC<MarqueeTextProps> = ({
   fitContent = false,
   edgeFade = true,
 }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLSpanElement>(null);
   const measureRef = useRef<HTMLSpanElement>(null);
   const speedRef = useRef<number>(speedPxPerSec);
   speedRef.current = speedPxPerSec;
@@ -83,7 +83,7 @@ export const MarqueeText: React.FC<MarqueeTextProps> = ({
   }, [children, speedPxPerSec]);
 
   return (
-    <div
+    <span
       ref={containerRef}
       className={`marquee-container relative min-w-0 max-w-full overflow-hidden whitespace-nowrap py-[0.5px] ${
         fitContent ? 'inline-block align-bottom' : 'block w-full'
@@ -118,6 +118,6 @@ export const MarqueeText: React.FC<MarqueeTextProps> = ({
       ) : (
         <span className="inline-block whitespace-nowrap">{children}</span>
       )}
-    </div>
+    </span>
   );
 };

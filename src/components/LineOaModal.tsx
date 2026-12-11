@@ -95,6 +95,16 @@ function maskLineUserId(userId?: string): string {
   return `${userId.slice(0, 5)}••••${userId.slice(-4)}`;
 }
 
+function computeOverdueDaysFromIso(dueIso?: string, todayIso?: string): number {
+  if (!dueIso || !todayIso || dueIso >= todayIso) return 0;
+  const [dy, dm, dd] = dueIso.split('-').map(Number);
+  const [ty, tm, td] = todayIso.split('-').map(Number);
+  if (!dy || !dm || !dd || !ty || !tm || !td) return 0;
+  const dueUtc = Date.UTC(dy, dm - 1, dd);
+  const todayUtc = Date.UTC(ty, tm - 1, td);
+  return Math.max(0, Math.round((todayUtc - dueUtc) / 86400000));
+}
+
 function computeInitialComposerState(params: {
   caseRecord: SavedCaseRecord | null;
   quoteDetails: LineNotifyDetails | null;
@@ -122,20 +132,36 @@ function computeInitialComposerState(params: {
     initialMessageType === 'rejection' ? REJECTION_REASON_PRESETS[0].text : '';
   const defaultRejOutcome = REJECTION_REASON_PRESETS[0].outcome;
   const useFlexDefault = initialMessageType !== 'custom';
+  const effectiveIsOverdue = Boolean(initialIsOverdue || initialMessageType === 'overdue_notice');
 
   let modelCodeOverride = '';
   let dueDateText = initialDueDateText || '';
   let customText = '';
+  let overdueDays = 0;
+
+  if (caseRecord && effectiveIsOverdue) {
+    const todayIso = getLocalTodayDateStr();
+    const slots = getNineInstallmentSchedule(caseRecord);
+    const targetNo = initialInstallmentNo || 1;
+    const matchedSlot = slots.find((s) => s.installmentNo === targetNo);
+    if (matchedSlot) {
+      overdueDays = computeOverdueDaysFromIso(matchedSlot.isoDate, todayIso);
+    }
+  }
 
   if (quoteDetails) {
     const merged = caseRecord
       ? buildLineNotifyDetailsFromCase(caseRecord, {
           ...quoteDetails,
+          isOverdue: effectiveIsOverdue,
+          overdueDays: overdueDays > 0 ? overdueDays : undefined,
           rejectionReason: defaultRejReason || undefined,
           rejectionOutcome: initialMessageType === 'rejection' ? defaultRejOutcome : undefined,
         })
       : {
           ...quoteDetails,
+          isOverdue: effectiveIsOverdue,
+          overdueDays: overdueDays > 0 ? overdueDays : undefined,
           rejectionReason: defaultRejReason || undefined,
           rejectionOutcome: initialMessageType === 'rejection' ? defaultRejOutcome : undefined,
         };
@@ -146,7 +172,8 @@ function computeInitialComposerState(params: {
     const baseDetails = buildLineNotifyDetailsFromCase(caseRecord, {
       installmentNo: initialInstallmentNo || 1,
       dueDateText: initialDueDateText || undefined,
-      isOverdue: Boolean(initialIsOverdue),
+      isOverdue: effectiveIsOverdue,
+      overdueDays: overdueDays > 0 ? overdueDays : undefined,
       rejectionReason: defaultRejReason || undefined,
       rejectionOutcome: initialMessageType === 'rejection' ? defaultRejOutcome : undefined,
     });
@@ -161,7 +188,8 @@ function computeInitialComposerState(params: {
     installmentNo: initialInstallmentNo || 1,
     dueDateText,
     modelCodeOverride,
-    isOverdue: Boolean(initialIsOverdue),
+    isOverdue: effectiveIsOverdue,
+    overdueDays,
     rejectionReason: defaultRejReason,
     rejectionOutcome: defaultRejOutcome,
     sendAsFlex: useFlexDefault,
@@ -235,6 +263,7 @@ export const LineOaModal: React.FC<Props> = ({
   const [dueDateText, setDueDateText] = useState<string>(initComposer.dueDateText);
   const [modelCodeOverride, setModelCodeOverride] = useState<string>(initComposer.modelCodeOverride);
   const [isOverdue, setIsOverdue] = useState<boolean>(initComposer.isOverdue);
+  const [overdueDays, setOverdueDays] = useState<number>(initComposer.overdueDays);
   const [rejectionReason, setRejectionReason] = useState<string>(initComposer.rejectionReason);
   const [rejectionOutcome, setRejectionOutcome] = useState<'pending' | 'rejected'>(
     initComposer.rejectionOutcome
@@ -261,7 +290,12 @@ export const LineOaModal: React.FC<Props> = ({
     typeof window !== 'undefined' && window.location.hostname.includes('ais-dev-');
 
   const scheduleSlots = useMemo(() => {
-    if (!isOpen || !caseRecord || activeTab !== 'send' || messageType !== 'payment_reminder') {
+    if (
+      !isOpen ||
+      !caseRecord ||
+      activeTab !== 'send' ||
+      (messageType !== 'payment_reminder' && messageType !== 'overdue_notice')
+    ) {
       return [];
     }
     return getNineInstallmentSchedule(caseRecord);
@@ -290,6 +324,7 @@ export const LineOaModal: React.FC<Props> = ({
     setMessageType(next.messageType);
     setInstallmentNo(next.installmentNo);
     setIsOverdue(next.isOverdue);
+    setOverdueDays(next.overdueDays);
     setRejectionReason(next.rejectionReason);
     setRejectionOutcome(next.rejectionOutcome);
     setSendAsFlex(next.sendAsFlex);
@@ -436,12 +471,16 @@ export const LineOaModal: React.FC<Props> = ({
     const trimmedCode = modelCodeOverride.trim() || undefined;
     const trimmedReason = rejectionReason.trim() || undefined;
     const activeRejectionOutcome = messageType === 'rejection' ? rejectionOutcome : undefined;
+    const effectiveOverdue = messageType === 'overdue_notice' ? true : isOverdue;
+    const effectiveOverdueDays =
+      messageType === 'overdue_notice' && overdueDays > 0 ? overdueDays : undefined;
     if (quoteDetails) {
       const base = caseRecord
         ? buildLineNotifyDetailsFromCase(caseRecord, {
             installmentNo,
             dueDateText: dueDateText.trim() || undefined,
-            isOverdue,
+            isOverdue: effectiveOverdue,
+            overdueDays: effectiveOverdueDays,
             rejectionReason: trimmedReason,
             rejectionOutcome: activeRejectionOutcome,
             ...quoteDetails,
@@ -450,7 +489,8 @@ export const LineOaModal: React.FC<Props> = ({
         : {
             installmentNo,
             dueDateText: dueDateText.trim() || undefined,
-            isOverdue,
+            isOverdue: effectiveOverdue,
+            overdueDays: effectiveOverdueDays,
             rejectionReason: trimmedReason,
             rejectionOutcome: activeRejectionOutcome,
             ...quoteDetails,
@@ -462,12 +502,24 @@ export const LineOaModal: React.FC<Props> = ({
     return buildLineNotifyDetailsFromCase(caseRecord, {
       installmentNo,
       dueDateText: dueDateText.trim() || undefined,
-      isOverdue,
+      isOverdue: effectiveOverdue,
+      overdueDays: effectiveOverdueDays,
       rejectionReason: trimmedReason,
       rejectionOutcome: activeRejectionOutcome,
       bikeModelCode: trimmedCode,
     });
-  }, [caseRecord, quoteDetails, installmentNo, dueDateText, isOverdue, modelCodeOverride, rejectionReason, rejectionOutcome, messageType]);
+  }, [
+    caseRecord,
+    quoteDetails,
+    installmentNo,
+    dueDateText,
+    isOverdue,
+    overdueDays,
+    modelCodeOverride,
+    rejectionReason,
+    rejectionOutcome,
+    messageType,
+  ]);
 
   useEffect(() => {
     if (!hasSendContext || hasEditedCustomText) return;
@@ -694,7 +746,8 @@ export const LineOaModal: React.FC<Props> = ({
       const slotOverdue =
         slot.status !== 'paid' && (slot.status === 'unpaid' || slot.isoDate < todayIso);
       setDueDateText(slot.formattedFull);
-      setIsOverdue(slotOverdue);
+      setIsOverdue(messageType === 'overdue_notice' ? true : slotOverdue);
+      setOverdueDays(computeOverdueDaysFromIso(slot.isoDate, todayIso));
     }
     setHasEditedCustomText(false);
   };
@@ -731,6 +784,8 @@ export const LineOaModal: React.FC<Props> = ({
           ? 'ส่งสรุปค่างวด (LINE Flex)'
           : messageType === 'payment_reminder'
           ? `แจ้งเตือนค่างวดที่ ${installmentNo}`
+          : messageType === 'overdue_notice'
+          ? `แจ้งเกินกำหนดชำระ งวดที่ ${installmentNo}`
           : messageType === 'approval'
           ? 'แจ้งผลอนุมัติ'
           : messageType === 'rejection'
@@ -885,7 +940,15 @@ export const LineOaModal: React.FC<Props> = ({
                     {isLoadingStatus
                       ? 'กำลังตรวจสอบการเชื่อมต่อเซิร์ฟเวอร์...'
                       : status?.configured
-                      ? 'ตั้งค่า Token & Secret เรียบร้อยแล้ว · แตะเพื่อดู Webhook URL'
+                      ? status.lastWebhookError
+                        ? `⚠️ Webhook ล่าสุดมีปัญหา: ${status.lastWebhookError}`
+                        : status.lastWebhookReceivedAt
+                        ? `ตั้งค่าแล้ว · รับ Webhook ล่าสุด ${formatRelativeThaiTime(status.lastWebhookReceivedAt)}${
+                            status.cloudDbStatus === 'connected' ? ' · Cloud DB พร้อม' : ''
+                          }`
+                        : status.cloudDbStatus === 'connected'
+                        ? 'ตั้งค่าแล้ว · Cloud DB พร้อมบันทึก Webhook อัตโนมัติแม้ปิดแอป'
+                        : 'ตั้งค่า Token & Secret แล้ว · ยังไม่พบสัญญาณ Webhook เข้ามาในรอบเซิร์ฟเวอร์นี้'
                       : 'ต้องใส่ LINE_CHANNEL_ACCESS_TOKEN และ LINE_CHANNEL_SECRET ใน Settings > Secrets'}
                   </span>
                 </div>
@@ -899,6 +962,11 @@ export const LineOaModal: React.FC<Props> = ({
 
             {showSetupGuide && (
               <div className="px-3.5 pb-3.5 pt-1 space-y-2.5 border-t border-slate-200/70 dark:border-slate-700/70 text-[11.5px]">
+                {isPreviewHost && (
+                  <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
+                    ⚠️ ขณะนี้คุณเปิดผ่านลิงก์ทดสอบ <strong>Preview (ais-dev-)</strong> ซึ่ง LINE ภายนอกส่ง Webhook เข้ามาไม่ได้ กรุณาเปิดจากลิงก์ที่ <strong>Publish (ais-pre-)</strong> แล้วค่อยคัดลอก Webhook URL ไปวางใน LINE Developers Console ครับ
+                  </div>
+                )}
                 <div className="space-y-1">
                   <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 block">
                     Webhook URL (นำไปวางใน LINE Developers Console)
@@ -1392,14 +1460,31 @@ export const LineOaModal: React.FC<Props> = ({
                 </div>
               )}
 
-              <div className="px-3 py-2.5 rounded-xl bg-sky-50/75 dark:bg-sky-950/35 border border-sky-200/80 dark:border-sky-800/60 text-[10.5px] text-sky-900 dark:text-sky-200 leading-relaxed space-y-1">
+              <div
+                className={`px-3 py-2.5 rounded-xl border text-[10.5px] leading-relaxed space-y-1 ${
+                  status?.cloudDbStatus === 'permission_denied'
+                    ? 'bg-amber-50/85 dark:bg-amber-950/40 border-amber-200/90 dark:border-amber-800/70 text-amber-900 dark:text-amber-200'
+                    : 'bg-sky-50/75 dark:bg-sky-950/35 border-sky-200/80 dark:border-sky-800/60 text-sky-900 dark:text-sky-200'
+                }`}
+              >
+                {status?.cloudDbStatus === 'permission_denied' ? (
+                  <p>
+                    ⚠️ <strong>รอเปิดสิทธิ์ Cloud DB (Firestore):</strong> ขณะนี้เซิร์ฟเวอร์บันทึก Webhook ลงแคชชั่วคราวได้แล้ว แต่ยังรอสิทธิ์{' '}
+                    <code className="font-mono font-bold">roles/datastore.user</code> ใน Google Cloud IAM เพื่อให้ลูกค้าที่ทักเข้ามาตอนปิดแอปถูกบันทึกลง Cloud ถาวรทันทีครับ
+                  </p>
+                ) : status?.cloudDbStatus === 'connected' ? (
+                  <p>
+                    ☁️ <strong>ระบบบันทึก Cloud อัตโนมัติพร้อมทำงาน:</strong> เมื่อลูกค้าแอดเพื่อนหรือทัก LINE OA (แม้ขณะปิดหน้าเว็บ) เซิร์ฟเวอร์จะบันทึกลง Cloud Firestore และซิงค์ขึ้นมาให้ผูกเคสได้ทันทีครับ
+                  </p>
+                ) : (
+                  <p>
+                    💡 <strong>ระบบสำรองรายชื่อ (Cloud Sync):</strong> เมื่อแอปเปิดอยู่ ระบบจะซิงค์รายชื่อที่รับผ่าน Webhook ขึ้น Google Cloud Sync ให้อัตโนมัติแม้ยังไม่ผูกเคสครับ
+                  </p>
+                )}
                 <p>
-                  💡 <strong>ระบบสำรองรายชื่ออัตโนมัติ (Cloud Sync):</strong> รายชื่อที่ระบบรับผ่าน Webhook จะถูกสำรองขึ้น Google Cloud Sync ให้อัตโนมัติแม้ยังไม่กดผูกเคส เพื่อป้องกันรายชื่อหายเมื่อเซิร์ฟเวอร์รีสตาร์ท
-                </p>
-                <p>
-                  • หากไม่มีรายชื่อขึ้น: ตรวจสอบว่า Webhook URL ใน LINE Developers Console ชี้มาที่ลิงก์หลักที่ใช้งานจริง ({isPreviewHost ? 'ตอนนี้คุณเปิดในโหมดทดสอบ Preview — ควรใช้ลิงก์ Publish เป็น Webhook หลัก' : 'ลิงก์ปัจจุบันนี้'}) และให้ลูกค้าส่งข้อความหรือสติกเกอร์มาใหม่อีก 1 ครั้ง รายชื่อจะเด้งขึ้นมาทันทีครับ
+                  • หากไม่มีรายชื่อขึ้น: ตรวจสอบว่า Webhook URL ใน LINE Developers Console ชี้มาที่ลิงก์หลักหลัง Publish ({isPreviewHost ? 'ตอนนี้คุณเปิดในโหมด Preview — ควรใช้ลิงก์ Publish เป็น Webhook หลัก' : 'ลิงก์ปัจจุบันนี้'}) และให้ลูกค้าส่งข้อความหรือสติกเกอร์มาใหม่อีก 1 ครั้ง (หรือกดปุ่ม &quot;ซิงค์ผู้ติดตาม&quot; สำหรับ OA ที่รับรองแล้ว) ครับ
                   {getLastFollowersApiSupported() === false
-                    ? ' (OA บัญชีทั่วไปจะดึงรายชื่อย้อนหลังก่อนช่วงเซิร์ฟเวอร์พักไม่ได้ ต้องรับจากแชท/แอดเพื่อนใหม่)'
+                    ? ' (OA บัญชีทั่วไปจะดึงรายชื่อย้อนหลังอัตโนมัติไม่ได้ ต้องรับจากแชท/แอดเพื่อนใหม่)'
                     : ''}
                 </p>
               </div>
@@ -1490,7 +1575,7 @@ export const LineOaModal: React.FC<Props> = ({
                               { id: 'approval', label: 'แจ้งผลอนุมัติ' },
                               { id: 'rejection', label: 'แจ้งผลไม่ผ่าน' },
                               { id: 'delivery', label: 'แจ้งนัดรับรถ/งวดแรก' },
-                              { id: 'custom', label: 'ข้อความทั่วไป' },
+                              { id: 'overdue_notice', label: 'แจ้งเกินกำหนดชำระ' },
                             ]) as { id: LineNotifyType; label: string }[]
                       ).map((opt) => (
                         <button
@@ -1503,13 +1588,42 @@ export const LineOaModal: React.FC<Props> = ({
                               setRejectionReason(REJECTION_REASON_PRESETS[0].text);
                               setRejectionOutcome(REJECTION_REASON_PRESETS[0].outcome);
                             }
+                            if (opt.id === 'overdue_notice') {
+                              setIsOverdue(true);
+                              if (caseRecord) {
+                                const todayIso = getLocalTodayDateStr();
+                                const slots = getNineInstallmentSchedule(caseRecord);
+                                const currentSlot = slots.find(
+                                  (s) => s.installmentNo === installmentNo
+                                );
+                                const firstOverdueSlot = slots.find(
+                                  (s) =>
+                                    s.status !== 'paid' &&
+                                    (s.status === 'unpaid' || s.isoDate < todayIso)
+                                );
+                                const targetSlot =
+                                  currentSlot &&
+                                  currentSlot.status !== 'paid' &&
+                                  (currentSlot.status === 'unpaid' ||
+                                    currentSlot.isoDate < todayIso)
+                                    ? currentSlot
+                                    : firstOverdueSlot || currentSlot;
+                                if (targetSlot) {
+                                  setInstallmentNo(targetSlot.installmentNo);
+                                  setDueDateText(targetSlot.formattedFull);
+                                  setOverdueDays(
+                                    computeOverdueDaysFromIso(targetSlot.isoDate, todayIso)
+                                  );
+                                }
+                              }
+                            }
                             setSendAsFlex(opt.id !== 'custom');
                             setHasEditedCustomText(false);
                             setSendError('');
                           }}
                           className={`px-2.5 py-2 rounded-xl text-[11px] font-extrabold border transition-all cursor-pointer ${
                             messageType === opt.id
-                              ? opt.id === 'rejection'
+                              ? opt.id === 'rejection' || opt.id === 'overdue_notice'
                                 ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
                                 : 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                               : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
@@ -1521,16 +1635,37 @@ export const LineOaModal: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  {/* Payment Reminder Installment Selector */}
-                  {messageType === 'payment_reminder' && (
-                    <div className="p-3 rounded-2xl bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 space-y-2.5">
+                  {/* Payment Reminder / Overdue Notice Installment Selector */}
+                  {(messageType === 'payment_reminder' || messageType === 'overdue_notice') && (
+                    <div
+                      className={`p-2.5 sm:p-3 rounded-2xl border space-y-2.5 ${
+                        messageType === 'overdue_notice'
+                          ? 'bg-rose-50/75 dark:bg-rose-950/25 border-rose-200/80 dark:border-rose-800/60'
+                          : 'bg-slate-50/90 dark:bg-slate-800/50 border-slate-200/80 dark:border-slate-700/80'
+                      }`}
+                    >
                       {scheduleSlots.length > 0 && (
-                        <div className="space-y-1">
-                          <span className="text-[10.5px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1">
-                            <CalendarClock className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                            <span>เลือกงวดที่ต้องการแจ้งเตือน (งวด 1–9)</span>
-                          </span>
-                          <div className="flex flex-wrap gap-1">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10.5px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 min-w-0">
+                              <CalendarClock
+                                className={`w-3.5 h-3.5 shrink-0 ${
+                                  messageType === 'overdue_notice'
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : 'text-sky-600 dark:text-sky-400'
+                                }`}
+                              />
+                              <MarqueeText>
+                                {messageType === 'overdue_notice'
+                                  ? 'เลือกงวดที่เกินกำหนดชำระ (งวด 1–9)'
+                                  : 'เลือกงวดที่ต้องการแจ้งเตือน (งวด 1–9)'}
+                              </MarqueeText>
+                            </span>
+                            <span className="text-[9.5px] font-bold text-slate-400 dark:text-slate-500 shrink-0 whitespace-nowrap tabular-nums">
+                              ✓ จ่าย · ! ค้าง
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                             {(() => {
                               const todayIso = getLocalTodayDateStr();
                               return scheduleSlots.map((slot) => {
@@ -1543,18 +1678,59 @@ export const LineOaModal: React.FC<Props> = ({
                                     key={slot.installmentNo}
                                     type="button"
                                     onClick={() => handleSelectScheduleSlot(slot.installmentNo)}
-                                    className={`px-2 py-1 rounded-lg text-[10.5px] font-bold border transition-all cursor-pointer ${
+                                    className={`px-2 py-1.5 rounded-xl border text-left transition-all duration-150 cursor-pointer active:scale-[0.97] min-w-0 ${
                                       selected
-                                        ? 'bg-sky-600 text-white border-sky-600'
+                                        ? messageType === 'overdue_notice'
+                                          ? 'bg-gradient-to-br from-rose-600 to-rose-700 text-white border-rose-600 shadow-sm shadow-rose-600/25 ring-2 ring-rose-400/35'
+                                          : 'bg-gradient-to-br from-sky-600 to-sky-700 text-white border-sky-600 shadow-sm shadow-sky-600/25 ring-2 ring-sky-400/35'
                                         : slot.status === 'paid'
-                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+                                        ? 'bg-emerald-50/90 hover:bg-emerald-100/80 text-emerald-800 border-emerald-200/90 dark:bg-emerald-950/50 dark:text-emerald-200 dark:border-emerald-800/80'
                                         : slotOverdue
-                                        ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800'
-                                        : 'bg-white text-slate-700 border-slate-200 dark:bg-slate-900 dark:text-slate-200 dark:border-slate-700'
+                                        ? 'bg-rose-50/90 hover:bg-rose-100/80 text-rose-800 border-rose-200/90 dark:bg-rose-950/50 dark:text-rose-200 dark:border-rose-800/80'
+                                        : 'bg-white hover:bg-sky-50/60 text-slate-800 border-slate-200/90 dark:bg-slate-900 dark:hover:bg-slate-800 dark:text-slate-100 dark:border-slate-700/80'
                                     }`}
                                   >
-                                    งวด {slot.installmentNo} ({slot.formattedShort})
-                                    {slot.status === 'paid' ? ' ✓' : slotOverdue ? ' !' : ''}
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span className="text-[11px] font-black leading-tight tabular-nums whitespace-nowrap">
+                                        งวด {slot.installmentNo}
+                                      </span>
+                                      {slot.status === 'paid' ? (
+                                        <span
+                                          className={`text-[10px] font-black leading-none px-1 py-0.5 rounded ${
+                                            selected
+                                              ? 'bg-white/20 text-white'
+                                              : 'bg-emerald-100 dark:bg-emerald-900/70 text-emerald-700 dark:text-emerald-300'
+                                          }`}
+                                        >
+                                          ✓
+                                        </span>
+                                      ) : slotOverdue ? (
+                                        <span
+                                          className={`text-[10px] font-black leading-none px-1.5 py-0.5 rounded ${
+                                            selected
+                                              ? 'bg-white/25 text-white'
+                                              : 'bg-rose-100 dark:bg-rose-900/70 text-rose-700 dark:text-rose-300'
+                                          }`}
+                                        >
+                                          !
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                    <div
+                                      className={`mt-0.5 text-[10px] font-semibold leading-tight tabular-nums ${
+                                        selected
+                                          ? messageType === 'overdue_notice'
+                                            ? 'text-rose-100'
+                                            : 'text-sky-100'
+                                          : slot.status === 'paid'
+                                          ? 'text-emerald-700/85 dark:text-emerald-300/85'
+                                          : slotOverdue
+                                          ? 'text-rose-700/85 dark:text-rose-300/85'
+                                          : 'text-slate-500 dark:text-slate-400'
+                                      }`}
+                                    >
+                                      <MarqueeText>{slot.formattedShort}</MarqueeText>
+                                    </div>
                                   </button>
                                 );
                               });
@@ -1563,8 +1739,8 @@ export const LineOaModal: React.FC<Props> = ({
                         </div>
                       )}
 
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        <div>
+                      <div className="grid grid-cols-12 gap-2">
+                        <div className="col-span-4 sm:col-span-3">
                           <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                             งวดที่
                           </label>
@@ -1577,10 +1753,10 @@ export const LineOaModal: React.FC<Props> = ({
                               setInstallmentNo(Math.max(1, Number(e.target.value) || 1));
                               setHasEditedCustomText(false);
                             }}
-                            className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-sky-500"
+                            className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-sky-500 tabular-nums"
                           />
                         </div>
-                        <div>
+                        <div className="col-span-8 sm:col-span-5">
                           <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                             วันครบกำหนดชำระ
                           </label>
@@ -1595,21 +1771,42 @@ export const LineOaModal: React.FC<Props> = ({
                             className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-sky-500"
                           />
                         </div>
-                        <div className="flex items-end">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsOverdue((v) => !v);
-                              setHasEditedCustomText(false);
-                            }}
-                            className={`w-full py-1.5 px-2.5 rounded-xl border text-[11px] font-extrabold cursor-pointer transition-all ${
-                              isOverdue
-                                ? 'bg-rose-600 text-white border-rose-600'
-                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                            }`}
-                          >
-                            {isOverdue ? 'สถานะ: ค้างชำระ (!)' : 'สถานะ: แจ้งเตือนปกติ'}
-                          </button>
+                        <div className="col-span-12 sm:col-span-4 flex items-end">
+                          {messageType === 'overdue_notice' ? (
+                            <div className="w-full">
+                              <label className="block text-[10.5px] font-bold text-rose-700 dark:text-rose-300 mb-1">
+                                เกินกำหนด (วัน · เว้นว่างได้)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={999}
+                                value={overdueDays > 0 ? overdueDays : ''}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setOverdueDays(raw ? Math.max(0, Math.round(Number(raw) || 0)) : 0);
+                                  setHasEditedCustomText(false);
+                                }}
+                                placeholder="เช่น 5"
+                                className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800/70 text-xs font-bold text-rose-700 dark:text-rose-300 outline-none focus:border-rose-500 tabular-nums"
+                              />
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsOverdue((v) => !v);
+                                setHasEditedCustomText(false);
+                              }}
+                              className={`w-full py-1.5 px-2.5 rounded-xl border text-[11px] font-extrabold cursor-pointer transition-all ${
+                                isOverdue
+                                  ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              {isOverdue ? 'สถานะ: ค้างชำระ (!)' : 'สถานะ: แจ้งเตือนปกติ'}
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1785,6 +1982,120 @@ export const LineOaModal: React.FC<Props> = ({
                               }`
                             : null;
                           const trimmedNote = customText.trim();
+
+                          if (messageType === 'overdue_notice') {
+                            const inst = Math.max(
+                              1,
+                              Math.round(installmentNo || currentDetails.installmentNo || 1)
+                            );
+                            const dueText =
+                              dueDateText.trim() ||
+                              currentDetails.dueDateText ||
+                              currentDetails.firstDueDateText ||
+                              'วันที่ 2 ของเดือน';
+                            return (
+                              <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-sm bg-white text-xs">
+                                <div className="p-4 bg-[#BE123C] text-white">
+                                  <div className="text-[10px] font-bold text-[#FFE4E6]">
+                                    NEXT CAPITAL · แจ้งเกินกำหนดชำระ
+                                  </div>
+                                  <div className="text-[15px] font-bold text-white mt-1 leading-snug">
+                                    แจ้งเตือนค่างวดเกินกำหนดชำระ
+                                  </div>
+                                </div>
+
+                                <div className="p-4 bg-white space-y-2.5 text-xs tabular-nums">
+                                  <div className="rounded-xl p-3 text-center border border-[#FECDD3] bg-[#FFF1F2]">
+                                    <span className="text-[10.5px] font-bold text-[#9F1239] block">
+                                      ค่างวดเกินกำหนดชำระ · งวดที่ {inst} / {totalTermsVal}
+                                    </span>
+                                    <span className="text-[20px] font-extrabold text-[#BE123C] block mt-0.5 leading-tight">
+                                      ฿{monthlyVal} บาท
+                                    </span>
+                                    <span className="text-[11px] font-bold text-[#9F1239] block mt-0.5">
+                                      กำหนดชำระ: {dueText}
+                                    </span>
+                                    {overdueDays > 0 && (
+                                      <span className="text-[11px] font-extrabold text-[#BE123C] block mt-0.5">
+                                        เกินกำหนดชำระ: {overdueDays} วัน
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="border-t border-slate-100 pt-2 space-y-2">
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">ลูกค้า</span>
+                                      <span className="font-bold text-[#0F172A] text-right">
+                                        คุณ{customerName}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">รุ่นรถ</span>
+                                      <span className="font-bold text-[#1E293B] text-right">
+                                        {bikeModel}
+                                      </span>
+                                    </div>
+                                    {bikeModelCode && (
+                                      <div className="flex items-baseline justify-between gap-3">
+                                        <span className="text-[#64748B] shrink-0">รหัสรุ่น</span>
+                                        <span className="font-bold text-[#0F172A] text-right">
+                                          {bikeModelCode}
+                                        </span>
+                                      </div>
+                                    )}
+                                    {currentDetails.dealerName && (
+                                      <div className="flex items-baseline justify-between gap-3">
+                                        <span className="text-[#64748B] shrink-0">ร้านตัวแทน</span>
+                                        <span className="text-[#334155] text-right">
+                                          {currentDetails.dealerName}
+                                        </span>
+                                      </div>
+                                    )}
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">งวดที่ค้างชำระ</span>
+                                      <span className="font-bold text-[#BE123C] text-right">
+                                        งวดที่ {inst} / {totalTermsVal}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">กำหนดชำระเดิม</span>
+                                      <span className="font-bold text-[#1E293B] text-right">
+                                        {dueText}
+                                      </span>
+                                    </div>
+                                    {overdueDays > 0 && (
+                                      <div className="flex items-baseline justify-between gap-3">
+                                        <span className="text-[#64748B] shrink-0">เกินกำหนดชำระ</span>
+                                        <span className="font-bold text-[#BE123C] text-right">
+                                          {overdueDays} วัน
+                                        </span>
+                                      </div>
+                                    )}
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">ยอดค่างวดต่อเดือน</span>
+                                      <span className="font-bold text-[#0F172A] text-right">
+                                        {monthlyVal} บาท
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <div className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-[11px] text-[#334155] leading-relaxed">
+                                    รบกวนดำเนินการชำระยอดค่างวดโดยเร็ว และส่งสลิปการโอนกลับทางแชทนี้ได้เลยครับ หากชำระแล้วต้องขออภัยมา ณ ที่นี้
+                                  </div>
+
+                                  {trimmedNote && (
+                                    <div className="pt-2.5 mt-2.5 border-t border-slate-200 text-xs text-[#334155] leading-relaxed whitespace-pre-wrap">
+                                      {trimmedNote}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="px-3 py-3 text-center text-[10.5px] bg-[#FFF1F2] text-[#9F1239]">
+                                  {officerFooter || 'สอบถามยอดหรือส่งสลิปการโอน ติดต่อทางแชทนี้ได้ทันทีครับ'}
+                                </div>
+                              </div>
+                            );
+                          }
 
                           if (messageType === 'payment_reminder') {
                             const inst = Math.max(1, Math.round(installmentNo || currentDetails.installmentNo || 1));

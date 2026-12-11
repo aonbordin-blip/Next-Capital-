@@ -1,6 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -19,6 +20,7 @@ function excludeChatUploadsPlugin(): Plugin {
 
 export default defineConfig(() => {
   return {
+    cacheDir: path.join(os.tmpdir(), 'motolease-vite-cache'),
     plugins: [
       react(),
       tailwindcss(),

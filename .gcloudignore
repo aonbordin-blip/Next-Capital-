@@ -1,0 +1,6 @@
+.aistudio/
+.git/
+*.traineddata
+public/assets/aistudio/
+node_modules/.vite/
+node_modules/.vite-temp/

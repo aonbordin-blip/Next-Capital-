@@ -1950,8 +1950,86 @@ export const SavedCasesModal: React.FC<Props> = ({
             </div>
           ) : (
             <div className="space-y-3.5">
-              {groupedCases.map((group) => (
-                <div key={group.key} className="space-y-2">
+              {groupedCases.map((group) => {
+                const statusBuckets = (() => {
+                  if (statusFilter !== 'all') {
+                    return [
+                      {
+                        key: 'all_filtered' as const,
+                        showHeader: false,
+                        title: '',
+                        subLabel: '',
+                        items: group.items,
+                        tone: 'neutral' as const,
+                      },
+                    ];
+                  }
+
+                  const approvedItems = group.items.filter((c) => c.approvalStatus === 'approved');
+                  const pendingItems = group.items.filter(
+                    (c) => !c.approvalStatus || c.approvalStatus === 'pending'
+                  );
+                  const rejectedOnly = group.items.filter((c) => c.approvalStatus === 'rejected');
+                  const cancelledOnly = group.items.filter((c) => c.approvalStatus === 'cancelled');
+                  const rejectedCancelledItems = [...rejectedOnly, ...cancelledOnly];
+
+                  const buckets: {
+                    key: 'approved' | 'pending' | 'rejected_cancelled';
+                    showHeader: boolean;
+                    title: string;
+                    subLabel: string;
+                    items: SavedCaseRecord[];
+                    tone: 'emerald' | 'sky' | 'rose';
+                  }[] = [];
+
+                  if (approvedItems.length > 0) {
+                    const deliveredInGroup = approvedItems.filter(
+                      (c) => c.deliveryStatus === 'delivered'
+                    ).length;
+                    const pendingDeliveryInGroup = approvedItems.length - deliveredInGroup;
+                    const subParts: string[] = [];
+                    if (deliveredInGroup > 0) subParts.push(`รับรถแล้ว ${deliveredInGroup}`);
+                    if (pendingDeliveryInGroup > 0) subParts.push(`รอรับรถ ${pendingDeliveryInGroup}`);
+                    buckets.push({
+                      key: 'approved',
+                      showHeader: true,
+                      title: 'กลุ่มอนุมัติแล้ว',
+                      subLabel: subParts.join(' · '),
+                      items: approvedItems,
+                      tone: 'emerald',
+                    });
+                  }
+
+                  if (pendingItems.length > 0) {
+                    buckets.push({
+                      key: 'pending',
+                      showHeader: true,
+                      title: 'กลุ่มรอผลพิจารณา',
+                      subLabel: 'รอผลอนุมัติจากสินเชื่อ',
+                      items: pendingItems,
+                      tone: 'sky',
+                    });
+                  }
+
+                  if (rejectedCancelledItems.length > 0) {
+                    const subParts: string[] = [];
+                    if (rejectedOnly.length > 0) subParts.push(`ไม่อนุมัติ ${rejectedOnly.length}`);
+                    if (cancelledOnly.length > 0) subParts.push(`ยกเลิก ${cancelledOnly.length}`);
+                    buckets.push({
+                      key: 'rejected_cancelled',
+                      showHeader: true,
+                      title: 'กลุ่มไม่อนุมัติ / ยกเลิก',
+                      subLabel: subParts.join(' · '),
+                      items: rejectedCancelledItems,
+                      tone: 'rose',
+                    });
+                  }
+
+                  return buckets;
+                })();
+
+                return (
+                <div key={group.key} className="space-y-2.5">
                   {/* Sticky Month & Year Header Banner */}
                   <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-100/90 via-sky-50 to-white dark:from-sky-950/70 dark:via-slate-800/90 dark:to-slate-900 border border-sky-200/80 dark:border-slate-700/80 text-slate-800 dark:text-slate-100 shadow-2xs">
                     <div className="flex items-center gap-1.5">
@@ -1971,6 +2049,91 @@ export const SavedCasesModal: React.FC<Props> = ({
                       )}
                     </div>
                   </div>
+
+                  <div className="space-y-3">
+                    {statusBuckets.map((bucket) => (
+                      <div
+                        key={`${group.key}-${bucket.key}`}
+                        className={
+                          bucket.showHeader
+                            ? `rounded-2xl border p-2 sm:p-3 space-y-2.5 transition-colors ${
+                                bucket.tone === 'emerald'
+                                  ? 'border-emerald-200/85 dark:border-emerald-800/65 bg-emerald-50/40 dark:bg-emerald-950/20'
+                                  : bucket.tone === 'sky'
+                                  ? 'border-sky-200/85 dark:border-sky-800/65 bg-sky-50/40 dark:bg-sky-950/20'
+                                  : 'border-rose-200/85 dark:border-rose-800/65 bg-rose-50/40 dark:bg-rose-950/20'
+                              }`
+                            : 'space-y-2'
+                        }
+                      >
+                        {bucket.showHeader && (
+                          <div
+                            className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border shadow-2xs ${
+                              bucket.tone === 'emerald'
+                                ? 'bg-gradient-to-r from-emerald-500/12 via-emerald-50/85 to-white dark:from-emerald-900/40 dark:via-slate-900/85 dark:to-slate-900 border-emerald-200/85 dark:border-emerald-800/65'
+                                : bucket.tone === 'sky'
+                                ? 'bg-gradient-to-r from-sky-500/12 via-sky-50/85 to-white dark:from-sky-900/40 dark:via-slate-900/85 dark:to-slate-900 border-sky-200/85 dark:border-sky-800/65'
+                                : 'bg-gradient-to-r from-rose-500/12 via-rose-50/85 to-white dark:from-rose-900/40 dark:via-slate-900/85 dark:to-slate-900 border-rose-200/85 dark:border-rose-800/65'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <span
+                                className={`w-7 h-7 rounded-lg flex items-center justify-center text-white shadow-xs shrink-0 ${
+                                  bucket.tone === 'emerald'
+                                    ? 'bg-emerald-600'
+                                    : bucket.tone === 'sky'
+                                    ? 'bg-sky-600'
+                                    : 'bg-rose-600'
+                                }`}
+                              >
+                                {bucket.key === 'approved' ? (
+                                  <CheckCircle2 className="w-4 h-4" />
+                                ) : bucket.key === 'pending' ? (
+                                  <Clock className="w-4 h-4" />
+                                ) : (
+                                  <XCircle className="w-4 h-4" />
+                                )}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <MarqueeText
+                                  className={`text-xs sm:text-[13px] font-black tracking-tight ${
+                                    bucket.tone === 'emerald'
+                                      ? 'text-emerald-900 dark:text-emerald-200'
+                                      : bucket.tone === 'sky'
+                                      ? 'text-sky-900 dark:text-sky-200'
+                                      : 'text-rose-900 dark:text-rose-200'
+                                  }`}
+                                >
+                                  {bucket.title}
+                                </MarqueeText>
+                                {bucket.subLabel && (
+                                  <MarqueeText
+                                    className={`text-[10px] sm:text-[10.5px] font-semibold tabular-nums ${
+                                      bucket.tone === 'emerald'
+                                        ? 'text-emerald-700/90 dark:text-emerald-300/90'
+                                        : bucket.tone === 'sky'
+                                        ? 'text-sky-700/90 dark:text-sky-300/90'
+                                        : 'text-rose-700/90 dark:text-rose-300/90'
+                                    }`}
+                                  >
+                                    {bucket.subLabel}
+                                  </MarqueeText>
+                                )}
+                              </div>
+                            </div>
+                            <span
+                              className={`px-2.5 py-1 rounded-lg text-[10.5px] sm:text-[11px] font-extrabold text-white shadow-2xs shrink-0 tabular-nums whitespace-nowrap ${
+                                bucket.tone === 'emerald'
+                                  ? 'bg-emerald-600'
+                                  : bucket.tone === 'sky'
+                                  ? 'bg-sky-600'
+                                  : 'bg-rose-600'
+                              }`}
+                            >
+                              {bucket.items.length} รายการ
+                            </span>
+                          </div>
+                        )}
 
                   {/* Customer Records: TABLE VIEW (ตารางรายการเคสพร้อมคอลัมน์สถานะ) */}
                   {viewMode === 'table' && (
@@ -2001,7 +2164,7 @@ export const SavedCasesModal: React.FC<Props> = ({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-[11px] bg-white dark:bg-slate-900">
-                            {group.items.map((record, idx) => {
+                            {bucket.items.map((record, idx) => {
                               const isCurrentEditing = activeEditingId === record.id;
                               const isApproved = record.approvalStatus === 'approved';
                               const isDelivered = record.deliveryStatus === 'delivered';
@@ -2223,7 +2386,7 @@ export const SavedCasesModal: React.FC<Props> = ({
                           : 'divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 shadow-xs overflow-hidden'
                       }
                     >
-                      {group.items.map((record, listIdx) => {
+                      {bucket.items.map((record, listIdx) => {
                         const isCurrentEditing = activeEditingId === record.id;
                         const isApproved = record.approvalStatus === 'approved';
                         const isDelivered = record.deliveryStatus === 'delivered';
@@ -2475,7 +2638,7 @@ export const SavedCasesModal: React.FC<Props> = ({
                           : 'grid grid-cols-1 md:grid-cols-2 gap-3'
                       }
                     >
-                      {group.items.map((record, cardIdx) => {
+                      {bucket.items.map((record, cardIdx) => {
                         const isCurrentEditing = activeEditingId === record.id;
                         const isApproved = record.approvalStatus === 'approved';
                         const isDelivered = record.deliveryStatus === 'delivered';
@@ -2537,8 +2700,12 @@ export const SavedCasesModal: React.FC<Props> = ({
                       })}
                     </div>
                   )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
           </div>

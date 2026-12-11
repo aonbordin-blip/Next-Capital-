@@ -8,23 +8,35 @@ import express, {
   type Response,
 } from 'express';
 
-function resolveFirebaseProjectId(): string {
-  const fromEnv = (process.env.FIREBASE_PROJECT_ID || '').trim();
-  if (fromEnv) return fromEnv;
+import { getApp, getApps, initializeApp, type App as FirebaseAdminApp } from 'firebase-admin/app';
+import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+
+function resolveFirebaseConfigIds(): { projectId: string; firestoreDatabaseId?: string } {
+  const envProject = (process.env.FIREBASE_PROJECT_ID || '').trim();
+  const envDb = (process.env.FIRESTORE_DATABASE_ID || process.env.FIREBASE_DATABASE_ID || '').trim();
+  let fileProject = '';
+  let fileDb = '';
   try {
     const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
     const raw = fs.readFileSync(cfgPath, 'utf8');
-    const parsed = JSON.parse(raw) as { projectId?: unknown };
+    const parsed = JSON.parse(raw) as { projectId?: unknown; firestoreDatabaseId?: unknown };
     if (typeof parsed.projectId === 'string' && parsed.projectId.trim()) {
-      return parsed.projectId.trim();
+      fileProject = parsed.projectId.trim();
+    }
+    if (typeof parsed.firestoreDatabaseId === 'string' && parsed.firestoreDatabaseId.trim()) {
+      fileDb = parsed.firestoreDatabaseId.trim();
     }
   } catch {
     // fallback below
   }
-  return 'next-capital-28320';
+  return {
+    projectId: envProject || fileProject || 'next-capital-28320',
+    firestoreDatabaseId: envDb || fileDb || undefined,
+  };
 }
 
-const FIREBASE_PROJECT_ID = resolveFirebaseProjectId();
+const { projectId: FIREBASE_PROJECT_ID, firestoreDatabaseId: FIRESTORE_DATABASE_ID } =
+  resolveFirebaseConfigIds();
 const GOOGLE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 const LINE_API_BASE = 'https://api.line.me/v2/bot';
@@ -49,6 +61,7 @@ export interface LineOaContactRecord {
 
 export type LineNotifyType =
   | 'payment_reminder'
+  | 'overdue_notice'
   | 'approval'
   | 'rejection'
   | 'delivery'
@@ -90,6 +103,7 @@ export interface LineNotifyDetails {
   deliveryDateText?: string;
   firstDueDateText?: string;
   isOverdue?: boolean;
+  overdueDays?: number;
   officerName?: string;
   officerPhone?: string;
   docNumber?: string;
@@ -182,8 +196,13 @@ function formatBahtDecimal(val?: unknown): string {
 }
 
 // ============================================================================
-// Persistent Confined Contact Store (.data/line-contacts.json)
+// Persistent Store: Firebase Admin Firestore + Confined Local Cache (.data)
 // ============================================================================
+
+export type CloudDbStatus = 'unknown' | 'connected' | 'permission_denied' | 'error' | 'unavailable';
+
+const FIRESTORE_CONTACTS_COLLECTION = 'line_oa_contacts';
+const FIRESTORE_DELETED_COLLECTION = 'line_oa_deleted';
 
 let contactsLoaded = false;
 let contactsCache: LineOaContactRecord[] = [];
@@ -191,7 +210,108 @@ let deletedLoaded = false;
 let deletedMapCache: Record<string, number> = {};
 let followersApiSupportedCache: boolean | null = null;
 let followersAutoSyncedOnBoot = false;
+let lastWebhookReceivedAt: number | null = null;
+let webhookReceivedCount = 0;
+let lastWebhookError: string | null = null;
 let writeQueue: Promise<void> = Promise.resolve();
+
+let adminFirestoreInstance: Firestore | null = null;
+let adminFirestoreInitAttempted = false;
+let cloudDbStatus: CloudDbStatus = 'unknown';
+let cloudDbProbeAt = 0;
+let loggedPermissionWarning = false;
+
+function getAdminFirestore(): Firestore | null {
+  if (adminFirestoreInstance) return adminFirestoreInstance;
+  if (adminFirestoreInitAttempted) return null;
+  adminFirestoreInitAttempted = true;
+  try {
+    const app: FirebaseAdminApp = getApps().length
+      ? getApp()
+      : initializeApp({ projectId: FIREBASE_PROJECT_ID });
+    adminFirestoreInstance =
+      FIRESTORE_DATABASE_ID && FIRESTORE_DATABASE_ID !== '(default)'
+        ? getFirestore(app, FIRESTORE_DATABASE_ID)
+        : getFirestore(app);
+    return adminFirestoreInstance;
+  } catch (err) {
+    cloudDbStatus = 'unavailable';
+    console.warn(
+      '[line-firestore] Admin SDK init unavailable:',
+      err instanceof Error ? err.message : err
+    );
+    return null;
+  }
+}
+
+function isFirestorePermissionDenied(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = (err as { code?: unknown }).code;
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    code === 7 ||
+    code === '7' ||
+    code === 'permission-denied' ||
+    code === 'PERMISSION_DENIED' ||
+    /PERMISSION_DENIED|Missing or insufficient permissions/i.test(msg)
+  );
+}
+
+function markFirestoreSuccess(): void {
+  cloudDbStatus = 'connected';
+  cloudDbProbeAt = Date.now();
+  loggedPermissionWarning = false;
+}
+
+function markFirestoreFailure(err: unknown, context: string): void {
+  cloudDbProbeAt = Date.now();
+  if (isFirestorePermissionDenied(err)) {
+    cloudDbStatus = 'permission_denied';
+    if (!loggedPermissionWarning) {
+      loggedPermissionWarning = true;
+      console.warn(
+        `[line-firestore] Permission denied during ${context}; grant roles/datastore.user to enable persistent cloud webhook storage.`
+      );
+    }
+    return;
+  }
+  cloudDbStatus = 'error';
+  console.warn(
+    `[line-firestore] Error during ${context}:`,
+    err instanceof Error ? err.message : err
+  );
+}
+
+async function probeCloudDbStatusIfNeeded(): Promise<CloudDbStatus> {
+  const db = getAdminFirestore();
+  if (!db) return cloudDbStatus;
+  const now = Date.now();
+  if (cloudDbStatus === 'connected') return cloudDbStatus;
+  if (cloudDbStatus !== 'unknown' && now - cloudDbProbeAt < 10000) {
+    return cloudDbStatus;
+  }
+  try {
+    await db.collection(FIRESTORE_CONTACTS_COLLECTION).limit(1).get();
+    markFirestoreSuccess();
+  } catch (err) {
+    markFirestoreFailure(err, 'status probe');
+  }
+  return cloudDbStatus;
+}
+
+function toFirestoreContactDoc(record: LineOaContactRecord): Record<string, unknown> {
+  return {
+    userId: record.userId,
+    displayName: record.displayName,
+    ...(record.pictureUrl ? { pictureUrl: record.pictureUrl } : {}),
+    ...(record.statusMessage ? { statusMessage: record.statusMessage } : {}),
+    ...(record.lastMessageText ? { lastMessageText: record.lastMessageText } : {}),
+    lastEventType: record.lastEventType,
+    lastInteractionAt: record.lastInteractionAt,
+    isFollowing: record.isFollowing,
+    updatedAt: Date.now(),
+  };
+}
 
 function ensureConfinedDataPath(targetFile: string): string {
   const resolved = path.resolve(targetFile);
@@ -482,23 +602,206 @@ function mergeTwoContacts(a: LineOaContactRecord, b: LineOaContactRecord): LineO
   };
 }
 
+async function saveContactToFirestore(
+  record: LineOaContactRecord,
+  clearDeleted = false
+): Promise<void> {
+  const db = getAdminFirestore();
+  if (!db) return;
+  try {
+    const ops: Promise<unknown>[] = [
+      db
+        .collection(FIRESTORE_CONTACTS_COLLECTION)
+        .doc(record.userId)
+        .set(toFirestoreContactDoc(record)),
+    ];
+    if (clearDeleted) {
+      ops.push(
+        db
+          .collection(FIRESTORE_DELETED_COLLECTION)
+          .doc(record.userId)
+          .delete()
+          .catch(() => {})
+      );
+    }
+    await Promise.all(ops);
+    markFirestoreSuccess();
+  } catch (err) {
+    markFirestoreFailure(err, 'saveContactToFirestore');
+  }
+}
+
+async function readSingleContactStateFromFirestore(
+  userId: string
+): Promise<{ contact: LineOaContactRecord | null; deletedAt: number }> {
+  const db = getAdminFirestore();
+  if (!db) return { contact: null, deletedAt: 0 };
+  try {
+    const [contactSnap, deletedSnap] = await Promise.all([
+      db.collection(FIRESTORE_CONTACTS_COLLECTION).doc(userId).get(),
+      db.collection(FIRESTORE_DELETED_COLLECTION).doc(userId).get(),
+    ]);
+    markFirestoreSuccess();
+    const contact = contactSnap.exists
+      ? sanitizeContactInput({ ...(contactSnap.data() || {}), userId })
+      : null;
+    const rawDel = deletedSnap.exists ? deletedSnap.data()?.deletedAt : 0;
+    const deletedAt =
+      typeof rawDel === 'number' && Number.isFinite(rawDel) && rawDel > 0
+        ? Math.round(rawDel)
+        : 0;
+    return { contact, deletedAt };
+  } catch (err) {
+    markFirestoreFailure(err, 'readSingleContactStateFromFirestore');
+    return { contact: null, deletedAt: 0 };
+  }
+}
+
+async function syncAllFromFirestore(): Promise<boolean> {
+  const db = getAdminFirestore();
+  if (!db) return false;
+  try {
+    const [contactsSnap, deletedSnap] = await Promise.all([
+      db.collection(FIRESTORE_CONTACTS_COLLECTION).limit(500).get(),
+      db.collection(FIRESTORE_DELETED_COLLECTION).limit(500).get(),
+    ]);
+    markFirestoreSuccess();
+
+    const localContacts = await loadContactsOnce();
+    const localDeleted = await loadDeletedOnce();
+
+    const cloudDeleted: Record<string, number> = {};
+    for (const docSnap of deletedSnap.docs) {
+      const uid = docSnap.id;
+      const ts = docSnap.data()?.deletedAt;
+      if (isValidLineUserId(uid) && typeof ts === 'number' && Number.isFinite(ts) && ts > 0) {
+        cloudDeleted[uid.trim()] = Math.round(ts);
+      }
+    }
+
+    const mergedDeleted: Record<string, number> = { ...localDeleted };
+    for (const [uid, ts] of Object.entries(cloudDeleted)) {
+      mergedDeleted[uid] = Math.max(mergedDeleted[uid] || 0, ts);
+    }
+
+    const byId = new Map<string, LineOaContactRecord>();
+    for (const c of localContacts) {
+      byId.set(c.userId, c);
+    }
+    for (const docSnap of contactsSnap.docs) {
+      const parsed = sanitizeContactInput({ ...(docSnap.data() || {}), userId: docSnap.id });
+      if (!parsed) continue;
+      const prev = byId.get(parsed.userId);
+      byId.set(parsed.userId, prev ? mergeTwoContacts(prev, parsed) : parsed);
+    }
+
+    const nextList: LineOaContactRecord[] = [];
+    for (const c of byId.values()) {
+      const deletedAt = mergedDeleted[c.userId] || 0;
+      if (deletedAt > 0 && c.lastInteractionAt <= deletedAt) {
+        continue;
+      }
+      if (deletedAt > 0 && c.lastInteractionAt > deletedAt) {
+        delete mergedDeleted[c.userId];
+      }
+      nextList.push(c);
+    }
+
+    contactsCache = nextList
+      .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
+      .slice(0, 500);
+    deletedMapCache = sanitizeDeletedMapInput(mergedDeleted);
+
+    await Promise.all([
+      saveContactsAtomic(contactsCache).catch(() => {}),
+      saveDeletedAtomic(deletedMapCache).catch(() => {}),
+    ]);
+    return true;
+  } catch (err) {
+    markFirestoreFailure(err, 'syncAllFromFirestore');
+    return false;
+  }
+}
+
+async function persistBatchToFirestore(params: {
+  upsertContacts: LineOaContactRecord[];
+  upsertDeleted: Array<[string, number]>;
+  deleteContactIds: string[];
+  clearDeletedIds: string[];
+}): Promise<void> {
+  const db = getAdminFirestore();
+  if (!db) return;
+
+  type BatchOp = (batch: FirebaseFirestore.WriteBatch) => void;
+  const ops: BatchOp[] = [];
+  const now = Date.now();
+
+  for (const contact of params.upsertContacts) {
+    const ref = db.collection(FIRESTORE_CONTACTS_COLLECTION).doc(contact.userId);
+    ops.push((batch) => batch.set(ref, toFirestoreContactDoc(contact)));
+  }
+  for (const [uid, deletedAt] of params.upsertDeleted) {
+    const ref = db.collection(FIRESTORE_DELETED_COLLECTION).doc(uid);
+    ops.push((batch) => batch.set(ref, { userId: uid, deletedAt, updatedAt: now }));
+  }
+  for (const uid of params.deleteContactIds) {
+    const ref = db.collection(FIRESTORE_CONTACTS_COLLECTION).doc(uid);
+    ops.push((batch) => batch.delete(ref));
+  }
+  for (const uid of params.clearDeletedIds) {
+    const ref = db.collection(FIRESTORE_DELETED_COLLECTION).doc(uid);
+    ops.push((batch) => batch.delete(ref));
+  }
+
+  if (ops.length === 0) return;
+
+  try {
+    const CHUNK = 400;
+    for (let i = 0; i < ops.length; i += CHUNK) {
+      const batch = db.batch();
+      for (const apply of ops.slice(i, i + CHUNK)) {
+        apply(batch);
+      }
+      await batch.commit();
+    }
+    markFirestoreSuccess();
+  } catch (err) {
+    markFirestoreFailure(err, 'persistBatchToFirestore');
+  }
+}
+
 async function upsertContact(record: LineOaContactRecord): Promise<LineOaContactRecord[]> {
   writeQueue = writeQueue.then(async () => {
     const existing = await loadContactsOnce();
     const deletedMap = await loadDeletedOnce();
-    const prev = existing.find((c) => c.userId === record.userId);
+    let prev = existing.find((c) => c.userId === record.userId);
+    let knownDeletedAt = deletedMap[record.userId] || 0;
+
+    if (!prev) {
+      const cloudState = await readSingleContactStateFromFirestore(record.userId);
+      if (cloudState.contact) {
+        prev = cloudState.contact;
+      }
+      if (cloudState.deletedAt > knownDeletedAt) {
+        knownDeletedAt = cloudState.deletedAt;
+      }
+    }
+
     const merged: LineOaContactRecord = prev ? mergeTwoContacts(prev, record) : record;
+    let clearedDeletion = false;
     // If customer interacted again after being deleted, clear deletion flag
-    if (deletedMap[record.userId] && merged.lastInteractionAt > deletedMap[record.userId]) {
+    if (knownDeletedAt > 0 && merged.lastInteractionAt > knownDeletedAt) {
       delete deletedMap[record.userId];
       deletedMapCache = deletedMap;
+      clearedDeletion = true;
       await saveDeletedAtomic(deletedMapCache).catch(() => {});
     }
     const filtered = existing.filter((c) => c.userId !== record.userId);
     contactsCache = [merged, ...filtered]
       .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
       .slice(0, 500);
-    await saveContactsAtomic(contactsCache);
+    await saveContactsAtomic(contactsCache).catch(() => {});
+    await saveContactToFirestore(merged, clearedDeletion);
   });
   await writeQueue;
   return contactsCache;
@@ -509,9 +812,11 @@ async function mergeContactsBatch(
   incomingDeleted?: Record<string, number>
 ): Promise<{ contacts: LineOaContactRecord[]; deletedIds: Record<string, number> }> {
   writeQueue = writeQueue.then(async () => {
+    await syncAllFromFirestore();
     const existing = await loadContactsOnce();
     const existingDeleted = await loadDeletedOnce();
 
+    const prevById = new Map<string, LineOaContactRecord>(existing.map((c) => [c.userId, c]));
     const nextDeleted: Record<string, number> = { ...existingDeleted };
     if (incomingDeleted) {
       for (const [uid, ts] of Object.entries(incomingDeleted)) {
@@ -531,25 +836,51 @@ async function mergeContactsBatch(
     }
 
     const nextList: LineOaContactRecord[] = [];
+    const upsertContacts: LineOaContactRecord[] = [];
+    const deleteContactIds: string[] = [];
+    const clearDeletedIds: string[] = [];
+
     for (const c of byId.values()) {
       const deletedAt = nextDeleted[c.userId] || 0;
       if (deletedAt > 0 && c.lastInteractionAt <= deletedAt) {
+        if (prevById.has(c.userId)) {
+          deleteContactIds.push(c.userId);
+        }
         continue;
       }
       if (deletedAt > 0 && c.lastInteractionAt > deletedAt) {
         delete nextDeleted[c.userId];
+        clearDeletedIds.push(c.userId);
       }
       nextList.push(c);
+      const prev = prevById.get(c.userId);
+      if (!prev || JSON.stringify(prev) !== JSON.stringify(c)) {
+        upsertContacts.push(c);
+      }
+    }
+
+    const sanitizedDeleted = sanitizeDeletedMapInput(nextDeleted);
+    const upsertDeleted: Array<[string, number]> = [];
+    for (const [uid, ts] of Object.entries(sanitizedDeleted)) {
+      if ((existingDeleted[uid] || 0) !== ts) {
+        upsertDeleted.push([uid, ts]);
+      }
     }
 
     contactsCache = nextList
       .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
       .slice(0, 500);
-    deletedMapCache = sanitizeDeletedMapInput(nextDeleted);
+    deletedMapCache = sanitizedDeleted;
 
     await Promise.all([
-      saveContactsAtomic(contactsCache),
-      saveDeletedAtomic(deletedMapCache),
+      saveContactsAtomic(contactsCache).catch(() => {}),
+      saveDeletedAtomic(deletedMapCache).catch(() => {}),
+      persistBatchToFirestore({
+        upsertContacts,
+        upsertDeleted,
+        deleteContactIds,
+        clearDeletedIds,
+      }),
     ]);
   });
   await writeQueue;
@@ -560,12 +891,19 @@ async function deleteContactById(userId: string): Promise<LineOaContactRecord[]>
   writeQueue = writeQueue.then(async () => {
     const existing = await loadContactsOnce();
     const deletedMap = await loadDeletedOnce();
-    deletedMap[userId] = Date.now();
+    const deletedAt = Date.now();
+    deletedMap[userId] = deletedAt;
     deletedMapCache = sanitizeDeletedMapInput(deletedMap);
     contactsCache = existing.filter((c) => c.userId !== userId);
     await Promise.all([
-      saveContactsAtomic(contactsCache),
-      saveDeletedAtomic(deletedMapCache),
+      saveContactsAtomic(contactsCache).catch(() => {}),
+      saveDeletedAtomic(deletedMapCache).catch(() => {}),
+      persistBatchToFirestore({
+        upsertContacts: [],
+        upsertDeleted: [[userId, deletedAt]],
+        deleteContactIds: [userId],
+        clearDeletedIds: [],
+      }),
     ]);
   });
   await writeQueue;
@@ -826,8 +1164,34 @@ function buildLineMessagesPayload(params: {
     const reasonText = cleanText(details.rejectionReason, 600);
     const isPendingRejection =
       messageType === 'rejection' && resolveRejectionOutcome(details) === 'pending';
+    const instNoFallback =
+      typeof details.installmentNo === 'number' && Number.isFinite(details.installmentNo)
+        ? Math.max(1, Math.round(details.installmentNo))
+        : 1;
+    const totalTermsFallback =
+      typeof details.totalTerms === 'number' && Number.isFinite(details.totalTerms)
+        ? Math.max(1, Math.round(details.totalTerms))
+        : 36;
+    const dueDateFallback =
+      cleanSingleLine(details.dueDateText, 80) ||
+      cleanSingleLine(details.firstDueDateText, 80) ||
+      'วันที่ 2 ของเดือน';
+    const overdueDaysFallback =
+      typeof details.overdueDays === 'number' && Number.isFinite(details.overdueDays) && details.overdueDays > 0
+        ? Math.round(details.overdueDays)
+        : 0;
     const defaultFallback =
-      messageType === 'rejection'
+      messageType === 'overdue_notice'
+        ? [
+            `เรียนคุณ${customerName} ขอแจ้งเตือนค่างวดรถจักรยานยนต์เกินกำหนดชำระครับ`,
+            `• รุ่นรถ: ${bikeDisplay}`,
+            `• งวดที่ค้างชำระ: งวดที่ ${instNoFallback}/${totalTermsFallback}`,
+            `• กำหนดชำระเดิม: ${dueDateFallback}`,
+            ...(overdueDaysFallback > 0 ? [`• เกินกำหนดชำระ: ${overdueDaysFallback} วัน`] : []),
+            `• ยอดชำระค่างวด: ${monthlyStr} บาท`,
+            `รบกวนดำเนินการชำระยอดค่างวดดังกล่าวโดยเร็ว และส่งสลิปยืนยันการชำระกลับทางแชทนี้ได้เลยครับ ขอบคุณครับ`,
+          ].join('\n')
+        : messageType === 'rejection'
         ? isPendingRejection
           ? `เรียนคุณ${customerName} ขอแจ้งผลการพิจารณาสินเชื่อรถจักรยานยนต์ ${bikeDisplay} ขณะนี้อยู่ระหว่างรอการพิจารณาเพิ่มเติมครับ${
               reasonText ? `\nเงื่อนไข/แนวทาง: ${reasonText}` : ''
@@ -841,6 +1205,190 @@ function buildLineMessagesPayload(params: {
       {
         type: 'text',
         text: fallbackText.slice(0, 4500),
+      },
+    ];
+  }
+
+  if (messageType === 'overdue_notice') {
+    const instNo =
+      typeof details.installmentNo === 'number' && Number.isFinite(details.installmentNo)
+        ? Math.max(1, Math.round(details.installmentNo))
+        : 1;
+    const totalTerms =
+      typeof details.totalTerms === 'number' && Number.isFinite(details.totalTerms)
+        ? Math.max(1, Math.round(details.totalTerms))
+        : 36;
+    const dueDateText =
+      cleanSingleLine(details.dueDateText, 80) ||
+      cleanSingleLine(details.firstDueDateText, 80) ||
+      'วันที่ 2 ของเดือน';
+    const overdueDaysVal =
+      typeof details.overdueDays === 'number' && Number.isFinite(details.overdueDays) && details.overdueDays > 0
+        ? Math.round(details.overdueDays)
+        : 0;
+    const altText = `⚠️ แจ้งเกินกำหนดชำระ: คุณ${customerName} (${bikeDisplay}) งวดที่ ${instNo}/${totalTerms} กำหนด ${dueDateText}${overdueDaysVal > 0 ? ` เกินกำหนด ${overdueDaysVal} วัน` : ''} ยอด ${monthlyStr} บาท`;
+
+    const rows: Array<Record<string, unknown>> = [
+      {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#FFF1F2',
+        borderColor: '#FECDD3',
+        borderWidth: '1px',
+        cornerRadius: '12px',
+        paddingAll: '12px',
+        contents: [
+          {
+            type: 'text',
+            text: `ค่างวดเกินกำหนดชำระ · งวดที่ ${instNo} / ${totalTerms}`,
+            size: 'xs',
+            weight: 'bold',
+            color: '#9F1239',
+            align: 'center',
+          },
+          {
+            type: 'text',
+            text: `฿${monthlyStr} บาท`,
+            size: 'xl',
+            weight: 'bold',
+            color: '#BE123C',
+            align: 'center',
+            margin: 'xs',
+          },
+          {
+            type: 'text',
+            text: `กำหนดชำระ: ${dueDateText}`,
+            size: 'xs',
+            weight: 'bold',
+            color: '#9F1239',
+            align: 'center',
+            wrap: true,
+            margin: 'xs',
+          },
+          ...(overdueDaysVal > 0
+            ? [
+                {
+                  type: 'text',
+                  text: `เกินกำหนดชำระ: ${overdueDaysVal} วัน`,
+                  size: 'xs',
+                  weight: 'bold',
+                  color: '#BE123C',
+                  align: 'center',
+                  wrap: true,
+                  margin: 'xs',
+                },
+              ]
+            : []),
+        ],
+      },
+      {
+        type: 'separator',
+        margin: 'md',
+      },
+      buildLineFlexRow('ลูกค้า', `คุณ${customerName}`, '#0F172A', true),
+      buildLineFlexRow('รุ่นรถ', bikeModel, '#1E293B', true),
+      ...(bikeModelCode ? [buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true)] : []),
+      ...(dealerName ? [buildLineFlexRow('ร้านตัวแทน', dealerName, '#334155')] : []),
+      buildLineFlexRow('งวดที่ค้างชำระ', `งวดที่ ${instNo} / ${totalTerms}`, '#BE123C', true),
+      buildLineFlexRow('กำหนดชำระเดิม', dueDateText, '#1E293B', true),
+      ...(overdueDaysVal > 0
+        ? [buildLineFlexRow('เกินกำหนดชำระ', `${overdueDaysVal} วัน`, '#BE123C', true)]
+        : []),
+      buildLineFlexRow('ยอดค่างวดต่อเดือน', `${monthlyStr} บาท`, '#0F172A', true),
+      {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#F8FAFC',
+        borderColor: '#E2E8F0',
+        borderWidth: '1px',
+        cornerRadius: '10px',
+        paddingAll: '10px',
+        margin: 'md',
+        contents: [
+          {
+            type: 'text',
+            text: 'รบกวนดำเนินการชำระยอดค่างวดโดยเร็ว และส่งสลิปการโอนกลับทางแชทนี้ได้เลยครับ หากชำระแล้วต้องขออภัยมา ณ ที่นี้',
+            size: 'xs',
+            color: '#334155',
+            wrap: true,
+          },
+        ],
+      },
+    ];
+
+    if (customText) {
+      rows.push({
+        type: 'separator',
+        margin: 'md',
+      });
+      rows.push({
+        type: 'text',
+        text: customText.slice(0, 1200),
+        size: 'xs',
+        color: '#334155',
+        wrap: true,
+        margin: 'md',
+      });
+    }
+
+    const footerLine = officerName
+      ? `เจ้าหน้าที่ผู้ดูแล: ${officerName}${officerPhone ? ` (${officerPhone})` : ''}`
+      : 'สอบถามยอดหรือส่งสลิปการโอน ติดต่อทางแชทนี้ได้ทันทีครับ';
+
+    return [
+      {
+        type: 'flex',
+        altText: altText.slice(0, 390),
+        contents: {
+          type: 'bubble',
+          size: 'mega',
+          header: {
+            type: 'box',
+            layout: 'vertical',
+            backgroundColor: '#BE123C',
+            paddingAll: '16px',
+            contents: [
+              {
+                type: 'text',
+                text: 'NEXT CAPITAL · แจ้งเกินกำหนดชำระ',
+                color: '#FFE4E6',
+                size: 'xxs',
+                weight: 'bold',
+              },
+              {
+                type: 'text',
+                text: 'แจ้งเตือนค่างวดเกินกำหนดชำระ',
+                color: '#FFFFFF',
+                size: 'md',
+                weight: 'bold',
+                margin: 'xs',
+              },
+            ],
+          },
+          body: {
+            type: 'box',
+            layout: 'vertical',
+            spacing: 'sm',
+            paddingAll: '16px',
+            contents: rows,
+          },
+          footer: {
+            type: 'box',
+            layout: 'vertical',
+            paddingAll: '12px',
+            backgroundColor: '#FFF1F2',
+            contents: [
+              {
+                type: 'text',
+                text: footerLine,
+                size: 'xxs',
+                color: '#9F1239',
+                align: 'center',
+                wrap: true,
+              },
+            ],
+          },
+        },
       },
     ];
   }
@@ -2058,6 +2606,7 @@ export function registerLineWebhookRoute(app: Express): void {
         const sigBuf = Buffer.from(signature, 'utf8');
         const expectedBuf = Buffer.from(expectedSig, 'utf8');
         if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+          lastWebhookError = 'ลายเซ็น LINE Signature ไม่ตรงกับ LINE_CHANNEL_SECRET';
           res.status(401).json({ ok: false, error: 'Invalid LINE signature' });
           return;
         }
@@ -2067,6 +2616,7 @@ export function registerLineWebhookRoute(app: Express): void {
           try {
             payload = JSON.parse(rawBuf.toString('utf8')) as { events?: unknown[] };
           } catch {
+            lastWebhookError = 'ข้อมูล JSON จาก LINE Webhook ไม่ถูกต้อง';
             res.status(400).json({ ok: false, error: 'Invalid JSON payload' });
             return;
           }
@@ -2074,6 +2624,8 @@ export function registerLineWebhookRoute(app: Express): void {
 
         const events = Array.isArray(payload.events) ? payload.events : [];
         let processed = 0;
+        lastWebhookReceivedAt = Date.now();
+        lastWebhookError = null;
 
         for (const rawEvent of events) {
           if (!rawEvent || typeof rawEvent !== 'object') continue;
@@ -2105,10 +2657,12 @@ export function registerLineWebhookRoute(app: Express): void {
             continue;
           }
 
-          if (ev.type === 'follow' || ev.type === 'message') {
+          if (ev.type === 'follow' || ev.type === 'message' || ev.type === 'postback') {
             const profile = await fetchLineUserProfile(userId, token);
             let msgSummary = 'เพิ่มเพื่อน LINE OA';
-            if (ev.type === 'message') {
+            if (ev.type === 'postback') {
+              msgSummary = '[กดเมนู / ปุ่มโต้ตอบ LINE OA]';
+            } else if (ev.type === 'message') {
               const mType = typeof ev.message?.type === 'string' ? ev.message.type : 'message';
               if (mType === 'text') {
                 msgSummary = cleanSingleLine(ev.message?.text, 240) || '[ข้อความ]';
@@ -2139,8 +2693,13 @@ export function registerLineWebhookRoute(app: Express): void {
           }
         }
 
+        if (processed > 0) {
+          webhookReceivedCount += processed;
+        }
+        console.log(`[line-webhook] Received ${events.length} event(s), processed=${processed}`);
         res.json({ ok: true, processed });
       } catch (err) {
+        lastWebhookError = 'เกิดข้อผิดพลาดในการประมวลผล Webhook';
         console.error('[line-webhook] Error:', err instanceof Error ? err.message : err);
         res.status(500).json({ ok: false, error: 'Webhook processing error' });
       }
@@ -2180,6 +2739,11 @@ export function registerLineApiRoutes(app: Express): void {
       }
     }
 
+    let dbStatus: CloudDbStatus | undefined = undefined;
+    if (authChecked && isAdmin) {
+      dbStatus = await probeCloudDbStatusIfNeeded();
+    }
+
     res.json({
       ok: true,
       hasToken: Boolean(token),
@@ -2187,6 +2751,14 @@ export function registerLineApiRoutes(app: Express): void {
       configured: Boolean(token && secret),
       webhookPath: '/api/line/webhook',
       ...(authChecked ? { authChecked: true, isAdmin } : {}),
+      ...(authChecked && isAdmin
+        ? {
+            lastWebhookReceivedAt,
+            webhookReceivedCount,
+            lastWebhookError,
+            cloudDbStatus: dbStatus,
+          }
+        : {}),
     });
   });
 
@@ -2329,6 +2901,9 @@ export function registerLineApiRoutes(app: Express): void {
 
   app.get('/api/line/contacts', lineAdminRateLimit, requireVerifiedFirebaseUser, async (_req, res) => {
     try {
+      await (writeQueue = writeQueue.then(async () => {
+        await syncAllFromFirestore();
+      }));
       let contacts = await loadContactsOnce();
       const deletedIds = await loadDeletedOnce();
       const { token } = getLineSecrets();
@@ -2344,6 +2919,7 @@ export function registerLineApiRoutes(app: Express): void {
         contacts: [...contacts].sort((a, b) => b.lastInteractionAt - a.lastInteractionAt),
         deletedIds,
         followersApiSupported: followersApiSupportedCache,
+        cloudDbStatus,
       });
     } catch (err) {
       console.error('[line-contacts] Read error:', err instanceof Error ? err.message : err);
@@ -2576,6 +3152,7 @@ async function pushLineMessagesToUser(
       const userId = body.lineUserId.trim();
       const messageType: LineNotifyType =
         body.messageType === 'payment_reminder' ||
+        body.messageType === 'overdue_notice' ||
         body.messageType === 'approval' ||
         body.messageType === 'rejection' ||
         body.messageType === 'delivery' ||
@@ -2702,6 +3279,7 @@ async function pushLineMessagesToUser(
 
         const messageType: LineNotifyType =
           item.messageType === 'payment_reminder' ||
+          item.messageType === 'overdue_notice' ||
           item.messageType === 'approval' ||
           item.messageType === 'rejection' ||
           item.messageType === 'delivery' ||

@@ -22,6 +22,7 @@ import { syncLineContactsWithRtdb } from './cloudSync';
 
 export type LineNotifyType =
   | 'payment_reminder'
+  | 'overdue_notice'
   | 'approval'
   | 'rejection'
   | 'delivery'
@@ -38,6 +39,10 @@ export interface LineOaStatus {
   webhookPath: string;
   authChecked?: boolean;
   isAdmin?: boolean;
+  lastWebhookReceivedAt?: number | null;
+  webhookReceivedCount?: number;
+  lastWebhookError?: string | null;
+  cloudDbStatus?: 'unknown' | 'connected' | 'permission_denied' | 'error' | 'unavailable';
 }
 
 export interface LineOaContactRecord {
@@ -84,6 +89,7 @@ export interface LineNotifyDetails {
   deliveryDateText?: string;
   firstDueDateText?: string;
   isOverdue?: boolean;
+  overdueDays?: number;
   officerName?: string;
   officerPhone?: string;
   docNumber?: string;
@@ -346,6 +352,24 @@ export function buildDefaultLineMessageText(
       return `สวัสดีคุณ${name} แจ้งเตือนค่างวดรถจักรยานยนต์ ${bike}${codePart} งวดที่ ${instNo}/${totalTerms} (ครบกำหนด ${dueText}) ยอดชำระ ${monthly} บาท หากชำระแล้วสามารถส่งสลิปทางแชทนี้ได้เลยครับ`;
     }
     return `สวัสดีคุณ${name} แจ้งเตือนกำหนดชำระค่างวดรถจักรยานยนต์ ${bike}${codePart} งวดที่ ${instNo}/${totalTerms} ครบกำหนดวันที่ ${dueText} ยอดชำระ ${monthly} บาท ขอบคุณครับ`;
+  }
+
+  if (messageType === 'overdue_notice') {
+    const instNo = details.installmentNo || 1;
+    const dueText = details.dueDateText || details.firstDueDateText || 'วันที่ 2 ของเดือน';
+    const overdueDaysVal =
+      typeof details.overdueDays === 'number' && Number.isFinite(details.overdueDays) && details.overdueDays > 0
+        ? Math.round(details.overdueDays)
+        : 0;
+    return [
+      `เรียนคุณ${name} ขอแจ้งเตือนค่างวดรถจักรยานยนต์เกินกำหนดชำระครับ`,
+      `• รุ่นรถ: ${bike}${codePart}`,
+      `• งวดที่ค้างชำระ: งวดที่ ${instNo}/${totalTerms}`,
+      `• กำหนดชำระเดิม: ${dueText}`,
+      ...(overdueDaysVal > 0 ? [`• เกินกำหนดชำระ: ${overdueDaysVal} วัน`] : []),
+      `• ยอดชำระค่างวด: ${monthly} บาท`,
+      `รบกวนดำเนินการชำระยอดค่างวดดังกล่าวโดยเร็ว และส่งสลิปยืนยันการชำระกลับทางแชทนี้ได้เลยครับ หากชำระแล้วต้องขออภัยและรบกวนส่งหลักฐานเพื่ออัปเดตยอด ขอบคุณครับ`,
+    ].join('\n');
   }
 
   if (messageType === 'approval') {

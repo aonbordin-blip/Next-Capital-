@@ -450,5 +450,14 @@ service cloud.firestore {
           && existing().ownerUid == request.auth.uid;
       }
     }
+
+    // Server-managed LINE OA webhook collections (Firebase Admin SDK only; client SDK access always denied)
+    match /line_oa_contacts/{lineUserId} {
+      allow read, write: if false;
+    }
+
+    match /line_oa_deleted/{lineUserId} {
+      allow read, write: if false;
+    }
   }
 }

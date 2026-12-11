@@ -352,7 +352,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         try {
           const st = await fetchLineOaStatus();
           if (cancelled) return;
-          isEligibleAdmin = Boolean(st.configured && st.isAdmin);
+          if (st.authChecked) {
+            isEligibleAdmin = Boolean(st.configured && st.isAdmin);
+          } else {
+            return;
+          }
         } catch {
           return;
         }

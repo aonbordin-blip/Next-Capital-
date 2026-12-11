@@ -306,6 +306,66 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "LineOaContact": {
+      "title": "LineOaContact",
+      "description": "LINE Official Account customer contact captured via HMAC-verified server webhook or admin sync (server Admin SDK only).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "pattern": "^U[0-9a-fA-F]{32}$",
+          "description": "LINE userId"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "pictureUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "statusMessage": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "lastMessageText": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "lastEventType": {
+          "type": "string",
+          "enum": ["follow", "unfollow", "message", "manual"]
+        },
+        "lastInteractionAt": {
+          "type": "number"
+        },
+        "isFollowing": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "number"
+        }
+      },
+      "required": ["userId", "displayName", "lastEventType", "lastInteractionAt", "isFollowing"]
+    },
+    "LineOaDeletedContact": {
+      "title": "LineOaDeletedContact",
+      "description": "Deletion tombstone timestamp for removed LINE OA cache entries (server Admin SDK only).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "pattern": "^U[0-9a-fA-F]{32}$"
+        },
+        "deletedAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        }
+      },
+      "required": ["userId", "deletedAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -316,6 +376,14 @@
     "/users/{userId}/cases/{caseId}": {
       "schema": { "$ref": "#/entities/SavedCase" },
       "description": "Saved MotoLease customer cases owned exclusively by userId, synced in real time across devices."
+    },
+    "/line_oa_contacts/{lineUserId}": {
+      "schema": { "$ref": "#/entities/LineOaContact" },
+      "description": "Server-managed LINE OA webhook contacts accessed exclusively via Firebase Admin SDK (client SDK access denied)."
+    },
+    "/line_oa_deleted/{lineUserId}": {
+      "schema": { "$ref": "#/entities/LineOaDeletedContact" },
+      "description": "Server-managed LINE OA contact deletion tombstones accessed exclusively via Firebase Admin SDK (client SDK access denied)."
     }
   }
 }
