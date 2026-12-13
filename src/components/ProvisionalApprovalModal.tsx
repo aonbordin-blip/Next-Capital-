@@ -43,6 +43,7 @@ export interface ProvisionalApprovalData {
   customerPhone?: string;
   bikeModelName?: string;
   bikeModelCode?: string;
+  bikeColor?: string;
   vehiclePrice?: number;
   downAmount?: number;
   downPercent?: number;
@@ -200,6 +201,9 @@ export const ProvisionalApprovalModal: React.FC<Props> = ({
   const [modelCodeState, setModelCodeState] = useState<string>(
     data.bikeModelCode ? data.bikeModelCode.toUpperCase() : ''
   );
+  const [bikeColorState, setBikeColorState] = useState<string>(
+    data.bikeColor ? data.bikeColor.trim() : ''
+  );
   const [docNumber, setDocNumber] = useState<string>(
     () => resolveApprovalDocNumber(data)
   );
@@ -213,6 +217,7 @@ export const ProvisionalApprovalModal: React.FC<Props> = ({
     setApprovalDate(data.approvalDate || new Date().toISOString().slice(0, 10));
     if (data.bikeModelCode) setModelCodeState(data.bikeModelCode.toUpperCase());
     if (data.bikeModelName) setModelName(data.bikeModelName);
+    setBikeColorState(data.bikeColor ? data.bikeColor.trim() : '');
   }, [data]);
 
   // Sync document reference number strictly from the Approve-button timestamp (or on open if not yet approved)
@@ -371,6 +376,7 @@ export const ProvisionalApprovalModal: React.FC<Props> = ({
     customerName: customerName || 'คุณลูกค้า',
     bikeModel: modelName || 'รถจักรยานยนต์',
     bikeModelCode: modelCodeState || undefined,
+    bikeColor: bikeColorState || undefined,
     dealerName: dealerName || undefined,
     vehiclePrice: Math.round(vehiclePrice),
     downAmount: Math.round(downAmount),
@@ -405,7 +411,7 @@ export const ProvisionalApprovalModal: React.FC<Props> = ({
 
 🛵 ข้อมูลรถจักรยานยนต์:
 • รุ่นรถ: ${modelName} ${modelCodeState ? `(${modelCodeState})` : ''}
-• ราคารถ: ${formatBaht(vehiclePrice)} บาท
+${bikeColorState ? `• สีตัวรถ: ${bikeColorState}\n` : ''}• ราคารถ: ${formatBaht(vehiclePrice)} บาท
 
 💳 เงื่อนไขสินเชื่อที่ได้รับอนุมัติ:
 • เงินดาวน์: ${formatBaht(downAmount)} บาท (${downPercent.toFixed(1)}%)
@@ -715,6 +721,12 @@ ${
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
                 <span style={{ color: '#64748b' }}>รหัสรุ่น:</span>
                 <span style={{ fontWeight: '600', color: '#475569' }}>{modelCodeState}</span>
+              </div>
+            )}
+            {bikeColorState && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                <span style={{ color: '#64748b' }}>สีตัวรถ:</span>
+                <span style={{ fontWeight: '600', color: '#0f172a' }}>{bikeColorState}</span>
               </div>
             )}
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>

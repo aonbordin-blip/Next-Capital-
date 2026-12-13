@@ -135,6 +135,7 @@ function computeInitialComposerState(params: {
   const effectiveIsOverdue = Boolean(initialIsOverdue || initialMessageType === 'overdue_notice');
 
   let modelCodeOverride = '';
+  let bikeColorOverride = '';
   let dueDateText = initialDueDateText || '';
   let customText = '';
   let overdueDays = 0;
@@ -166,6 +167,7 @@ function computeInitialComposerState(params: {
           rejectionOutcome: initialMessageType === 'rejection' ? defaultRejOutcome : undefined,
         };
     modelCodeOverride = merged.bikeModelCode?.trim() || '';
+    bikeColorOverride = merged.bikeColor?.trim() || '';
     dueDateText = initialDueDateText || merged.firstDueDateText || '';
     customText = useFlexDefault ? '' : buildDefaultLineMessageText(initialMessageType, merged);
   } else if (caseRecord) {
@@ -178,6 +180,7 @@ function computeInitialComposerState(params: {
       rejectionOutcome: initialMessageType === 'rejection' ? defaultRejOutcome : undefined,
     });
     modelCodeOverride = baseDetails.bikeModelCode?.trim() || '';
+    bikeColorOverride = baseDetails.bikeColor?.trim() || '';
     dueDateText = initialDueDateText || baseDetails.firstDueDateText || '';
     customText = useFlexDefault ? '' : buildDefaultLineMessageText(initialMessageType, baseDetails);
   }
@@ -188,6 +191,7 @@ function computeInitialComposerState(params: {
     installmentNo: initialInstallmentNo || 1,
     dueDateText,
     modelCodeOverride,
+    bikeColorOverride,
     isOverdue: effectiveIsOverdue,
     overdueDays,
     rejectionReason: defaultRejReason,
@@ -262,6 +266,7 @@ export const LineOaModal: React.FC<Props> = ({
   const [installmentNo, setInstallmentNo] = useState<number>(initComposer.installmentNo);
   const [dueDateText, setDueDateText] = useState<string>(initComposer.dueDateText);
   const [modelCodeOverride, setModelCodeOverride] = useState<string>(initComposer.modelCodeOverride);
+  const [bikeColorOverride, setBikeColorOverride] = useState<string>(initComposer.bikeColorOverride);
   const [isOverdue, setIsOverdue] = useState<boolean>(initComposer.isOverdue);
   const [overdueDays, setOverdueDays] = useState<number>(initComposer.overdueDays);
   const [rejectionReason, setRejectionReason] = useState<string>(initComposer.rejectionReason);
@@ -331,6 +336,7 @@ export const LineOaModal: React.FC<Props> = ({
     setHasEditedCustomText(false);
     setSendError('');
     setModelCodeOverride(next.modelCodeOverride);
+    setBikeColorOverride(next.bikeColorOverride);
     setDueDateText(next.dueDateText);
     setCustomText(next.customText);
   }, [
@@ -469,6 +475,7 @@ export const LineOaModal: React.FC<Props> = ({
   // Update preview default text when user changes message type / installment unless manually edited
   const currentDetails = useMemo<LineNotifyDetails>(() => {
     const trimmedCode = modelCodeOverride.trim() || undefined;
+    const trimmedColor = bikeColorOverride.trim() || undefined;
     const trimmedReason = rejectionReason.trim() || undefined;
     const activeRejectionOutcome = messageType === 'rejection' ? rejectionOutcome : undefined;
     const effectiveOverdue = messageType === 'overdue_notice' ? true : isOverdue;
@@ -485,6 +492,7 @@ export const LineOaModal: React.FC<Props> = ({
             rejectionOutcome: activeRejectionOutcome,
             ...quoteDetails,
             bikeModelCode: trimmedCode,
+            bikeColor: trimmedColor,
           })
         : {
             installmentNo,
@@ -495,6 +503,7 @@ export const LineOaModal: React.FC<Props> = ({
             rejectionOutcome: activeRejectionOutcome,
             ...quoteDetails,
             bikeModelCode: trimmedCode,
+            bikeColor: trimmedColor,
           };
       return base;
     }
@@ -507,6 +516,7 @@ export const LineOaModal: React.FC<Props> = ({
       rejectionReason: trimmedReason,
       rejectionOutcome: activeRejectionOutcome,
       bikeModelCode: trimmedCode,
+      bikeColor: trimmedColor,
     });
   }, [
     caseRecord,
@@ -516,6 +526,7 @@ export const LineOaModal: React.FC<Props> = ({
     isOverdue,
     overdueDays,
     modelCodeOverride,
+    bikeColorOverride,
     rejectionReason,
     rejectionOutcome,
     messageType,
@@ -1921,22 +1932,39 @@ export const LineOaModal: React.FC<Props> = ({
                     </div>
                   )}
 
-                  {/* Model Code Quick Field (for Flex Card & Text) */}
+                  {/* Model Code & Color Quick Fields (for Flex Card & Text) */}
                   {messageType !== 'custom' && (
-                    <div className="px-3 py-2 rounded-2xl bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5">
-                      <label className="text-[10.5px] font-bold text-slate-600 dark:text-slate-300 shrink-0">
-                        รหัสรุ่นรถ (แสดงในการ์ด LINE)
-                      </label>
-                      <input
-                        type="text"
-                        value={modelCodeOverride}
-                        onChange={(e) => {
-                          setModelCodeOverride(e.target.value.toUpperCase());
-                          setHasEditedCustomText(false);
-                        }}
-                        placeholder="เช่น NHX125S 2TH (เว้นว่างได้)"
-                        className="flex-1 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-emerald-500"
-                      />
+                    <div className="px-3 py-2.5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="flex flex-col gap-1">
+                        <label className="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">
+                          รหัสรุ่นรถ (แสดงในการ์ด LINE)
+                        </label>
+                        <input
+                          type="text"
+                          value={modelCodeOverride}
+                          onChange={(e) => {
+                            setModelCodeOverride(e.target.value.toUpperCase());
+                            setHasEditedCustomText(false);
+                          }}
+                          placeholder="เช่น NHX125S 2TH (เว้นว่างได้)"
+                          className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <label className="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">
+                          สีของตัวรถ (แสดงในการ์ด LINE)
+                        </label>
+                        <input
+                          type="text"
+                          value={bikeColorOverride}
+                          onChange={(e) => {
+                            setBikeColorOverride(e.target.value);
+                            setHasEditedCustomText(false);
+                          }}
+                          placeholder="เช่น ขาว, ดำด้าน (เว้นว่างได้)"
+                          className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-fuchsia-500"
+                        />
+                      </div>
                     </div>
                   )}
 
@@ -1966,6 +1994,7 @@ export const LineOaModal: React.FC<Props> = ({
                           const customerName = currentDetails.customerName?.trim() || 'คุณลูกค้า';
                           const bikeModel = currentDetails.bikeModel?.trim() || 'รถจักรยานยนต์';
                           const bikeModelCode = currentDetails.bikeModelCode?.trim() || '';
+                          const bikeColor = currentDetails.bikeColor?.trim() || '';
                           const monthlyVal = Math.round(currentDetails.monthlyInstallment || 0).toLocaleString('th-TH');
                           const totalTermsVal = Math.max(1, Math.round(currentDetails.totalTerms || 36));
                           const years = Math.floor(totalTermsVal / 12);
@@ -2040,6 +2069,14 @@ export const LineOaModal: React.FC<Props> = ({
                                         <span className="text-[#64748B] shrink-0">รหัสรุ่น</span>
                                         <span className="font-bold text-[#0F172A] text-right">
                                           {bikeModelCode}
+                                        </span>
+                                      </div>
+                                    )}
+                                    {bikeColor && (
+                                      <div className="flex items-baseline justify-between gap-3">
+                                        <span className="text-[#64748B] shrink-0">สีรถ</span>
+                                        <span className="font-bold text-[#0F172A] text-right">
+                                          {bikeColor}
                                         </span>
                                       </div>
                                     )}
@@ -2136,6 +2173,14 @@ export const LineOaModal: React.FC<Props> = ({
                                       </span>
                                     </div>
                                   )}
+                                  {bikeColor && (
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">สีรถ</span>
+                                      <span className="font-bold text-[#0F172A] text-right">
+                                        {bikeColor}
+                                      </span>
+                                    </div>
+                                  )}
                                   <div className="flex items-baseline justify-between gap-3">
                                     <span className="text-[#64748B] shrink-0">งวดที่ชำระ</span>
                                     <span className="font-bold text-[#0369A1] text-right">
@@ -2211,6 +2256,14 @@ export const LineOaModal: React.FC<Props> = ({
                                       <span className="text-[#64748B] shrink-0">รหัสรุ่น</span>
                                       <span className="font-bold text-[#0F172A] text-right">
                                         {bikeModelCode}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {bikeColor && (
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">สีรถ</span>
+                                      <span className="font-bold text-[#0F172A] text-right">
+                                        {bikeColor}
                                       </span>
                                     </div>
                                   )}
@@ -2314,6 +2367,14 @@ export const LineOaModal: React.FC<Props> = ({
                                       </span>
                                     </div>
                                   )}
+                                  {bikeColor && (
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">สีรถ</span>
+                                      <span className="font-bold text-[#0F172A] text-right">
+                                        {bikeColor}
+                                      </span>
+                                    </div>
+                                  )}
                                   {currentDetails.dealerName && (
                                     <div className="flex items-baseline justify-between gap-3">
                                       <span className="text-[#64748B] shrink-0">ร้านตัวแทน</span>
@@ -2389,6 +2450,14 @@ export const LineOaModal: React.FC<Props> = ({
                                       <span className="text-[#64748B] shrink-0">รหัสรุ่น</span>
                                       <span className="font-bold text-[#0F172A] text-right">
                                         {bikeModelCode}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {bikeColor && (
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">สีรถ</span>
+                                      <span className="font-bold text-[#0F172A] text-right">
+                                        {bikeColor}
                                       </span>
                                     </div>
                                   )}
@@ -2478,6 +2547,14 @@ export const LineOaModal: React.FC<Props> = ({
                                       <span className="text-[#64748B] shrink-0">รหัสรุ่น</span>
                                       <span className="font-bold text-[#0F172A] text-right">
                                         {currentDetails.bikeModelCode}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {bikeColor && (
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">สีรถ</span>
+                                      <span className="font-bold text-[#0F172A] text-right">
+                                        {bikeColor}
                                       </span>
                                     </div>
                                   )}

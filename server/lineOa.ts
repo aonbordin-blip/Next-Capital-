@@ -75,6 +75,7 @@ export interface LineNotifyDetails {
   customerPhone?: string;
   bikeModel?: string;
   bikeModelCode?: string;
+  bikeColor?: string;
   dealerName?: string;
   installmentNo?: number;
   totalTerms?: number;
@@ -1154,7 +1155,8 @@ function buildLineMessagesPayload(params: {
   const customerName = cleanSingleLine(details.customerName, 120) || 'คุณลูกค้า';
   const bikeModel = cleanSingleLine(details.bikeModel, 140) || 'รถจักรยานยนต์';
   const bikeModelCode = cleanSingleLine(details.bikeModelCode, 60);
-  const bikeDisplay = bikeModelCode ? `${bikeModel} (${bikeModelCode})` : bikeModel;
+  const bikeColor = cleanSingleLine(details.bikeColor, 60);
+  const bikeDisplay = `${bikeModel}${bikeColor ? ` สี${bikeColor}` : ''}${bikeModelCode ? ` (${bikeModelCode})` : ''}`;
   const dealerName = cleanSingleLine(details.dealerName, 140);
   const officerName = cleanSingleLine(details.officerName, 100);
   const officerPhone = cleanSingleLine(details.officerPhone, 40);
@@ -1288,6 +1290,7 @@ function buildLineMessagesPayload(params: {
       buildLineFlexRow('ลูกค้า', `คุณ${customerName}`, '#0F172A', true),
       buildLineFlexRow('รุ่นรถ', bikeModel, '#1E293B', true),
       ...(bikeModelCode ? [buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true)] : []),
+      ...(bikeColor ? [buildLineFlexRow('สีรถ', bikeColor, '#0F172A', true)] : []),
       ...(dealerName ? [buildLineFlexRow('ร้านตัวแทน', dealerName, '#334155')] : []),
       buildLineFlexRow('งวดที่ค้างชำระ', `งวดที่ ${instNo} / ${totalTerms}`, '#BE123C', true),
       buildLineFlexRow('กำหนดชำระเดิม', dueDateText, '#1E293B', true),
@@ -1413,6 +1416,7 @@ function buildLineMessagesPayload(params: {
       buildLineFlexRow('ลูกค้า', `คุณ${customerName}`, '#0F172A', true),
       buildLineFlexRow('รุ่นรถ', bikeModel, '#1E293B'),
       ...(bikeModelCode ? [buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true)] : []),
+      ...(bikeColor ? [buildLineFlexRow('สีรถ', bikeColor, '#0F172A', true)] : []),
       buildLineFlexRow('งวดที่ชำระ', `งวดที่ ${instNo} / ${totalTerms}`, '#0369A1', true),
       buildLineFlexRow(
         'วันครบกำหนด',
@@ -1516,6 +1520,7 @@ function buildLineMessagesPayload(params: {
       buildLineFlexRow('ผลการพิจารณา', 'อนุมัติสินเชื่อแล้ว ✓', '#059669', true),
       buildLineFlexRow('รุ่นรถ', bikeModel, '#1E293B', true),
       ...(bikeModelCode ? [buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true)] : []),
+      ...(bikeColor ? [buildLineFlexRow('สีรถ', bikeColor, '#0F172A', true)] : []),
       ...(dealerName ? [buildLineFlexRow('ร้านตัวแทน', dealerName, '#334155')] : []),
       ...(details.downAmount !== undefined
         ? [buildLineFlexRow('เงินดาวน์', `${downStr} บาท`, '#334155')]
@@ -1619,6 +1624,7 @@ function buildLineMessagesPayload(params: {
       buildLineFlexRow('ผลการพิจารณา', statusLabel, statusColor, true),
       buildLineFlexRow('รุ่นรถ', bikeModel, '#1E293B', true),
       ...(bikeModelCode ? [buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true)] : []),
+      ...(bikeColor ? [buildLineFlexRow('สีรถ', bikeColor, '#0F172A', true)] : []),
       ...(dealerName ? [buildLineFlexRow('ร้านตัวแทน', dealerName, '#334155')] : []),
       ...(details.downAmount !== undefined
         ? [
@@ -1759,7 +1765,7 @@ function buildLineMessagesPayload(params: {
         ? ` (${details.downPercent.toFixed(1)}%)`
         : '';
 
-    const altText = `🛵 สรุปค่างวด ${bikeModel}${bikeModelCode ? ` (${bikeModelCode})` : ''} ค่างวด ${monthlyStr} บาท/เดือน × ${totalTerms} งวด (Next Capital)`;
+    const altText = `🛵 สรุปค่างวด ${bikeModel}${bikeColor ? ` สี${bikeColor}` : ''}${bikeModelCode ? ` (${bikeModelCode})` : ''} ค่างวด ${monthlyStr} บาท/เดือน × ${totalTerms} งวด (Next Capital)`;
 
     const detailRows: Array<Record<string, unknown>> = [
       ...(details.customerName
@@ -1767,6 +1773,9 @@ function buildLineMessagesPayload(params: {
         : []),
       ...(bikeModelCode
         ? [buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true)]
+        : []),
+      ...(bikeColor
+        ? [buildLineFlexRow('สีรถ', bikeColor, '#0F172A', true)]
         : []),
       ...(dealerName ? [buildLineFlexRow('ร้านตัวแทน', dealerName, '#334155')] : []),
       ...(vehiclePriceNum > 0
@@ -1930,6 +1939,7 @@ function buildLineMessagesPayload(params: {
     buildLineFlexRow('ลูกค้า', `คุณ${customerName}`, '#0F172A', true),
     buildLineFlexRow('รุ่นรถ', bikeModel, '#1E293B', true),
     ...(bikeModelCode ? [buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true)] : []),
+    ...(bikeColor ? [buildLineFlexRow('สีรถ', bikeColor, '#0F172A', true)] : []),
     buildLineFlexRow('วันที่รับรถ', deliveryDateText, '#0F766E', true),
     buildLineFlexRow('ชำระงวดแรก', firstDueDateText, '#0369A1', true),
     buildLineFlexRow('ค่างวดต่อเดือน', `${monthlyStr} บาท (${totalTerms} งวด)`, '#047857', true),
@@ -2016,6 +2026,7 @@ function buildDocumentFlexMessage(params: {
   const customerName = cleanSingleLine(details.customerName, 120) || 'คุณลูกค้า';
   const bikeModel = cleanSingleLine(details.bikeModel, 140) || 'รถจักรยานยนต์';
   const bikeModelCode = cleanSingleLine(details.bikeModelCode, 60);
+  const bikeColor = cleanSingleLine(details.bikeColor, 60);
   const dealerName = cleanSingleLine(details.dealerName, 140);
   const docNumber = cleanSingleLine(details.docNumber, 60);
   const officerName = cleanSingleLine(details.officerName, 100);
@@ -2053,6 +2064,7 @@ function buildDocumentFlexMessage(params: {
     if (docNumber) rows.push(buildLineFlexRow('เลขที่อนุมัติ', docNumber, '#047857', true));
     rows.push(buildLineFlexRow('รุ่นรถ', bikeModel, '#1E293B', true));
     if (bikeModelCode) rows.push(buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#334155'));
+    if (bikeColor) rows.push(buildLineFlexRow('สีรถ', bikeColor, '#0F172A', true));
     if (dealerName) rows.push(buildLineFlexRow('ร้านตัวแทน', dealerName, '#334155'));
     if (downNum > 0) {
       rows.push(buildLineFlexRow(`เงินดาวน์${downPctText}`, `${formatBahtNumber(downNum)} บาท`, '#0F172A'));
@@ -2106,7 +2118,7 @@ function buildDocumentFlexMessage(params: {
     const vatAmountNum = Number(details.vatAmount || 0);
     const totalWithVatNum = Number(details.totalWithVat || 0);
 
-    const quotationAltText = `📄 ใบเสนอราคาเช่าซื้อ คุณ${customerName} (${bikeModel}${bikeModelCode ? ` · ${bikeModelCode}` : ''}) ค่างวด ${monthlyStr} บาท/เดือน × ${totalTerms} งวด`;
+    const quotationAltText = `📄 ใบเสนอราคาเช่าซื้อ คุณ${customerName} (${bikeModel}${bikeColor ? ` สี${bikeColor}` : ''}${bikeModelCode ? ` · ${bikeModelCode}` : ''}) ค่างวด ${monthlyStr} บาท/เดือน × ${totalTerms} งวด`;
 
     const quotationBreakdownRows: Array<Record<string, unknown>> = [
       {
@@ -2353,6 +2365,9 @@ function buildDocumentFlexMessage(params: {
           ...(bikeModelCode
             ? [buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true, { labelFlex: 4, valueFlex: 7 })]
             : []),
+          ...(bikeColor
+            ? [buildLineFlexRow('สีรถ', bikeColor, '#0F172A', true, { labelFlex: 4, valueFlex: 7 })]
+            : []),
           ...(proposalCode
             ? [buildLineFlexRow('รหัสข้อเสนอ', proposalCode, '#0F172A', true, { labelFlex: 4, valueFlex: 7 })]
             : []),
@@ -2481,6 +2496,7 @@ function buildDocumentFlexMessage(params: {
     if (docNumber) rows.push(buildLineFlexRow('เลขที่เอกสาร', docNumber, '#4338CA', true));
     if (details.bikeModel) rows.push(buildLineFlexRow('รุ่นรถ', bikeModel, '#1E293B'));
     if (bikeModelCode) rows.push(buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true));
+    if (bikeColor) rows.push(buildLineFlexRow('สีรถ', bikeColor, '#0F172A', true));
     rows.push(buildLineFlexRow('แผนความคุ้มครอง', insurancePlanName || 'แผน PA คุ้มครองอุบัติเหตุ', '#4338CA', true));
     rows.push(buildLineFlexRow('ระยะเวลาคุ้มครอง', `${years} ปี`, '#0F172A', true));
     if (insuranceNum > 0) {

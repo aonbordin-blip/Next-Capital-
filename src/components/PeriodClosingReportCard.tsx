@@ -809,9 +809,15 @@ export const PeriodClosingReportCard: React.FC<Props> = ({
                           <MarqueeText className="font-bold text-slate-900 dark:text-slate-100">
                             {getCleanCustomerName(c)}
                           </MarqueeText>
-                          {(c.bikeModelName || c.dealerName) && (
+                          {(c.bikeModelName || c.bikeColor || c.dealerName) && (
                             <MarqueeText className="text-[10px] text-slate-500 dark:text-slate-400">
-                              {[c.bikeModelName, c.dealerName].filter(Boolean).join(' • ')}
+                              {[
+                                c.bikeModelName,
+                                c.bikeColor ? `สี${c.bikeColor}` : '',
+                                c.dealerName,
+                              ]
+                                .filter(Boolean)
+                                .join(' • ')}
                             </MarqueeText>
                           )}
                         </div>

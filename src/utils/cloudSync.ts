@@ -59,6 +59,11 @@ import {
   sanitizeLineDeletedMap,
 } from './lineContactsStorage';
 
+import {
+  getBuiltinFallbackProposalKey,
+  isBuiltinProposalKey,
+} from '../data/proposals';
+
 const VALID_PROPOSAL_KEYS: ProposalKey[] = [
   'small_bike',
   'fazzio',
@@ -383,6 +388,7 @@ export interface UserProfilePrefs {
   officerCode?: string;
   officerLicense?: string;
   dealerName?: string;
+  customProposalsJson?: string;
 }
 
 export async function ensureUserProfileDoc(
@@ -407,6 +413,8 @@ export async function ensureUserProfileDoc(
       officerCode: typeof data.officerCode === 'string' ? data.officerCode : undefined,
       officerLicense: typeof data.officerLicense === 'string' ? data.officerLicense : undefined,
       dealerName: typeof data.dealerName === 'string' ? data.dealerName : undefined,
+      customProposalsJson:
+        typeof data.customProposalsJson === 'string' ? data.customProposalsJson : undefined,
     };
   }
 
@@ -438,6 +446,11 @@ export async function ensureUserProfileDoc(
     dealerName:
       localPrefs?.dealerName ??
       (typeof legacyProfileData?.dealerName === 'string' ? legacyProfileData.dealerName : undefined),
+    customProposalsJson:
+      localPrefs?.customProposalsJson ??
+      (typeof legacyProfileData?.customProposalsJson === 'string'
+        ? legacyProfileData.customProposalsJson
+        : undefined),
   };
 
   const profilePayload: Record<string, unknown> = {
@@ -468,6 +481,9 @@ export async function ensureUserProfileDoc(
   }
   if (resolvedPrefs.dealerName !== undefined) {
     profilePayload.dealerName = safeStr(resolvedPrefs.dealerName, 200);
+  }
+  if (resolvedPrefs.customProposalsJson !== undefined) {
+    profilePayload.customProposalsJson = safeStr(resolvedPrefs.customProposalsJson, 32000);
   }
 
   try {
@@ -541,6 +557,12 @@ export async function updateUserProfilePrefs(
     payload.dealerName = existing.dealerName;
   }
 
+  if (prefs.customProposalsJson !== undefined) {
+    payload.customProposalsJson = safeStr(prefs.customProposalsJson, 32000);
+  } else if (typeof existing.customProposalsJson === 'string') {
+    payload.customProposalsJson = existing.customProposalsJson;
+  }
+
   try {
     await set(profileRef, stripUndefinedDeep(payload));
   } catch (error) {
@@ -557,9 +579,12 @@ export function buildRtdbCasePayload(
   buildOptions?: { omitApprovalDoc?: boolean }
 ): Record<string, unknown> {
   const safeId = explicitSafeId || sanitizeCaseId(record.id);
-  const proposalKey: ProposalKey = VALID_PROPOSAL_KEYS.includes(record.proposalKey)
-    ? record.proposalKey
-    : 'small_bike';
+  const rawProposalKey = typeof record.proposalKey === 'string' ? record.proposalKey.trim() : '';
+  const isBuiltinKey =
+    VALID_PROPOSAL_KEYS.includes(rawProposalKey) && isBuiltinProposalKey(rawProposalKey);
+  const proposalKey: ProposalKey = isBuiltinKey
+    ? rawProposalKey
+    : getBuiltinFallbackProposalKey(rawProposalKey);
 
   const downMode = record.downMode === 'percent' ? 'percent' : 'amount';
   const customRateType = record.customRateType === 'annual' ? 'annual' : 'monthly';
@@ -625,6 +650,7 @@ export function buildRtdbCasePayload(
     officerCode: safeStr(record.officerCode || '', 50),
     customerName: safeStr(rawCustName || 'คุณลูกค้า', 200),
     proposalKey,
+    ...(!isBuiltinKey && rawProposalKey ? { customProposalKey: safeStr(rawProposalKey, 120) } : {}),
     vehiclePrice: safeNum(record.vehiclePrice, 0, 10000000, 0),
     downMode,
     downValue: safeNum(record.downValue, 0, 10000000, 0),
@@ -702,6 +728,9 @@ export function buildRtdbCasePayload(
   }
   if (typeof record.bikeBrand === 'string' && record.bikeBrand) {
     payload.bikeBrand = safeStr(record.bikeBrand, 80);
+  }
+  if (typeof record.bikeColor === 'string' && record.bikeColor.trim()) {
+    payload.bikeColor = safeStr(record.bikeColor.trim(), 80);
   }
   if (typeof record.engineNumber === 'string' && record.engineNumber.trim()) {
     payload.engineNumber = safeStr(record.engineNumber.trim().toUpperCase(), 60);
@@ -870,11 +899,16 @@ export function fromCloudCaseDoc(
     customerOccupation: typeof data.customerOccupation === 'string' ? data.customerOccupation : undefined,
     isAceCustomer: typeof data.isAceCustomer === 'boolean' ? data.isAceCustomer : undefined,
     dealerName: typeof data.dealerName === 'string' ? data.dealerName : undefined,
-    proposalKey: (data.proposalKey as ProposalKey) || 'small_bike',
+    proposalKey:
+      typeof data.customProposalKey === 'string' && data.customProposalKey.trim()
+        ? (data.customProposalKey.trim() as ProposalKey)
+        : (data.proposalKey as ProposalKey) || 'small_bike',
     vehiclePrice: Number(data.vehiclePrice) || 0,
     bikeModelName: typeof data.bikeModelName === 'string' ? data.bikeModelName : undefined,
     bikeModelCode: typeof data.bikeModelCode === 'string' ? data.bikeModelCode : undefined,
     bikeBrand: typeof data.bikeBrand === 'string' ? data.bikeBrand : undefined,
+    bikeColor:
+      typeof data.bikeColor === 'string' && data.bikeColor.trim() ? data.bikeColor.trim() : undefined,
     engineNumber: typeof data.engineNumber === 'string' ? data.engineNumber : undefined,
     chassisNumber: typeof data.chassisNumber === 'string' ? data.chassisNumber : undefined,
     downMode: (data.downMode as 'amount' | 'percent') || 'amount',
@@ -1741,10 +1775,12 @@ export function buildRtdbDvPayload(
   existingCreatedAt?: number
 ): Record<string, unknown> {
   const safeId = sanitizeDvRequestId(record.id);
+  const rawDvProposalKey =
+    typeof record.proposalKey === 'string' ? record.proposalKey.trim() : '';
   const proposalKey: ProposalKey =
-    record.proposalKey && VALID_PROPOSAL_KEYS.includes(record.proposalKey)
-      ? record.proposalKey
-      : 'small_bike';
+    rawDvProposalKey && VALID_PROPOSAL_KEYS.includes(rawDvProposalKey)
+      ? rawDvProposalKey
+      : getBuiltinFallbackProposalKey(rawDvProposalKey);
   const nowMs = Date.now();
   const cleanName = safeStr(record.customerName || 'คุณลูกค้า', 200).trim() || 'คุณลูกค้า';
   const cleanModel = safeStr(record.bikeModel || '', 200).trim();
@@ -1764,6 +1800,9 @@ export function buildRtdbDvPayload(
     dealer: safeStr(record.dealer || '', 200),
     bikeModel: cleanModel,
     bikeCode: safeStr(record.bikeCode || '', 80),
+    ...(typeof record.bikeColor === 'string' && record.bikeColor.trim()
+      ? { bikeColor: safeStr(record.bikeColor.trim(), 80) }
+      : {}),
     occupation: safeStr(record.occupation || '', 150),
     income: safeStr(record.income || '', 120),
     financialDocs: safeStr(record.financialDocs || '', 120),
@@ -1802,6 +1841,9 @@ export function buildRtdbDvPayload(
     caseTitle,
     customerName: cleanName,
     ...(cleanModel ? { bikeModelName: cleanModel } : {}),
+    ...(typeof record.bikeColor === 'string' && record.bikeColor.trim()
+      ? { bikeColor: safeStr(record.bikeColor.trim(), 80) }
+      : {}),
     ...(dvData.dealer ? { dealerName: dvData.dealer } : {}),
     proposalKey,
     vehiclePrice: 0,
@@ -1886,6 +1928,11 @@ export function fromCloudDvDoc(
     dealer: String(dvRaw.dealer || data.dealerName || ''),
     bikeModel: String(dvRaw.bikeModel || data.bikeModelName || titleModelFallback || ''),
     bikeCode: String(dvRaw.bikeCode || data.bikeModelCode || ''),
+    ...(typeof dvRaw.bikeColor === 'string' && dvRaw.bikeColor.trim()
+      ? { bikeColor: dvRaw.bikeColor.trim() }
+      : typeof data.bikeColor === 'string' && data.bikeColor.trim()
+      ? { bikeColor: data.bikeColor.trim() }
+      : {}),
     occupation: String(dvRaw.occupation || data.customerOccupation || ''),
     income: String(dvRaw.income || fallbackIncome || ''),
     financialDocs: String(dvRaw.financialDocs || ''),

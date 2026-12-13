@@ -106,6 +106,9 @@ function normalizeDvRecord(raw: Partial<SavedDvRequestRecord>): SavedDvRequestRe
     dealer: String(raw.dealer || ''),
     bikeModel: String(raw.bikeModel || ''),
     bikeCode: String(raw.bikeCode || ''),
+    ...(typeof raw.bikeColor === 'string' && raw.bikeColor.trim()
+      ? { bikeColor: raw.bikeColor.trim().slice(0, 80) }
+      : {}),
     occupation: String(raw.occupation || ''),
     income: String(raw.income || ''),
     financialDocs: String(raw.financialDocs || ''),

@@ -61,6 +61,7 @@ export interface LineNotifyDetails {
   customerPhone?: string;
   bikeModel?: string;
   bikeModelCode?: string;
+  bikeColor?: string;
   dealerName?: string;
   installmentNo?: number;
   totalTerms?: number;
@@ -308,6 +309,7 @@ export function buildLineNotifyDetailsFromCase(
     customerPhone: record.customerPhone?.trim() || undefined,
     bikeModel,
     bikeModelCode: resolvedCode,
+    bikeColor: record.bikeColor?.trim() || undefined,
     dealerName: record.dealerName?.trim() || undefined,
     totalTerms: record.term,
     monthlyInstallment: Math.round(record.snapshot?.monthlyInstallment || 0),
@@ -340,6 +342,8 @@ export function buildDefaultLineMessageText(
 ): string {
   const name = details.customerName?.trim() || 'คุณลูกค้า';
   const bike = details.bikeModel?.trim() || 'รถจักรยานยนต์';
+  const bikeColor = details.bikeColor?.trim();
+  const colorPart = bikeColor ? ` สี${bikeColor}` : '';
   const modelCode = details.bikeModelCode?.trim();
   const codePart = modelCode ? ` รหัสรุ่น ${modelCode}` : '';
   const monthly = Math.round(details.monthlyInstallment || 0).toLocaleString('th-TH');
@@ -349,9 +353,9 @@ export function buildDefaultLineMessageText(
     const instNo = details.installmentNo || 1;
     const dueText = details.dueDateText || details.firstDueDateText || 'วันที่ 2 ของเดือน';
     if (details.isOverdue) {
-      return `สวัสดีคุณ${name} แจ้งเตือนค่างวดรถจักรยานยนต์ ${bike}${codePart} งวดที่ ${instNo}/${totalTerms} (ครบกำหนด ${dueText}) ยอดชำระ ${monthly} บาท หากชำระแล้วสามารถส่งสลิปทางแชทนี้ได้เลยครับ`;
+      return `สวัสดีคุณ${name} แจ้งเตือนค่างวดรถจักรยานยนต์ ${bike}${colorPart}${codePart} งวดที่ ${instNo}/${totalTerms} (ครบกำหนด ${dueText}) ยอดชำระ ${monthly} บาท หากชำระแล้วสามารถส่งสลิปทางแชทนี้ได้เลยครับ`;
     }
-    return `สวัสดีคุณ${name} แจ้งเตือนกำหนดชำระค่างวดรถจักรยานยนต์ ${bike}${codePart} งวดที่ ${instNo}/${totalTerms} ครบกำหนดวันที่ ${dueText} ยอดชำระ ${monthly} บาท ขอบคุณครับ`;
+    return `สวัสดีคุณ${name} แจ้งเตือนกำหนดชำระค่างวดรถจักรยานยนต์ ${bike}${colorPart}${codePart} งวดที่ ${instNo}/${totalTerms} ครบกำหนดวันที่ ${dueText} ยอดชำระ ${monthly} บาท ขอบคุณครับ`;
   }
 
   if (messageType === 'overdue_notice') {
@@ -364,6 +368,7 @@ export function buildDefaultLineMessageText(
     return [
       `เรียนคุณ${name} ขอแจ้งเตือนค่างวดรถจักรยานยนต์เกินกำหนดชำระครับ`,
       `• รุ่นรถ: ${bike}${codePart}`,
+      ...(bikeColor ? [`• สีรถ: ${bikeColor}`] : []),
       `• งวดที่ค้างชำระ: งวดที่ ${instNo}/${totalTerms}`,
       `• กำหนดชำระเดิม: ${dueText}`,
       ...(overdueDaysVal > 0 ? [`• เกินกำหนดชำระ: ${overdueDaysVal} วัน`] : []),
@@ -373,7 +378,7 @@ export function buildDefaultLineMessageText(
   }
 
   if (messageType === 'approval') {
-    return `ยินดีด้วยคุณ${name}! สินเชื่อรถจักรยานยนต์ ${bike}${codePart} ผ่านการอนุมัติเรียบร้อยแล้ว ค่างวด ${monthly} บาท/เดือน (${totalTerms} งวด) สามารถติดต่อร้านตัวแทนเพื่อนัดวันรับรถได้เลยครับ`;
+    return `ยินดีด้วยคุณ${name}! สินเชื่อรถจักรยานยนต์ ${bike}${colorPart}${codePart} ผ่านการอนุมัติเรียบร้อยแล้ว ค่างวด ${monthly} บาท/เดือน (${totalTerms} งวด) สามารถติดต่อร้านตัวแทนเพื่อนัดวันรับรถได้เลยครับ`;
   }
 
   if (messageType === 'rejection') {
@@ -382,23 +387,23 @@ export function buildDefaultLineMessageText(
       details.rejectionReason?.trim() ||
       'ผลการตรวจสอบข้อมูลเครดิตยังไม่ผ่านเกณฑ์การพิจารณาของบริษัทในขณะนี้';
     if (outcome === 'pending') {
-      return `เรียนคุณ${name} ขอแจ้งผลการพิจารณาสินเชื่อรถจักรยานยนต์ ${bike}${codePart} ขณะนี้อยู่ระหว่างรอการพิจารณาเพิ่มเติมครับ\nเงื่อนไข/แนวทาง: ${reasonText}\nหากต้องการปรึกษาหรือส่งเอกสารเพิ่มเติมสามารถทักแชทสอบถามเจ้าหน้าที่ได้ตลอดครับ`;
+      return `เรียนคุณ${name} ขอแจ้งผลการพิจารณาสินเชื่อรถจักรยานยนต์ ${bike}${colorPart}${codePart} ขณะนี้อยู่ระหว่างรอการพิจารณาเพิ่มเติมครับ\nเงื่อนไข/แนวทาง: ${reasonText}\nหากต้องการปรึกษาหรือส่งเอกสารเพิ่มเติมสามารถทักแชทสอบถามเจ้าหน้าที่ได้ตลอดครับ`;
     }
-    return `เรียนคุณ${name} ขอแจ้งผลการพิจารณาสินเชื่อรถจักรยานยนต์ ${bike}${codePart} ยังไม่ผ่านการอนุมัติครับ\nเหตุผล/แนวทาง: ${reasonText}\nขอขอบคุณที่ไว้วางใจ Next Capital หากต้องการปรึกษาแนวทางยื่นพิจารณาใหม่สามารถทักแชทสอบถามเจ้าหน้าที่ได้ตลอดครับ`;
+    return `เรียนคุณ${name} ขอแจ้งผลการพิจารณาสินเชื่อรถจักรยานยนต์ ${bike}${colorPart}${codePart} ยังไม่ผ่านการอนุมัติครับ\nเหตุผล/แนวทาง: ${reasonText}\nขอขอบคุณที่ไว้วางใจ Next Capital หากต้องการปรึกษาแนวทางยื่นพิจารณาใหม่สามารถทักแชทสอบถามเจ้าหน้าที่ได้ตลอดครับ`;
   }
 
   if (messageType === 'installment_quote') {
     const insName = details.insurancePlanName?.trim();
     const insPart = insName ? ` | ประกัน: ${insName}` : '';
-    return `สวัสดีคุณ${name} ส่งรายละเอียดสรุปค่างวดรถจักรยานยนต์ ${bike}${codePart} ค่างวด ${monthly} บาท/เดือน (${totalTerms} งวด)${insPart} ครับ`;
+    return `สวัสดีคุณ${name} ส่งรายละเอียดสรุปค่างวดรถจักรยานยนต์ ${bike}${colorPart}${codePart} ค่างวด ${monthly} บาท/เดือน (${totalTerms} งวด)${insPart} ครับ`;
   }
 
   if (messageType === 'delivery') {
     const firstDue = details.firstDueDateText || details.dueDateText || 'วันที่ 2 ของเดือนถัดไป';
-    return `แจ้งข้อมูลสัญญาและกำหนดชำระงวดแรก คุณ${name} (${bike}${codePart}) เริ่มชำระงวดแรกวันที่ ${firstDue} ค่างวดเดือนละ ${monthly} บาท (${totalTerms} งวด) ขอบคุณที่ไว้วางใจ Next Capital ครับ`;
+    return `แจ้งข้อมูลสัญญาและกำหนดชำระงวดแรก คุณ${name} (${bike}${colorPart}${codePart}) เริ่มชำระงวดแรกวันที่ ${firstDue} ค่างวดเดือนละ ${monthly} บาท (${totalTerms} งวด) ขอบคุณที่ไว้วางใจ Next Capital ครับ`;
   }
 
-  return `สวัสดีคุณ${name} ติดต่อจากเจ้าหน้าที่ดูแลสินเชื่อ Next Capital เรื่องรถจักรยานยนต์ ${bike}${codePart} ครับ`;
+  return `สวัสดีคุณ${name} ติดต่อจากเจ้าหน้าที่ดูแลสินเชื่อ Next Capital เรื่องรถจักรยานยนต์ ${bike}${colorPart}${codePart} ครับ`;
 }
 
 export async function fetchLineOaStatus(): Promise<LineOaStatus> {
@@ -876,15 +881,17 @@ export function buildDefaultDocumentNoteText(
 ): string {
   const name = details.customerName?.trim() || 'คุณลูกค้า';
   const bike = details.bikeModel?.trim() || 'รถจักรยานยนต์';
+  const bikeColor = details.bikeColor?.trim();
+  const colorPart = bikeColor ? ` สี${bikeColor}` : '';
   const modelCode = details.bikeModelCode?.trim();
   const codePart = modelCode ? ` รหัสรุ่น ${modelCode}` : '';
   if (docType === 'approval_cert') {
-    return `สวัสดีคุณ${name} ส่งเอกสารใบแจ้งผลการอนุมัติสินเชื่อ (เบื้องต้น) สำหรับรถ ${bike}${codePart} ให้ครับ`;
+    return `สวัสดีคุณ${name} ส่งเอกสารใบแจ้งผลการอนุมัติสินเชื่อ (เบื้องต้น) สำหรับรถ ${bike}${colorPart}${codePart} ให้ครับ`;
   }
   if (docType === 'quotation') {
-    return `สวัสดีคุณ${name} ส่งใบเสนอราคาเช่าซื้อรถจักรยานยนต์ ${bike}${codePart} ให้พิจารณาครับ`;
+    return `สวัสดีคุณ${name} ส่งใบเสนอราคาเช่าซื้อรถจักรยานยนต์ ${bike}${colorPart}${codePart} ให้พิจารณาครับ`;
   }
-  return `สวัสดีคุณ${name} ส่งเอกสารรายละเอียดแผนความคุ้มครองประกันภัยอุบัติเหตุ PA สำหรับรถ ${bike}${codePart} ให้ครับ`;
+  return `สวัสดีคุณ${name} ส่งเอกสารรายละเอียดแผนความคุ้มครองประกันภัยอุบัติเหตุ PA สำหรับรถ ${bike}${colorPart}${codePart} ให้ครับ`;
 }
 
 export async function sendLineOaDocumentImage(params: {

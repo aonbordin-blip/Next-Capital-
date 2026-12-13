@@ -1114,8 +1114,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                               {c.customerName?.trim() || c.caseTitle || 'คุณลูกค้า'}
                             </MarqueeText>
                             <MarqueeText className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                              {c.bikeModelName || c.snapshot?.proposalCode || '-'}
-                              {c.dealerName ? ` · ${c.dealerName}` : ''}
+                              {[
+                                c.bikeModelName || c.snapshot?.proposalCode || '-',
+                                c.bikeColor ? `สี${c.bikeColor}` : '',
+                                c.dealerName || '',
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
                             </MarqueeText>
                           </div>
                         </div>

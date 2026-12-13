@@ -1,7 +1,7 @@
-import React from 'react';
-import { X, HelpCircle, CheckCircle2, AlertCircle } from 'lucide-react';
-import { PROPOSALS } from '../data/proposals';
-import { ProposalKey } from '../types';
+import React, { useEffect, useState } from 'react';
+import { X, CheckCircle2, AlertCircle, Pencil } from 'lucide-react';
+import { PROPOSALS_UPDATED_EVENT, getProposalList } from '../data/proposals';
+import { ProposalDefinition, ProposalKey } from '../types';
 import { NextCapitalLogo } from './NextCapitalLogo';
 import { useModalTransition } from '../hooks/useModalTransition';
 
@@ -10,6 +10,7 @@ interface Props {
   onClose: () => void;
   selectedKey: ProposalKey;
   onSelectProposal: (key: ProposalKey) => void;
+  onManageProposals?: (editKey?: ProposalKey) => void;
 }
 
 export const ProposalInfoModal: React.FC<Props> = ({
@@ -17,11 +18,26 @@ export const ProposalInfoModal: React.FC<Props> = ({
   onClose,
   selectedKey,
   onSelectProposal,
+  onManageProposals,
 }) => {
   const { shouldRender, isClosing, backdropAnimClass, sheetAnimClass } = useModalTransition(
     isOpen,
     onClose
   );
+  const [proposals, setProposals] = useState<ProposalDefinition[]>(() => getProposalList());
+
+  useEffect(() => {
+    const syncList = () => setProposals(getProposalList());
+    syncList();
+    window.addEventListener(PROPOSALS_UPDATED_EVENT, syncList);
+    return () => window.removeEventListener(PROPOSALS_UPDATED_EVENT, syncList);
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      setProposals(getProposalList());
+    }
+  }, [isOpen]);
 
   if (!shouldRender) return null;
 
@@ -56,6 +72,7 @@ export const ProposalInfoModal: React.FC<Props> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-full transition-colors cursor-pointer"
           >
@@ -65,8 +82,9 @@ export const ProposalInfoModal: React.FC<Props> = ({
 
         {/* Content list */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4">
-          {Object.values(PROPOSALS).map((p) => {
+          {proposals.map((p) => {
             const isSelected = p.key === selectedKey;
+            const rateMode = p.rateMode || 'flat_by_term';
             return (
               <div
                 key={p.key}
@@ -84,7 +102,7 @@ export const ProposalInfoModal: React.FC<Props> = ({
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold text-slate-800 dark:text-slate-100 text-sm">{p.name}</span>
-                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-indigo-100/80 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-transparent dark:border-indigo-800/70">
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-indigo-100/80 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-transparent dark:border-indigo-800/70 font-mono">
                         {p.code}
                       </span>
                       {isSelected && (
@@ -92,46 +110,40 @@ export const ProposalInfoModal: React.FC<Props> = ({
                           <CheckCircle2 className="w-3.5 h-3.5" /> เลือกอยู่
                         </span>
                       )}
+                      {(p.isCustom || p.isModified) && (
+                        <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                          · {p.isCustom ? 'กำหนดเอง' : 'แก้ไขแล้ว'}
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400">{p.category}</p>
                   </div>
+
+                  {onManageProposals && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onClose();
+                        onManageProposals(p.key);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-700/70 shrink-0 cursor-pointer"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      <span>แก้ไข</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="mt-3 text-xs text-slate-600 dark:text-slate-300 bg-slate-50/80 dark:bg-slate-900/70 p-3 rounded-xl border border-slate-100 dark:border-slate-700/70 space-y-2 tabular-nums">
-                  <div className="flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200">
+                  <div className="flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200 flex-wrap">
                     <span>ระยะเวลาผ่อนที่รองรับ:</span>
                     <span className="text-indigo-600 dark:text-indigo-300 font-semibold">
                       {p.validTerms.join(', ')} งวด
                     </span>
                   </div>
 
-                  {p.key === 'small_bike' && (
-                    <div className="text-[11px] grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-slate-600 dark:text-slate-300 pt-1">
-                      <div>• 12 งวด: 1.06%/เดือน</div>
-                      <div>• 18 งวด: 1.07%/เดือน</div>
-                      <div>• 24 งวด: 1.07%/เดือน</div>
-                      <div>• 30 งวด: 1.08%/เดือน</div>
-                      <div>• 36 งวด: 1.09%/เดือน</div>
-                      <div>• 42 งวด: 1.10%/เดือน</div>
-                      <div>• 48 งวด: 1.11%/เดือน</div>
-                    </div>
-                  )}
-
-                  {p.key === 'fazzio' && (
-                    <div className="text-[11px] text-slate-600 dark:text-slate-300 pt-1">
-                      • อัตราดอกเบี้ย 1.10% ต่อเดือน เฉพาะ 48 งวด (Normal เท่านั้น)
-                    </div>
-                  )}
-
-                  {p.key === 'top_small' && (
-                    <div className="text-[11px] grid grid-cols-2 gap-1.5 text-slate-600 dark:text-slate-300 pt-1">
-                      <div>• 12 - 36 งวด: 1.06%/เดือน</div>
-                      <div>• 42 งวด: 1.10%/เดือน</div>
-                      <div>• 48 งวด: 1.11%/เดือน</div>
-                    </div>
-                  )}
-
-                  {p.key === 'vespa' && (
+                  {rateMode === 'annual_down_amount' && (
                     <div className="text-[11px] space-y-1 text-slate-600 dark:text-slate-300 pt-1">
                       <div className="font-medium text-slate-700 dark:text-slate-200">คิดดอกเบี้ยตามยอดดาวน์:</div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
@@ -144,7 +156,7 @@ export const ProposalInfoModal: React.FC<Props> = ({
                     </div>
                   )}
 
-                  {p.key === 'honda_yamaha' && (
+                  {rateMode === 'annual_down_percent' && (
                     <div className="text-[11px] space-y-1 text-slate-600 dark:text-slate-300 pt-1">
                       <div className="font-medium text-slate-700 dark:text-slate-200">คิดดอกเบี้ยตาม % เงินดาวน์:</div>
                       <div className="space-y-0.5">
@@ -155,12 +167,31 @@ export const ProposalInfoModal: React.FC<Props> = ({
                     </div>
                   )}
 
-                  {p.key === 'second_hand' && (
-                    <div className="text-[11px] space-y-1 text-slate-600 dark:text-slate-300 pt-1">
-                      <div>• 24, 30 งวด: 1.06%/เดือน | 36 งวด: 1.08%/เดือน | 42 งวด: 1.09%/เดือน</div>
-                      <div className="text-rose-600 dark:text-rose-400 font-semibold flex items-center gap-1">
-                        <AlertCircle className="w-3.5 h-3.5" /> ดอกเบี้ยขั้นต่ำตลอดสัญญา 7,000 บาท
-                      </div>
+                  {rateMode === 'annual_uniform' && (
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300 pt-1">
+                      • อัตราดอกเบี้ยคงที่ {(p.uniformAnnualRate ?? 6.5).toFixed(2)}% ต่อปี
+                    </div>
+                  )}
+
+                  {rateMode === 'flat_uniform' && (
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300 pt-1">
+                      • อัตราดอกเบี้ย {(p.uniformMonthlyRate ?? 1.1).toFixed(2)}% ต่อเดือน
+                      {p.conditionNote ? ` (${p.conditionNote})` : ''}
+                    </div>
+                  )}
+
+                  {rateMode === 'flat_by_term' && p.flatRatesByTerm && (
+                    <div className="text-[11px] grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-slate-600 dark:text-slate-300 pt-1">
+                      {p.validTerms.map((t) => {
+                        const r = p.flatRatesByTerm?.[t] ?? p.uniformMonthlyRate ?? 1.08;
+                        return <div key={t}>• {t} งวด: {r.toFixed(2)}%/เดือน</div>;
+                      })}
+                    </div>
+                  )}
+
+                  {p.minInterestRule && p.minInterestRule > 0 && (
+                    <div className="text-[11px] text-rose-600 dark:text-rose-400 font-semibold flex items-center gap-1 pt-0.5">
+                      <AlertCircle className="w-3.5 h-3.5" /> ดอกเบี้ยขั้นต่ำตลอดสัญญา {p.minInterestRule.toLocaleString('th-TH')} บาท
                     </div>
                   )}
                 </div>
@@ -170,14 +201,29 @@ export const ProposalInfoModal: React.FC<Props> = ({
         </div>
 
         {/* Footer info */}
-        <div className="shrink-0 p-3.5 sm:p-4 bg-slate-50 dark:bg-slate-800/70 border-t border-slate-200/80 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 flex justify-between items-center gap-2">
+        <div className="shrink-0 p-3.5 sm:p-4 bg-slate-50 dark:bg-slate-800/70 border-t border-slate-200/80 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 flex justify-between items-center gap-2 flex-wrap">
           <span>สูตรคำนวณ: ค่างวด = (ยอดจัด + ดอกเบี้ย + VAT 7%) ÷ จำนวนงวด</span>
-          <button
-            onClick={onClose}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium text-xs shadow-sm transition-all shrink-0 cursor-pointer"
-          >
-            ปิดหน้าต่าง
-          </button>
+          <div className="flex items-center gap-2 ml-auto">
+            {onManageProposals && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onManageProposals();
+                }}
+                className="px-3.5 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl font-semibold text-xs transition-all cursor-pointer"
+              >
+                เพิ่ม / แก้ไขข้อเสนอ
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium text-xs shadow-sm transition-all shrink-0 cursor-pointer"
+            >
+              ปิดหน้าต่าง
+            </button>
+          </div>
         </div>
       </div>
     </div>

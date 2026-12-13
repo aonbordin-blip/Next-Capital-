@@ -544,6 +544,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
                 const customerPhoneVal = details.customerPhone?.trim() || '';
                 const bikeModelVal = details.bikeModel?.trim() || 'รถจักรยานยนต์';
                 const bikeModelCodeVal = details.bikeModelCode?.trim() || '';
+                const bikeColorVal = details.bikeColor?.trim() || '';
                 const dealerVal = details.dealerName?.trim() || '';
                 const docDateVal = details.docDateText?.trim() || '';
                 const proposalCodeVal = details.proposalCode?.trim() || '';
@@ -662,6 +663,14 @@ export const LineSendDocumentModal: React.FC<Props> = ({
                               <span className="text-[#64748B] shrink-0">รหัสรุ่น</span>
                               <span className="font-bold text-[#0F172A] text-right">
                                 {bikeModelCodeVal}
+                              </span>
+                            </div>
+                          )}
+                          {bikeColorVal && (
+                            <div className="flex items-baseline justify-between gap-3">
+                              <span className="text-[#64748B] shrink-0">สีรถ</span>
+                              <span className="font-bold text-[#0F172A] text-right">
+                                {bikeColorVal}
                               </span>
                             </div>
                           )}

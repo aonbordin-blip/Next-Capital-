@@ -2958,8 +2958,13 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                           </div>
                           <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
                             <MarqueeText>
-                              {c.bikeModelName || c.snapshot?.proposalCode || '-'}
-                              {c.dealerName ? ` · ${c.dealerName}` : ''}
+                              {[
+                                c.bikeModelName || c.snapshot?.proposalCode || '-',
+                                c.bikeColor ? `สี${c.bikeColor}` : '',
+                                c.dealerName || '',
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
                             </MarqueeText>
                           </div>
                         </div>

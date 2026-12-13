@@ -65,6 +65,7 @@ import {
   MessageCircle,
   Send,
   Link2,
+  Palette,
 } from 'lucide-react';
 import { SavedCaseRecord, CaseApprovalStatus, VehicleDeliveryStatus, ApprovalDocInfo } from '../types';
 import { formatBaht } from '../data/proposals';
@@ -86,6 +87,7 @@ import {
   updateCasePaymentDueDay,
   updateCaseGoogleMapsLocation,
   updateCaseVehicleNumbers,
+  updateCaseBikeColor,
   updateCaseApprovalDoc,
   updateCaseCustomerPhoto,
   getGoogleMapsNavigationUrl,
@@ -93,6 +95,7 @@ import {
   clearAllCaseRecords,
   exportCasesAsJson,
   importCasesFromJson,
+  BIKE_COLOR_PRESETS,
 } from '../utils/savedCasesStorage';
 import {
   saveApprovalDocFile,
@@ -731,6 +734,7 @@ export const SavedCasesModal: React.FC<Props> = ({
         const dealerMatch = c.dealerName?.toLowerCase().includes(q);
         const bikeMatch = c.bikeModelName?.toLowerCase().includes(q);
         const codeMatch = c.bikeModelCode?.toLowerCase().includes(q);
+        const colorMatch = c.bikeColor?.toLowerCase().includes(q);
         const proposalMatch = c.snapshot.proposalCode.toLowerCase().includes(q);
         const locationMatch = c.googleMapsLocation?.toLowerCase().includes(q);
         const cleanIdQuery = q.replace(/-/g, '').trim();
@@ -748,7 +752,7 @@ export const SavedCasesModal: React.FC<Props> = ({
             dueInfo.cycleRangeText.toLowerCase().includes(q) ||
             `ชำระ 2 ${dueInfo.monthName}`.toLowerCase().includes(q);
         }
-        return titleMatch || custMatch || phoneMatch || Boolean(dealerMatch) || bikeMatch || codeMatch || proposalMatch || Boolean(locationMatch) || idCardMatch || addressMatch || engineMatch || chassisMatch || dueMatch;
+        return titleMatch || custMatch || phoneMatch || Boolean(dealerMatch) || bikeMatch || codeMatch || Boolean(colorMatch) || proposalMatch || Boolean(locationMatch) || idCardMatch || addressMatch || engineMatch || chassisMatch || dueMatch;
       }
 
       return true;
@@ -921,6 +925,14 @@ export const SavedCasesModal: React.FC<Props> = ({
     toastText?: string
   ) => {
     const updated = updateCaseVehicleNumbers(id, numbers);
+    setCases(updated);
+    if (toastText) {
+      showToast(toastText);
+    }
+  };
+
+  const handleSaveBikeColor = (id: string, color: string, toastText?: string) => {
+    const updated = updateCaseBikeColor(id, color);
     setCases(updated);
     if (toastText) {
       showToast(toastText);
@@ -2288,6 +2300,11 @@ export const SavedCasesModal: React.FC<Props> = ({
                                   <td className="py-2.5 px-2.5 max-w-[190px] align-middle">
                                     <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
                                       {record.bikeModelName || 'ไม่ระบุรุ่นรถ'}
+                                      {record.bikeColor && (
+                                        <span className="ml-1.5 inline-block px-1.5 py-0.2 rounded-md bg-fuchsia-50 dark:bg-fuchsia-950/60 text-fuchsia-700 dark:text-fuchsia-300 border border-fuchsia-200/80 dark:border-fuchsia-800/70 text-[9.5px] font-bold">
+                                          สี{record.bikeColor}
+                                        </span>
+                                      )}
                                     </div>
                                     <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                                       {record.dealerName ? (
@@ -2547,6 +2564,11 @@ export const SavedCasesModal: React.FC<Props> = ({
                                     <span className="text-slate-700 dark:text-slate-200 font-semibold inline-flex items-center gap-1">
                                       <Bike className="w-3 h-3 text-slate-400 dark:text-slate-500 shrink-0" />
                                       <span>{record.bikeModelName}</span>
+                                    </span>
+                                  )}
+                                  {record.bikeColor && (
+                                    <span className="px-1.5 py-0.2 rounded-md bg-fuchsia-50 dark:bg-fuchsia-950/60 text-fuchsia-700 dark:text-fuchsia-300 border border-fuchsia-200/80 dark:border-fuchsia-800/70 text-[9.5px] font-bold">
+                                      สี{record.bikeColor}
                                     </span>
                                   )}
                                   {record.dealerName && (
@@ -3981,6 +4003,66 @@ export const SavedCasesModal: React.FC<Props> = ({
                     </div>
                   </div>
 
+                  {/* สีตัวรถ (แก้ไข/เพิ่มสีรถได้ทันทีแม้เคสที่บันทึกไว้แล้ว) */}
+                  <div className="py-2 space-y-1.5 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5 shrink-0">
+                        <Palette className="w-3.5 h-3.5 text-fuchsia-600 dark:text-fuchsia-400 shrink-0" />
+                        <span>สีตัวรถ (Color)</span>
+                      </span>
+                      {detailCase.bikeColor && (
+                        <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-fuchsia-50 dark:bg-fuchsia-950/60 text-fuchsia-700 dark:text-fuchsia-300 border border-fuchsia-200/80 dark:border-fuchsia-800/70">
+                          สี{detailCase.bikeColor}
+                        </span>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={detailCase.bikeColor || ''}
+                        onChange={(e) => handleSaveBikeColor(detailCase.id, e.target.value)}
+                        placeholder="เพิ่ม/แก้ไขสีตัวรถ (เช่น ขาว, ดำด้าน, แดง-ดำ)..."
+                        className="w-full pl-2.5 pr-7 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 focus:border-fuchsia-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none text-xs font-bold text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500"
+                      />
+                      {detailCase.bikeColor && (
+                        <button
+                          type="button"
+                          onClick={() => handleSaveBikeColor(detailCase.id, '', 'ล้างสีตัวรถแล้ว')}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-500 text-xs cursor-pointer p-0.5"
+                          title="ล้างสีตัวรถ"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {BIKE_COLOR_PRESETS.map((presetColor) => {
+                        const isActive = (detailCase.bikeColor || '').trim() === presetColor;
+                        return (
+                          <button
+                            key={presetColor}
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('selection');
+                              handleSaveBikeColor(
+                                detailCase.id,
+                                isActive ? '' : presetColor,
+                                isActive ? 'ล้างสีตัวรถแล้ว' : `✓ บันทึกสีรถ "${presetColor}" แล้ว`
+                              );
+                            }}
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-all cursor-pointer ${
+                              isActive
+                                ? 'bg-fuchsia-600 text-white border-fuchsia-600 shadow-2xs'
+                                : 'bg-slate-50 hover:bg-fuchsia-50 text-slate-600 hover:text-fuchsia-700 border-slate-200 dark:bg-slate-800/90 dark:hover:bg-fuchsia-950/60 dark:text-slate-300 dark:hover:text-fuchsia-300 dark:border-slate-700'
+                            }`}
+                          >
+                            {presetColor}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div className="py-2 flex items-center justify-between gap-2 min-w-0">
                     <span className="text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5 shrink-0 max-w-[46%]">
                       <Building2 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
@@ -4481,6 +4563,7 @@ export const SavedCasesModal: React.FC<Props> = ({
               customerPhone: approvalModalCase.customerPhone || '',
               bikeModelName: approvalModalCase.bikeModelName || 'รถจักรยานยนต์',
               bikeModelCode: approvalModalCase.bikeModelCode || '',
+              bikeColor: approvalModalCase.bikeColor || '',
               vehiclePrice: approvalModalCase.vehiclePrice || 0,
               downAmount: approvalModalCase.snapshot?.downAmount ?? 0,
               downPercent: approvalModalCase.snapshot?.downPercent ?? 0,

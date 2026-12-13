@@ -1,7 +1,10 @@
 import {
+  BuiltinProposalKey,
   ProposalDefinition,
   BikePreset,
   ProposalKey,
+  ProposalRateMode,
+  ProposalRoundingMode,
   CalculationResult,
   DownMode,
   TermComparisonItem,
@@ -60,7 +63,22 @@ export const cleanPlanNameForLine = (planName: string): string => {
     .trim();
 };
 
-export const PROPOSALS: Record<ProposalKey, ProposalDefinition> = {
+export const BUILTIN_PROPOSAL_KEYS: BuiltinProposalKey[] = [
+  'small_bike',
+  'top_small',
+  'aec',
+  'fazzio',
+  'vespa',
+  'honda_yamaha',
+  'second_hand',
+];
+
+export const ALL_SUPPORTED_PROPOSAL_TERMS = [12, 18, 24, 30, 36, 42, 48, 60] as const;
+
+export const PROPOSALS_STORAGE_KEY = 'ncap_custom_proposals_v1';
+export const PROPOSALS_UPDATED_EVENT = 'ncap-proposals-updated';
+
+export const DEFAULT_PROPOSALS: Record<BuiltinProposalKey, ProposalDefinition> = {
   small_bike: {
     key: 'small_bike',
     name: 'Small Bike',
@@ -72,6 +90,20 @@ export const PROPOSALS: Record<ProposalKey, ProposalDefinition> = {
     description: 'อัตราดอกเบี้ย Flat Rate 1.06% - 1.11% ต่อเดือน ตามระยะเวลางวดผ่อน',
     badgeColor: 'bg-blue-100 text-blue-700 border-blue-200',
     conditionNote: 'คำนวณตามหลักเกณฑ์เช่าซื้อมาตรฐาน Flat Rate',
+    rateMode: 'flat_by_term',
+    flatRatesByTerm: {
+      12: 1.06,
+      18: 1.07,
+      24: 1.07,
+      30: 1.08,
+      36: 1.09,
+      42: 1.1,
+      48: 1.11,
+    },
+    uniformMonthlyRate: 1.09,
+    roundingMode: 'next_capital_05',
+    eligibilityTier: 'small_bike',
+    baseProposalKey: 'small_bike',
   },
   fazzio: {
     key: 'fazzio',
@@ -85,6 +117,12 @@ export const PROPOSALS: Record<ProposalKey, ProposalDefinition> = {
     description: 'เงื่อนไขพิเศษเฉพาะ Yamaha FAZZIO อัตราคงที่ 1.10%/เดือน สำหรับ 48 งวด',
     badgeColor: 'bg-emerald-100 text-emerald-700 border-emerald-200',
     conditionNote: 'เงื่อนไขเฉพาะเกรด Normal เท่านั้น (48 งวด)',
+    rateMode: 'flat_uniform',
+    uniformMonthlyRate: 1.1,
+    flatRatesByTerm: { 48: 1.1 },
+    roundingMode: 'next_capital_05',
+    eligibilityTier: 'small_bike',
+    baseProposalKey: 'fazzio',
   },
   top_small: {
     key: 'top_small',
@@ -97,6 +135,20 @@ export const PROPOSALS: Record<ProposalKey, ProposalDefinition> = {
     description: 'อัตราดอกเบี้ย 1.06% - 1.11% ต่อเดือน ผ่อนได้สูงสุดถึง 48 งวด',
     badgeColor: 'bg-indigo-100 text-indigo-700 border-indigo-200',
     conditionNote: 'กลุ่มรถยอดนิยม 12-36 งวด ดอกเบี้ย 1.06% ต่อเดือน (MS.MTS.0082/2568)',
+    rateMode: 'flat_by_term',
+    flatRatesByTerm: {
+      12: 1.06,
+      18: 1.06,
+      24: 1.06,
+      30: 1.06,
+      36: 1.06,
+      42: 1.1,
+      48: 1.11,
+    },
+    uniformMonthlyRate: 1.06,
+    roundingMode: 'next_capital_05',
+    eligibilityTier: 'top_small',
+    baseProposalKey: 'top_small',
   },
   aec: {
     key: 'aec',
@@ -109,6 +161,21 @@ export const PROPOSALS: Record<ProposalKey, ProposalDefinition> = {
     description: 'อัตราดอกเบี้ย 1.06% - 1.11% ต่อเดือน ตามเกณฑ์เงื่อนไข AEC',
     badgeColor: 'bg-teal-100 text-teal-700 border-teal-200',
     conditionNote: 'ข้อเสนอพิเศษสำหรับลูกค้ากลุ่ม AEC (MS.MTS.0093/2568)',
+    rateMode: 'flat_by_term',
+    flatRatesByTerm: {
+      12: 1.06,
+      18: 1.06,
+      24: 1.06,
+      30: 1.06,
+      36: 1.06,
+      42: 1.1,
+      48: 1.11,
+    },
+    uniformMonthlyRate: 1.06,
+    roundingMode: 'next_capital_05',
+    eligibilityTier: 'small_bike',
+    isAceDefault: true,
+    baseProposalKey: 'aec',
   },
   vespa: {
     key: 'vespa',
@@ -121,6 +188,11 @@ export const PROPOSALS: Record<ProposalKey, ProposalDefinition> = {
     description: 'อัตราดอกเบี้ยคิดเป็นรายปีตามขั้นบันไดเงินดาวน์ (6.75% - 9.00% ต่อปี)',
     badgeColor: 'bg-purple-100 text-purple-700 border-purple-200',
     conditionNote: 'ดาวน์ 35,000+ รับดอกเบี้ยต่ำสุด 6.75% ต่อปี',
+    rateMode: 'annual_down_amount',
+    uniformAnnualRate: 7.25,
+    roundingMode: 'next_capital_05',
+    eligibilityTier: 'top_small',
+    baseProposalKey: 'vespa',
   },
   honda_yamaha: {
     key: 'honda_yamaha',
@@ -133,6 +205,11 @@ export const PROPOSALS: Record<ProposalKey, ProposalDefinition> = {
     description: 'คิดอัตราดอกเบี้ยรายปีตามร้อยละของเงินดาวน์ (5.00% - 7.00% ต่อปี)',
     badgeColor: 'bg-amber-100 text-amber-800 border-amber-200',
     conditionNote: 'ดาวน์ขั้นต่ำ 10% (แนะนำดาวน์ 20% เพื่อรับดอกเบี้ย 5.00% ต่อปี)',
+    rateMode: 'annual_down_percent',
+    uniformAnnualRate: 5.5,
+    roundingMode: 'standard_integer',
+    eligibilityTier: 'medium_bike',
+    baseProposalKey: 'honda_yamaha',
   },
   second_hand: {
     key: 'second_hand',
@@ -146,8 +223,585 @@ export const PROPOSALS: Record<ProposalKey, ProposalDefinition> = {
     badgeColor: 'bg-rose-100 text-rose-700 border-rose-200',
     minInterestRule: 7000,
     conditionNote: 'มีเกณฑ์ดอกเบี้ยรวมขั้นต่ำทั้งสัญญา 7,000 บาท',
+    rateMode: 'flat_by_term',
+    flatRatesByTerm: {
+      24: 1.06,
+      30: 1.06,
+      36: 1.08,
+      42: 1.09,
+    },
+    uniformMonthlyRate: 1.08,
+    roundingMode: 'next_capital_05',
+    eligibilityTier: 'small_bike',
+    baseProposalKey: 'second_hand',
   },
 };
+
+export interface StoredProposalsPayload {
+  version: 1;
+  updatedAt: number;
+  overrides: Record<string, Partial<ProposalDefinition>>;
+  custom: ProposalDefinition[];
+}
+
+function createEmptyStoredProposals(): StoredProposalsPayload {
+  return {
+    version: 1,
+    updatedAt: 0,
+    overrides: {},
+    custom: [],
+  };
+}
+
+function sanitizeTermsList(raw: unknown, fallback: number[] = [12, 18, 24, 30, 36, 42, 48]): number[] {
+  if (!Array.isArray(raw)) return [...fallback];
+  const valid = raw
+    .map((n) => Number(n))
+    .filter((n) => Number.isFinite(n) && n >= 6 && n <= 84)
+    .map((n) => Math.round(n));
+  const unique = Array.from(new Set(valid)).sort((a, b) => a - b);
+  return unique.length > 0 ? unique : [...fallback];
+}
+
+function sanitizeFlatRatesMap(raw: unknown): Record<number, number> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<number, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const term = Number(k);
+    const rate = Number(v);
+    if (Number.isFinite(term) && term > 0 && Number.isFinite(rate) && rate >= 0 && rate <= 25) {
+      out[Math.round(term)] = Number(rate.toFixed(4));
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function sanitizeRateMode(raw: unknown, fallback: ProposalRateMode = 'flat_by_term'): ProposalRateMode {
+  if (
+    raw === 'flat_by_term' ||
+    raw === 'flat_uniform' ||
+    raw === 'annual_uniform' ||
+    raw === 'annual_down_amount' ||
+    raw === 'annual_down_percent'
+  ) {
+    return raw;
+  }
+  return fallback;
+}
+
+function sanitizeRoundingMode(
+  raw: unknown,
+  fallback: ProposalRoundingMode = 'next_capital_05'
+): ProposalRoundingMode {
+  return raw === 'standard_integer' || raw === 'next_capital_05' ? raw : fallback;
+}
+
+function sanitizeBaseProposalKey(raw: unknown): BuiltinProposalKey {
+  if (typeof raw === 'string' && (BUILTIN_PROPOSAL_KEYS as string[]).includes(raw)) {
+    return raw as BuiltinProposalKey;
+  }
+  return 'small_bike';
+}
+
+function sanitizeCustomProposal(raw: unknown): ProposalDefinition | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const key = typeof obj.key === 'string' ? obj.key.trim() : '';
+  const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 120) : '';
+  const code = typeof obj.code === 'string' ? obj.code.trim().slice(0, 60) : '';
+  if (!key || !name || (BUILTIN_PROPOSAL_KEYS as string[]).includes(key)) return null;
+
+  const validTerms = sanitizeTermsList(obj.validTerms);
+  const defaultDownMode: DownMode = obj.defaultDownMode === 'percent' ? 'percent' : 'amount';
+  const defaultDownNum = Number(obj.defaultDownValue);
+  const defaultDownValue =
+    Number.isFinite(defaultDownNum) && defaultDownNum >= 0
+      ? defaultDownMode === 'percent'
+        ? Math.min(100, defaultDownNum)
+        : Math.min(10000000, defaultDownNum)
+      : defaultDownMode === 'percent'
+      ? 15
+      : 5000;
+
+  const rateMode = sanitizeRateMode(obj.rateMode, 'flat_uniform');
+  const flatRatesByTerm = sanitizeFlatRatesMap(obj.flatRatesByTerm);
+  const uniformMonthlyRateNum = Number(obj.uniformMonthlyRate);
+  const uniformAnnualRateNum = Number(obj.uniformAnnualRate);
+  const minInterestNum = Number(obj.minInterestRule);
+  const eligibilityTier =
+    obj.eligibilityTier === 'top_small' || obj.eligibilityTier === 'medium_bike'
+      ? obj.eligibilityTier
+      : 'small_bike';
+
+  return {
+    key,
+    name,
+    code: code || 'CUSTOM',
+    category:
+      typeof obj.category === 'string' && obj.category.trim()
+        ? obj.category.trim().slice(0, 160)
+        : 'เงื่อนไขข้อเสนอที่กำหนดเอง',
+    defaultDownMode,
+    defaultDownValue,
+    validTerms,
+    description:
+      typeof obj.description === 'string' && obj.description.trim()
+        ? obj.description.trim().slice(0, 260)
+        : typeof obj.conditionNote === 'string' && obj.conditionNote.trim()
+        ? obj.conditionNote.trim().slice(0, 260)
+        : 'คำนวณตามเงื่อนไขข้อเสนอที่กำหนดเอง',
+    badgeColor:
+      typeof obj.badgeColor === 'string' && obj.badgeColor.trim()
+        ? obj.badgeColor.trim()
+        : 'bg-sky-100 text-sky-700 border-sky-200',
+    minInterestRule:
+      Number.isFinite(minInterestNum) && minInterestNum > 0 ? Math.round(minInterestNum) : undefined,
+    fixedTerm: validTerms.length === 1 ? validTerms[0] : undefined,
+    conditionNote:
+      typeof obj.conditionNote === 'string' && obj.conditionNote.trim()
+        ? obj.conditionNote.trim().slice(0, 240)
+        : undefined,
+    rateMode,
+    flatRatesByTerm,
+    uniformMonthlyRate:
+      Number.isFinite(uniformMonthlyRateNum) && uniformMonthlyRateNum >= 0
+        ? Number(uniformMonthlyRateNum.toFixed(4))
+        : 1.09,
+    uniformAnnualRate:
+      Number.isFinite(uniformAnnualRateNum) && uniformAnnualRateNum >= 0
+        ? Number(uniformAnnualRateNum.toFixed(4))
+        : 6.5,
+    roundingMode: sanitizeRoundingMode(obj.roundingMode, 'next_capital_05'),
+    eligibilityTier,
+    isAceDefault: Boolean(obj.isAceDefault),
+    isCustom: true,
+    baseProposalKey: sanitizeBaseProposalKey(obj.baseProposalKey),
+    updatedAt: typeof obj.updatedAt === 'number' ? obj.updatedAt : Date.now(),
+  };
+}
+
+function sanitizeStoredPayload(raw: unknown): StoredProposalsPayload {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return createEmptyStoredProposals();
+  }
+  const obj = raw as Record<string, unknown>;
+  const overrides: Record<string, Partial<ProposalDefinition>> = {};
+  if (obj.overrides && typeof obj.overrides === 'object' && !Array.isArray(obj.overrides)) {
+    for (const key of BUILTIN_PROPOSAL_KEYS) {
+      const ov = (obj.overrides as Record<string, unknown>)[key];
+      if (!ov || typeof ov !== 'object' || Array.isArray(ov)) continue;
+      const ovObj = ov as Record<string, unknown>;
+      const base = DEFAULT_PROPOSALS[key];
+      const cleaned: Partial<ProposalDefinition> = {};
+      if (typeof ovObj.name === 'string' && ovObj.name.trim()) {
+        cleaned.name = ovObj.name.trim().slice(0, 120);
+      }
+      if (typeof ovObj.code === 'string' && ovObj.code.trim()) {
+        cleaned.code = ovObj.code.trim().slice(0, 60);
+      }
+      if (typeof ovObj.category === 'string') {
+        cleaned.category = ovObj.category.trim().slice(0, 160);
+      }
+      if (ovObj.defaultDownMode === 'amount' || ovObj.defaultDownMode === 'percent') {
+        cleaned.defaultDownMode = ovObj.defaultDownMode;
+      }
+      if (ovObj.defaultDownValue !== undefined && Number.isFinite(Number(ovObj.defaultDownValue))) {
+        const val = Math.max(0, Number(ovObj.defaultDownValue));
+        const mode = cleaned.defaultDownMode || base.defaultDownMode;
+        cleaned.defaultDownValue = mode === 'percent' ? Math.min(100, val) : Math.min(10000000, val);
+      }
+      if (Array.isArray(ovObj.validTerms)) {
+        cleaned.validTerms = sanitizeTermsList(ovObj.validTerms, base.validTerms);
+        cleaned.fixedTerm = cleaned.validTerms.length === 1 ? cleaned.validTerms[0] : undefined;
+      }
+      if (typeof ovObj.conditionNote === 'string') {
+        cleaned.conditionNote = ovObj.conditionNote.trim().slice(0, 240);
+      }
+      if (typeof ovObj.description === 'string') {
+        cleaned.description = ovObj.description.trim().slice(0, 260);
+      }
+      if (ovObj.rateMode !== undefined) {
+        cleaned.rateMode = sanitizeRateMode(ovObj.rateMode, base.rateMode || 'flat_by_term');
+      }
+      if (ovObj.flatRatesByTerm !== undefined) {
+        const parsedMap = sanitizeFlatRatesMap(ovObj.flatRatesByTerm);
+        if (parsedMap) cleaned.flatRatesByTerm = parsedMap;
+      }
+      if (ovObj.uniformMonthlyRate !== undefined && Number.isFinite(Number(ovObj.uniformMonthlyRate))) {
+        cleaned.uniformMonthlyRate = Math.max(0, Math.min(25, Number(ovObj.uniformMonthlyRate)));
+      }
+      if (ovObj.uniformAnnualRate !== undefined && Number.isFinite(Number(ovObj.uniformAnnualRate))) {
+        cleaned.uniformAnnualRate = Math.max(0, Math.min(50, Number(ovObj.uniformAnnualRate)));
+      }
+      if (ovObj.minInterestRule !== undefined) {
+        const minInt = Number(ovObj.minInterestRule);
+        cleaned.minInterestRule = Number.isFinite(minInt) && minInt > 0 ? Math.round(minInt) : 0;
+      }
+      if (ovObj.roundingMode !== undefined) {
+        cleaned.roundingMode = sanitizeRoundingMode(ovObj.roundingMode, base.roundingMode || 'next_capital_05');
+      }
+      if (
+        ovObj.eligibilityTier === 'small_bike' ||
+        ovObj.eligibilityTier === 'top_small' ||
+        ovObj.eligibilityTier === 'medium_bike'
+      ) {
+        cleaned.eligibilityTier = ovObj.eligibilityTier;
+      }
+      if (typeof ovObj.isAceDefault === 'boolean') {
+        cleaned.isAceDefault = ovObj.isAceDefault;
+      }
+      if (typeof ovObj.updatedAt === 'number') {
+        cleaned.updatedAt = ovObj.updatedAt;
+      }
+      if (Object.keys(cleaned).length > 0) {
+        overrides[key] = cleaned;
+      }
+    }
+  }
+
+  const custom: ProposalDefinition[] = [];
+  const seenKeys = new Set<string>(BUILTIN_PROPOSAL_KEYS);
+  if (Array.isArray(obj.custom)) {
+    for (const item of obj.custom) {
+      const cleaned = sanitizeCustomProposal(item);
+      if (cleaned && !seenKeys.has(cleaned.key)) {
+        seenKeys.add(cleaned.key);
+        custom.push(cleaned);
+      }
+    }
+  }
+
+  return {
+    version: 1,
+    updatedAt: typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) ? obj.updatedAt : 0,
+    overrides,
+    custom,
+  };
+}
+
+export function getStoredProposalOverrides(): StoredProposalsPayload {
+  if (typeof window === 'undefined') return createEmptyStoredProposals();
+  try {
+    const raw = localStorage.getItem(PROPOSALS_STORAGE_KEY);
+    if (!raw) return createEmptyStoredProposals();
+    return sanitizeStoredPayload(JSON.parse(raw));
+  } catch {
+    return createEmptyStoredProposals();
+  }
+}
+
+export const PROPOSALS: Record<string, ProposalDefinition> = {};
+let LIVE_PROPOSAL_ORDER: ProposalKey[] = [...BUILTIN_PROPOSAL_KEYS];
+
+function rebuildLiveProposalsFromPayload(payload: StoredProposalsPayload): void {
+  for (const existingKey of Object.keys(PROPOSALS)) {
+    delete PROPOSALS[existingKey];
+  }
+
+  const orderedKeys: ProposalKey[] = [];
+  for (const key of BUILTIN_PROPOSAL_KEYS) {
+    const base = DEFAULT_PROPOSALS[key];
+    const ov = payload.overrides[key];
+    if (ov) {
+      const mergedTerms = ov.validTerms && ov.validTerms.length > 0 ? ov.validTerms : base.validTerms;
+      const merged: ProposalDefinition = {
+        ...base,
+        ...ov,
+        key,
+        validTerms: [...mergedTerms],
+        fixedTerm: mergedTerms.length === 1 ? mergedTerms[0] : undefined,
+        flatRatesByTerm: ov.flatRatesByTerm
+          ? { ...ov.flatRatesByTerm }
+          : base.flatRatesByTerm
+          ? { ...base.flatRatesByTerm }
+          : undefined,
+        minInterestRule:
+          ov.minInterestRule !== undefined
+            ? ov.minInterestRule > 0
+              ? ov.minInterestRule
+              : undefined
+            : base.minInterestRule,
+        isCustom: false,
+        isModified: true,
+        baseProposalKey: key,
+      };
+      PROPOSALS[key] = merged;
+    } else {
+      PROPOSALS[key] = {
+        ...base,
+        validTerms: [...base.validTerms],
+        flatRatesByTerm: base.flatRatesByTerm ? { ...base.flatRatesByTerm } : undefined,
+        isCustom: false,
+        isModified: false,
+        baseProposalKey: key,
+      };
+    }
+    orderedKeys.push(key);
+  }
+
+  for (const customProp of payload.custom) {
+    PROPOSALS[customProp.key] = {
+      ...customProp,
+      validTerms: [...customProp.validTerms],
+      flatRatesByTerm: customProp.flatRatesByTerm ? { ...customProp.flatRatesByTerm } : undefined,
+      isCustom: true,
+      isModified: false,
+    };
+    orderedKeys.push(customProp.key);
+  }
+
+  LIVE_PROPOSAL_ORDER = orderedKeys;
+}
+
+rebuildLiveProposalsFromPayload(getStoredProposalOverrides());
+
+function saveStoredProposalOverrides(payload: StoredProposalsPayload): string {
+  const sanitized = sanitizeStoredPayload({ ...payload, updatedAt: Date.now() });
+  const serialized = JSON.stringify(sanitized);
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(PROPOSALS_STORAGE_KEY, serialized);
+    } catch (err) {
+      console.error('Failed to persist proposals:', err);
+    }
+  }
+  rebuildLiveProposalsFromPayload(sanitized);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(PROPOSALS_UPDATED_EVENT));
+  }
+  return serialized;
+}
+
+export function getProposalsMap(): Record<string, ProposalDefinition> {
+  return PROPOSALS;
+}
+
+export function getProposalOrder(): ProposalKey[] {
+  return [...LIVE_PROPOSAL_ORDER];
+}
+
+export function getProposalList(): ProposalDefinition[] {
+  return LIVE_PROPOSAL_ORDER.map((k) => PROPOSALS[k]).filter(Boolean);
+}
+
+export function getProposalByKey(key?: string): ProposalDefinition {
+  if (key && PROPOSALS[key]) return PROPOSALS[key];
+  return PROPOSALS.small_bike || DEFAULT_PROPOSALS.small_bike;
+}
+
+export function isBuiltinProposalKey(key?: string): key is BuiltinProposalKey {
+  return typeof key === 'string' && (BUILTIN_PROPOSAL_KEYS as string[]).includes(key);
+}
+
+export function getBuiltinFallbackProposalKey(key?: string): BuiltinProposalKey {
+  if (isBuiltinProposalKey(key)) return key;
+  const prop = key ? PROPOSALS[key] : undefined;
+  if (prop?.baseProposalKey && isBuiltinProposalKey(prop.baseProposalKey)) {
+    return prop.baseProposalKey;
+  }
+  return 'small_bike';
+}
+
+export function exportCustomProposalsJson(): string {
+  const payload = getStoredProposalOverrides();
+  if (Object.keys(payload.overrides).length === 0 && payload.custom.length === 0) {
+    return '';
+  }
+  return JSON.stringify(payload);
+}
+
+export function importCloudCustomProposalsJson(rawJson?: string | null): boolean {
+  if (!rawJson || typeof rawJson !== 'string' || !rawJson.trim()) return false;
+  try {
+    const cloudPayload = sanitizeStoredPayload(JSON.parse(rawJson));
+    const localPayload = getStoredProposalOverrides();
+    if (cloudPayload.updatedAt <= localPayload.updatedAt && (Object.keys(localPayload.overrides).length > 0 || localPayload.custom.length > 0)) {
+      return false;
+    }
+    const serialized = JSON.stringify(cloudPayload);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(PROPOSALS_STORAGE_KEY, serialized);
+    }
+    rebuildLiveProposalsFromPayload(cloudPayload);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(PROPOSALS_UPDATED_EVENT));
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface UpsertProposalInput {
+  key?: ProposalKey;
+  name: string;
+  code: string;
+  category?: string;
+  defaultDownMode: DownMode;
+  defaultDownValue: number;
+  validTerms: number[];
+  rateMode: ProposalRateMode;
+  flatRatesByTerm?: Record<number, number>;
+  uniformMonthlyRate?: number;
+  uniformAnnualRate?: number;
+  minInterestRule?: number;
+  roundingMode?: ProposalRoundingMode;
+  eligibilityTier?: 'small_bike' | 'top_small' | 'medium_bike';
+  conditionNote?: string;
+  isAceDefault?: boolean;
+  baseProposalKey?: BuiltinProposalKey;
+}
+
+export function upsertProposalDefinition(
+  input: UpsertProposalInput
+): { ok: true; proposal: ProposalDefinition; serializedJson: string } | { ok: false; error: string } {
+  const cleanName = (input.name || '').trim().slice(0, 120);
+  const cleanCode = (input.code || '').trim().slice(0, 60);
+  if (!cleanName) {
+    return { ok: false, error: 'กรุณาระบุชื่อประเภทข้อเสนอ' };
+  }
+  if (!cleanCode) {
+    return { ok: false, error: 'กรุณาระบุรหัสข้อเสนอ (เช่น MS.MTS.0082/2568)' };
+  }
+
+  const validTerms = sanitizeTermsList(input.validTerms, [12, 18, 24, 30, 36, 42, 48]);
+  const defaultDownMode: DownMode = input.defaultDownMode === 'percent' ? 'percent' : 'amount';
+  const rawDownVal = Math.max(0, Number(input.defaultDownValue) || 0);
+  const defaultDownValue =
+    defaultDownMode === 'percent' ? Math.min(100, rawDownVal) : Math.min(10000000, rawDownVal);
+  const rateMode = sanitizeRateMode(input.rateMode, 'flat_uniform');
+  const flatRatesByTerm = sanitizeFlatRatesMap(input.flatRatesByTerm);
+  const uniformMonthlyRate = Math.max(0, Math.min(25, Number(input.uniformMonthlyRate) || 0));
+  const uniformAnnualRate = Math.max(0, Math.min(50, Number(input.uniformAnnualRate) || 0));
+  const minInterestNum = Math.max(0, Math.round(Number(input.minInterestRule) || 0));
+  const roundingMode = sanitizeRoundingMode(input.roundingMode, 'next_capital_05');
+  const eligibilityTier =
+    input.eligibilityTier === 'top_small' || input.eligibilityTier === 'medium_bike'
+      ? input.eligibilityTier
+      : 'small_bike';
+  const cleanCategory =
+    (input.category || '').trim().slice(0, 160) || 'เงื่อนไขข้อเสนอเช่าซื้อรถจักรยานยนต์';
+  const cleanNote = (input.conditionNote || '').trim().slice(0, 240);
+
+  let autoDescription = cleanNote;
+  if (!autoDescription) {
+    if (rateMode === 'flat_uniform') {
+      autoDescription = `อัตราดอกเบี้ยคงที่ ${uniformMonthlyRate.toFixed(2)}% ต่อเดือน`;
+    } else if (rateMode === 'annual_uniform') {
+      autoDescription = `อัตราดอกเบี้ย ${uniformAnnualRate.toFixed(2)}% ต่อปี`;
+    } else if (rateMode === 'flat_by_term' && flatRatesByTerm) {
+      const vals = validTerms
+        .map((t) => flatRatesByTerm[t])
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+      if (vals.length > 0) {
+        const minR = Math.min(...vals);
+        const maxR = Math.max(...vals);
+        autoDescription =
+          minR === maxR
+            ? `อัตราดอกเบี้ย ${minR.toFixed(2)}% ต่อเดือน`
+            : `อัตราดอกเบี้ย ${minR.toFixed(2)}% - ${maxR.toFixed(2)}% ต่อเดือน`;
+      }
+    }
+  }
+
+  const payload = getStoredProposalOverrides();
+  const targetKey = (input.key || '').trim();
+  const now = Date.now();
+
+  if (targetKey && isBuiltinProposalKey(targetKey)) {
+    payload.overrides[targetKey] = {
+      name: cleanName,
+      code: cleanCode,
+      category: cleanCategory,
+      defaultDownMode,
+      defaultDownValue,
+      validTerms,
+      fixedTerm: validTerms.length === 1 ? validTerms[0] : undefined,
+      rateMode,
+      flatRatesByTerm,
+      uniformMonthlyRate,
+      uniformAnnualRate,
+      minInterestRule: minInterestNum > 0 ? minInterestNum : 0,
+      roundingMode,
+      eligibilityTier,
+      conditionNote: cleanNote || undefined,
+      description: autoDescription || DEFAULT_PROPOSALS[targetKey].description,
+      isAceDefault: Boolean(input.isAceDefault),
+      updatedAt: now,
+    };
+    const serializedJson = saveStoredProposalOverrides(payload);
+    return { ok: true, proposal: getProposalByKey(targetKey), serializedJson };
+  }
+
+  const finalKey = targetKey || `custom_${now}_${Math.random().toString(36).slice(2, 6)}`;
+  const nextCustom: ProposalDefinition = {
+    key: finalKey,
+    name: cleanName,
+    code: cleanCode,
+    category: cleanCategory,
+    defaultDownMode,
+    defaultDownValue,
+    validTerms,
+    fixedTerm: validTerms.length === 1 ? validTerms[0] : undefined,
+    description: autoDescription || 'คำนวณตามเงื่อนไขข้อเสนอที่กำหนดเอง',
+    badgeColor: 'bg-sky-100 text-sky-700 border-sky-200',
+    minInterestRule: minInterestNum > 0 ? minInterestNum : undefined,
+    conditionNote: cleanNote || undefined,
+    rateMode,
+    flatRatesByTerm,
+    uniformMonthlyRate,
+    uniformAnnualRate,
+    roundingMode,
+    eligibilityTier,
+    isAceDefault: Boolean(input.isAceDefault),
+    isCustom: true,
+    baseProposalKey:
+      input.baseProposalKey ||
+      (eligibilityTier === 'medium_bike'
+        ? 'honda_yamaha'
+        : eligibilityTier === 'top_small'
+        ? 'top_small'
+        : 'small_bike'),
+    updatedAt: now,
+  };
+
+  const existingIdx = payload.custom.findIndex((c) => c.key === finalKey);
+  if (existingIdx >= 0) {
+    payload.custom[existingIdx] = nextCustom;
+  } else {
+    payload.custom.push(nextCustom);
+  }
+
+  const serializedJson = saveStoredProposalOverrides(payload);
+  return { ok: true, proposal: getProposalByKey(finalKey), serializedJson };
+}
+
+export function deleteCustomProposal(key: string): { ok: boolean; serializedJson: string } {
+  if (!key || isBuiltinProposalKey(key)) {
+    return { ok: false, serializedJson: exportCustomProposalsJson() };
+  }
+  const payload = getStoredProposalOverrides();
+  const prevLen = payload.custom.length;
+  payload.custom = payload.custom.filter((c) => c.key !== key);
+  if (payload.custom.length === prevLen) {
+    return { ok: false, serializedJson: exportCustomProposalsJson() };
+  }
+  const serializedJson = saveStoredProposalOverrides(payload);
+  return { ok: true, serializedJson };
+}
+
+export function resetBuiltinProposal(key: BuiltinProposalKey): { ok: boolean; serializedJson: string } {
+  if (!isBuiltinProposalKey(key)) {
+    return { ok: false, serializedJson: exportCustomProposalsJson() };
+  }
+  const payload = getStoredProposalOverrides();
+  if (!payload.overrides[key]) {
+    return { ok: false, serializedJson: exportCustomProposalsJson() };
+  }
+  delete payload.overrides[key];
+  const serializedJson = saveStoredProposalOverrides(payload);
+  return { ok: true, serializedJson };
+}
 
 export const BIKE_PRESETS: BikePreset[] = [
   // =========================================================================
@@ -810,7 +1464,7 @@ export function calculateLease(
   insuranceYears: InsuranceYears = 1,
   customRateConfig?: CustomRateConfig | null
 ): CalculationResult {
-  const proposal = PROPOSALS[proposalKey];
+  const proposal = getProposalByKey(proposalKey);
   const safeBasePrice = Math.max(0, price || 0);
 
   // Compute effective down amount and percent based on base vehicle price
@@ -849,9 +1503,10 @@ export function calculateLease(
   const financeAmount = Number((vehicleFinanceAmount + insuranceTotalWithVat).toFixed(2));
 
   // Fallback term if invalid for proposal
+  const safeValidTerms = proposal.validTerms.length > 0 ? proposal.validTerms : [36];
   let validTerm = term;
-  if (!proposal.validTerms.includes(term)) {
-    validTerm = proposal.validTerms[0];
+  if (!safeValidTerms.includes(term)) {
+    validTerm = safeValidTerms[0];
   }
 
   let proposalMonthlyRate = 0;
@@ -864,6 +1519,16 @@ export function calculateLease(
   const customRateValue = customRateConfig?.rate || 0;
   const customRateType = customRateConfig?.type || 'monthly';
   const enforceEirCap = Boolean(customRateConfig?.enforceEirCap);
+
+  const effectiveRateMode: ProposalRateMode =
+    proposal.rateMode ||
+    (proposalKey === 'vespa'
+      ? 'annual_down_amount'
+      : proposalKey === 'honda_yamaha'
+      ? 'annual_down_percent'
+      : proposalKey === 'fazzio'
+      ? 'flat_uniform'
+      : 'flat_by_term');
 
   if (isCustomRate) {
     if (customRateType === 'annual') {
@@ -878,26 +1543,7 @@ export function calculateLease(
       rateDisplayText = `${customRateValue.toFixed(3)}% ต่อเดือน [กำหนดเอง]`;
       remarkText = `อัตราดอกเบี้ยกำหนดเอง: ${customRateValue.toFixed(3)}% ต่อเดือน`;
     }
-  } else if (proposalKey === 'small_bike') {
-    if (validTerm === 12) proposalMonthlyRate = 0.0106;
-    else if (validTerm === 18) proposalMonthlyRate = 0.0107;
-    else if (validTerm === 24) proposalMonthlyRate = 0.0107;
-    else if (validTerm === 30) proposalMonthlyRate = 0.0108;
-    else if (validTerm === 36) proposalMonthlyRate = 0.0109; // ขออัตรา 1.090%
-    else if (validTerm === 42) proposalMonthlyRate = 0.011; // 42
-    else proposalMonthlyRate = 0.0111; // 48
-    rateDisplayText = `${(proposalMonthlyRate * 100).toFixed(2)}% ต่อเดือน (Flat Rate)`;
-  } else if (proposalKey === 'fazzio') {
-    proposalMonthlyRate = 0.011;
-    validTerm = 48;
-    rateDisplayText = '1.10% ต่อเดือน (48 งวด)';
-    remarkText = 'เงื่อนไขเฉพาะเกรด Normal เท่านั้น (48 งวด)';
-  } else if (proposalKey === 'top_small' || proposalKey === 'aec') {
-    if (validTerm <= 36) proposalMonthlyRate = 0.0106;
-    else if (validTerm === 42) proposalMonthlyRate = 0.011;
-    else proposalMonthlyRate = 0.0111; // 48
-    rateDisplayText = `${(proposalMonthlyRate * 100).toFixed(2)}% ต่อเดือน (Flat Rate)`;
-  } else if (proposalKey === 'vespa') {
+  } else if (effectiveRateMode === 'annual_down_amount') {
     isAnnualRate = true;
     if (downAmount >= 35000) annualRate = 0.0675;
     else if (downAmount >= 25000) annualRate = 0.07;
@@ -908,7 +1554,7 @@ export function calculateLease(
     proposalMonthlyRate = annualRate / 12;
     rateDisplayText = `${(annualRate * 100).toFixed(2)}% ต่อปี (${(proposalMonthlyRate * 100).toFixed(3)}%/เดือน)`;
     remarkText = `ขั้นบันไดเงินดาวน์: ${(annualRate * 100).toFixed(2)}% ต่อปี`;
-  } else if (proposalKey === 'honda_yamaha') {
+  } else if (effectiveRateMode === 'annual_down_percent') {
     isAnnualRate = true;
     if (downPercent >= 20) {
       annualRate = validTerm <= 48 ? 0.05 : 0.055;
@@ -920,12 +1566,33 @@ export function calculateLease(
     proposalMonthlyRate = annualRate / 12;
     rateDisplayText = `${(annualRate * 100).toFixed(2)}% ต่อปี (ดาวน์ ${downPercent.toFixed(0)}%)`;
     remarkText = `ดาวน์ ${downPercent.toFixed(1)}% | ดอกเบี้ย ${(annualRate * 100).toFixed(2)}% ต่อปี`;
-  } else if (proposalKey === 'second_hand') {
-    if (validTerm === 24 || validTerm === 30) proposalMonthlyRate = 0.0106;
-    else if (validTerm === 36) proposalMonthlyRate = 0.0108;
-    else proposalMonthlyRate = 0.0109; // 42
-    rateDisplayText = `${(proposalMonthlyRate * 100).toFixed(2)}% ต่อเดือน`;
-    remarkText = 'มีเกณฑ์ดอกเบี้ยรวมขั้นต่ำ 7,000 บาท';
+  } else if (effectiveRateMode === 'annual_uniform') {
+    isAnnualRate = true;
+    const annualPct = Math.max(0, proposal.uniformAnnualRate ?? 6.5);
+    annualRate = annualPct / 100;
+    proposalMonthlyRate = annualRate / 12;
+    rateDisplayText = `${annualPct.toFixed(2)}% ต่อปี (${(proposalMonthlyRate * 100).toFixed(3)}%/เดือน)`;
+  } else if (effectiveRateMode === 'flat_uniform') {
+    const monthlyPct = Math.max(0, proposal.uniformMonthlyRate ?? 1.1);
+    proposalMonthlyRate = monthlyPct / 100;
+    rateDisplayText = `${monthlyPct.toFixed(2)}% ต่อเดือน (${validTerm} งวด)`;
+  } else {
+    // flat_by_term
+    const rateMap = proposal.flatRatesByTerm || {};
+    let monthlyPct = rateMap[validTerm];
+    if (typeof monthlyPct !== 'number' || !Number.isFinite(monthlyPct)) {
+      const definedTerms = Object.keys(rateMap)
+        .map(Number)
+        .filter((n) => Number.isFinite(n))
+        .sort((a, b) => Math.abs(a - validTerm) - Math.abs(b - validTerm));
+      if (definedTerms.length > 0) {
+        monthlyPct = rateMap[definedTerms[0]];
+      } else {
+        monthlyPct = proposal.uniformMonthlyRate ?? 1.08;
+      }
+    }
+    proposalMonthlyRate = Math.max(0, monthlyPct) / 100;
+    rateDisplayText = `${monthlyPct.toFixed(2)}% ต่อเดือน (Flat Rate)`;
   }
 
   // ============================================================
@@ -971,12 +1638,13 @@ export function calculateLease(
     totalInterest = monthlyInterest * validTerm;
   }
 
+  const minInterestLimit = proposal.minInterestRule || 0;
   let minInterestApplied = false;
-  if (proposalKey === 'second_hand' && totalInterest < 7000 && financeAmount > 0) {
-    totalInterest = 7000;
-    monthlyInterest = validTerm > 0 ? 7000 / validTerm : 0;
+  if (minInterestLimit > 0 && totalInterest < minInterestLimit && financeAmount > 0) {
+    totalInterest = minInterestLimit;
+    monthlyInterest = validTerm > 0 ? minInterestLimit / validTerm : 0;
     minInterestApplied = true;
-    remarkText = 'ปรับใช้ดอกเบี้ยขั้นต่ำตามเกณฑ์ 7,000 บาท';
+    remarkText = `ปรับใช้ดอกเบี้ยขั้นต่ำตามเกณฑ์ ${formatNumber(minInterestLimit)} บาท`;
   }
 
   // คำนวณยอดรวมสัญญาดิบและค่างวดดิบก่อนปัดเศษ
@@ -985,9 +1653,11 @@ export function calculateLease(
     validTerm > 0 ? Number((rawContractTotal / validTerm).toFixed(2)) : 0;
 
   // ค่างวดต่อเดือน:
-  // - รถรุ่นใหญ่ (Honda, Yamaha 250-399 CC.): ปัดเศษเป็นจำนวนเต็มปกติ (ทศนิยมตั้งแต่ .50 ปัดขึ้น เช่น 3,155.89 -> 3,156)
+  // - รถรุ่นใหญ่ / ข้อเสนอที่ตั้งเป็นจำนวนเต็มปกติ: ปัดเศษเป็นจำนวนเต็มปกติ (ทศนิยมตั้งแต่ .50 ปัดขึ้น)
   // - รุ่นอื่นๆ ตามเกณฑ์ระบบ Next Capital (ปัดเศษลงท้าย 0 หรือ 5: เศษ 1-5 ปัดเป็น 5, เศษ > 5 ปัดขึ้นหลักสิบ)
-  const isStandardRoundingProposal = proposalKey === 'honda_yamaha';
+  const isStandardRoundingProposal = proposal.roundingMode
+    ? proposal.roundingMode === 'standard_integer'
+    : proposalKey === 'honda_yamaha';
   const monthlyInstallment = isStandardRoundingProposal
     ? roundStandardInstallment(rawMonthlyInstallment)
     : roundNextCapitalInstallment(rawMonthlyInstallment);
@@ -1067,8 +1737,8 @@ export function getTermComparisons(
   insuranceYears: InsuranceYears = 1,
   customRateConfig?: CustomRateConfig | null
 ): TermComparisonItem[] {
-  const proposal = PROPOSALS[proposalKey];
-  return proposal.validTerms.map((t) => {
+  const proposal = getProposalByKey(proposalKey);
+  return (proposal.validTerms.length > 0 ? proposal.validTerms : [36]).map((t) => {
     // คำนวณตามแผนปัจจุบัน (หากเลือกประกัน รวมยอดจัดประกัน)
     const res = calculateLease(
       proposalKey,

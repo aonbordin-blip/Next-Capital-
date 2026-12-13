@@ -31,6 +31,7 @@ interface Props {
   selectedYears: InsuranceYears;
   selectedBikeName?: string;
   bikeModelCode?: string;
+  bikeColor?: string;
   officerInfo?: string;
   officerLicense?: string;
   customerInfo?: string;
@@ -51,6 +52,7 @@ export const InsuranceDocModal: React.FC<Props> = ({
   selectedYears: initialYears,
   selectedBikeName,
   bikeModelCode,
+  bikeColor,
   officerInfo = 'บดินทร์ (6683)',
   officerLicense = '',
   customerInfo,
@@ -312,10 +314,13 @@ export const InsuranceDocModal: React.FC<Props> = ({
     }
   };
 
+  const effectiveBikeColor = (bikeColor || caseRecord?.bikeColor || '').trim();
+
   const lineNotifyDetails: LineNotifyDetails = {
     customerName: currentCustomerName || 'คุณลูกค้า',
     bikeModel: selectedBikeName || 'รถจักรยานยนต์',
     bikeModelCode: (bikeModelCode || caseRecord?.bikeModelCode || '').trim() || undefined,
+    bikeColor: effectiveBikeColor || undefined,
     insurancePlanName: `${cleanPlanNameForLine(planDetail.name)} (คุ้มครอง ${activeYears} ปี)`,
     insuranceYears: activeYears,
     insuranceTotalWithVat: Math.round(premiumAmount),
@@ -343,7 +348,7 @@ export const InsuranceDocModal: React.FC<Props> = ({
 ⏱️ ระยะเวลาคุ้มครอง: ${activeYears} ปี
 💰 รวมเบี้ยประกันภัย: ${formatBaht(premiumAmount)} บาท (รวม VAT 7%: ${formatBaht(premiumTotalWithVat, true)} บาท)
 💳 รวมในยอดจัดไฟแนนซ์: เพิ่มเพียงประมาณ +${formatBaht(monthlyImpact)} บาท/งวด
-🏍️ ยานพาหนะ: ${selectedBikeName || 'รถจักรยานยนต์'}
+🏍️ ยานพาหนะ: ${selectedBikeName || 'รถจักรยานยนต์'}${effectiveBikeColor ? ` (สี${effectiveBikeColor})` : ''}
 
 ⭐ สรุปผลประโยชน์ความคุ้มครอง (${cleanPlanName}):
 1. กรณีอุบัติเหตุทั่วไป (อบ.1): ${formatBaht(planDetail.generalAccident)} บาท
@@ -472,7 +477,7 @@ ${isPlanB ? `6. ชดเชยรายได้ระหว่างรัก�
           </div>
           {selectedBikeName && (
             <div style={{ color: '#64748b', fontSize: '10.5px', whiteSpace: 'nowrap' }}>
-              ยานพาหนะ: {selectedBikeName}
+              ยานพาหนะ: {selectedBikeName}{effectiveBikeColor ? ` · สี${effectiveBikeColor}` : ''}
             </div>
           )}
         </div>

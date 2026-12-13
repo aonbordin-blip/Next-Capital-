@@ -1049,6 +1049,7 @@ export const CheckerCommissionCard: React.FC<Props> = ({
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5 min-w-0">
                           <MarqueeText fitContent className="text-slate-600 dark:text-slate-300">
                             {record.bikeModelName || record.bikeModelCode || 'รถจักรยานยนต์'}
+                            {record.bikeColor ? ` · สี${record.bikeColor}` : ''}
                           </MarqueeText>
                           <span className="text-slate-300 dark:text-slate-600 shrink-0">•</span>
                           <span className="text-slate-400 dark:text-slate-500 shrink-0 whitespace-nowrap text-[10.5px]">

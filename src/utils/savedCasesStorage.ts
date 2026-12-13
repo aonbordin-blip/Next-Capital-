@@ -97,6 +97,25 @@ export function sanitizeCaseId(rawId?: string): string {
   return `case-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
 }
 
+export const BIKE_COLOR_PRESETS = [
+  'ขาว',
+  'ดำ',
+  'ดำด้าน',
+  'แดง',
+  'น้ำเงิน',
+  'เทา',
+  'เขียว',
+  'เงิน',
+  'ครีม',
+  'ชมพู',
+] as const;
+
+export function normalizeBikeColor(raw?: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim().replace(/\s+/g, ' ');
+  return cleaned ? cleaned.slice(0, 80) : undefined;
+}
+
 function emitLocalCasesChanged(): void {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('ncap-cases-synced'));
@@ -394,6 +413,7 @@ export function saveCaseRecord(
         paymentDueDay: data.paymentDueDay !== undefined ? data.paymentDueDay : existing.paymentDueDay,
         googleMapsLocation: data.googleMapsLocation !== undefined ? data.googleMapsLocation : existing.googleMapsLocation,
         bikeBrand: data.bikeBrand !== undefined ? data.bikeBrand : existing.bikeBrand,
+        bikeColor: data.bikeColor !== undefined ? normalizeBikeColor(data.bikeColor) : existing.bikeColor,
         engineNumber:
           data.engineNumber !== undefined
             ? normalizeVehicleSerial(data.engineNumber) || undefined
@@ -451,6 +471,7 @@ export function saveCaseRecord(
     paymentDueDay: data.paymentDueDay,
     googleMapsLocation: data.googleMapsLocation,
     bikeBrand: data.bikeBrand,
+    bikeColor: normalizeBikeColor(data.bikeColor),
     engineNumber: normalizeVehicleSerial(data.engineNumber) || undefined,
     chassisNumber: normalizeVehicleSerial(data.chassisNumber) || undefined,
     customerPhotoUrl: sanitizeCustomerPhotoDataUrl(data.customerPhotoUrl),
@@ -648,6 +669,21 @@ export function updateCaseVehicleNumbers(
       updatedAt: Date.now(),
     };
   });
+  return finalizeUpdatedCase(updated, id);
+}
+
+export function updateCaseBikeColor(id: string, bikeColor: string): SavedCaseRecord[] {
+  const cases = getSavedCases();
+  const cleanColor = normalizeBikeColor(bikeColor);
+  const updated = cases.map((c) =>
+    c.id === id
+      ? {
+          ...c,
+          bikeColor: cleanColor,
+          updatedAt: Date.now(),
+        }
+      : c
+  );
   return finalizeUpdatedCase(updated, id);
 }
 
@@ -950,9 +986,10 @@ function normalizeImportedRecord(
       : {};
 
   const proposalKeyRaw = typeof raw.proposalKey === 'string' ? raw.proposalKey.trim() : '';
-  const proposalKey: ProposalKey = VALID_PROPOSAL_KEYS.includes(proposalKeyRaw as ProposalKey)
-    ? (proposalKeyRaw as ProposalKey)
-    : 'small_bike';
+  const proposalKey: ProposalKey =
+    VALID_PROPOSAL_KEYS.includes(proposalKeyRaw as ProposalKey) || proposalKeyRaw.startsWith('custom_')
+      ? (proposalKeyRaw as ProposalKey)
+      : 'small_bike';
 
   const vehiclePrice = Math.max(0, Math.min(10000000, parseFlexNumber(raw.vehiclePrice, 0)));
   const downMode: 'amount' | 'percent' = raw.downMode === 'percent' ? 'percent' : 'amount';
@@ -1113,6 +1150,7 @@ function normalizeImportedRecord(
     vehiclePrice,
     ...(typeof raw.bikeModelName === 'string' && raw.bikeModelName ? { bikeModelName: raw.bikeModelName } : {}),
     ...(typeof raw.bikeModelCode === 'string' && raw.bikeModelCode ? { bikeModelCode: raw.bikeModelCode } : {}),
+    ...(normalizeBikeColor(raw.bikeColor) ? { bikeColor: normalizeBikeColor(raw.bikeColor) } : {}),
     ...(typeof raw.bikeBrand === 'string' && raw.bikeBrand ? { bikeBrand: raw.bikeBrand } : {}),
     ...(typeof raw.engineNumber === 'string' && normalizeVehicleSerial(raw.engineNumber)
       ? { engineNumber: normalizeVehicleSerial(raw.engineNumber) }
@@ -1457,6 +1495,7 @@ export function updateCaseTrackingDetails(
     bikeBrand?: string;
     bikeModelName?: string;
     bikeModelCode?: string;
+    bikeColor?: string;
     engineNumber?: string;
     chassisNumber?: string;
     deliveryDate?: string;
@@ -1476,6 +1515,7 @@ export function updateCaseTrackingDetails(
       ...(updates.bikeBrand !== undefined ? { bikeBrand: updates.bikeBrand.trim() || undefined } : {}),
       ...(updates.bikeModelName !== undefined ? { bikeModelName: updates.bikeModelName.trim() || undefined } : {}),
       ...(updates.bikeModelCode !== undefined ? { bikeModelCode: updates.bikeModelCode.trim().toUpperCase() || undefined } : {}),
+      ...(updates.bikeColor !== undefined ? { bikeColor: normalizeBikeColor(updates.bikeColor) } : {}),
       ...(updates.engineNumber !== undefined
         ? { engineNumber: normalizeVehicleSerial(updates.engineNumber) || undefined }
         : {}),

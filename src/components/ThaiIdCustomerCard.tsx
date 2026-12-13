@@ -146,7 +146,9 @@ export const ThaiIdCustomerCard: React.FC<ThaiIdCustomerCardProps> = React.memo(
     // Build single-line bike & dealer summary
     const bikeTitle = `${displayBrand ? `${displayBrand} ` : ''}${
       record.bikeModelName || 'ไม่ระบุรุ่นรถ'
-    }${record.bikeModelCode ? ` (${record.bikeModelCode})` : ''}`;
+    }${record.bikeColor?.trim() ? ` สี${record.bikeColor.trim()}` : ''}${
+      record.bikeModelCode ? ` (${record.bikeModelCode})` : ''
+    }`;
     const bikeDealerLine = [bikeTitle, record.dealerName ? `ดีลเลอร์: ${record.dealerName}` : '']
       .filter(Boolean)
       .join(' · ');

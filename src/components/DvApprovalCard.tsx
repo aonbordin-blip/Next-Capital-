@@ -37,6 +37,7 @@ import {
   RotateCcw,
   AlertCircle,
   Cloud,
+  Palette,
 } from 'lucide-react';
 import { triggerHaptic } from '../utils/haptics';
 import { CardModalOverlay } from './CardModalOverlay';
@@ -51,6 +52,7 @@ import {
 } from '../data/eligibilityCriteria';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { sanitizeDvRequestId } from '../utils/dvCasesStorage';
+import { BIKE_COLOR_PRESETS } from '../utils/savedCasesStorage';
 
 export interface DvTopicItem {
   code: string;
@@ -97,6 +99,7 @@ interface DvApprovalCardProps {
   customerName: string;
   bikeModelName: string;
   bikeModelCode?: string;
+  bikeColor?: string;
   downPaymentDisplay: string;
   financeAmount: number;
   monthlyInstallment?: number;
@@ -125,6 +128,7 @@ export function DvApprovalCard({
   customerName,
   bikeModelName,
   bikeModelCode,
+  bikeColor,
   downPaymentDisplay,
   financeAmount: _financeAmount,
   monthlyInstallment: _monthlyInstallment,
@@ -235,6 +239,7 @@ export function DvApprovalCard({
 
   const [bikeModel, setBikeModel] = useState<string>(bikeModelName || 'Honda Wave 110i');
   const [bikeCode, setBikeCode] = useState<string>(bikeModelCode || '');
+  const [dvBikeColor, setDvBikeColor] = useState<string>(bikeColor || '');
   const [occupation, setOccupation] = useState<string>(
     customerOccupation?.trim() || 'พนักงานประจำ / โรงงาน'
   );
@@ -313,6 +318,13 @@ export function DvApprovalCard({
       setBikeCode(bikeModelCode);
     }
   }, [bikeModelCode]);
+
+  // Sync vehicle color
+  useEffect(() => {
+    if (bikeColor !== undefined) {
+      setDvBikeColor(bikeColor);
+    }
+  }, [bikeColor]);
 
   // Sync down payment
   useEffect(() => {
@@ -424,6 +436,7 @@ export function DvApprovalCard({
     if (dealerName !== undefined) setDealer(dealerName);
     setBikeModel(bikeModelName || 'Honda Wave 110i');
     setBikeCode(bikeModelCode || '');
+    setDvBikeColor(bikeColor || '');
     setDownPayment(downPaymentDisplay || '0 บาท (ฟรีดาวน์)');
     setCk(resolvedOfficer);
     if (formattedLinkedIncome) setIncome(formattedLinkedIncome);
@@ -540,6 +553,7 @@ export function DvApprovalCard({
       '🏍️ ข้อมูลรถ & เงินดาวน์',
       `• รุ่นรถ : ${bikeModel || '-'}`,
       `• รหัสรุ่นรถ : ${bikeCode || '-'}`,
+      `• สีรถ : ${dvBikeColor.trim() || '-'}`,
       `• เงินดาวน์ : ${downPayment || '-'}`,
       '──────────────',
       '💼 ข้อมูลอาชีพ & การเงิน',
@@ -598,6 +612,7 @@ export function DvApprovalCard({
       dealer: dealer.trim(),
       bikeModel: bikeModel.trim(),
       bikeCode: bikeCode.trim(),
+      bikeColor: dvBikeColor.trim() || undefined,
       occupation: occupation.trim(),
       income: income.trim(),
       financialDocs: financialDocs || 'สลิปเงินเดือน',
@@ -655,6 +670,7 @@ export function DvApprovalCard({
     setDealer(item.dealer || '');
     setBikeModel(item.bikeModel || '');
     setBikeCode(item.bikeCode || '');
+    setDvBikeColor(item.bikeColor || '');
     setOccupation(item.occupation || '');
     setIncome(item.income || '');
     setFinancialDocs(item.financialDocs || 'สลิปเงินเดือน');
@@ -686,6 +702,7 @@ export function DvApprovalCard({
         item.customerName,
         item.bikeModel,
         item.bikeCode,
+        item.bikeColor || '',
         item.dealer,
         item.occupation,
         item.remark,
@@ -1076,6 +1093,7 @@ export function DvApprovalCard({
                               <span className="text-slate-400 dark:text-slate-400">รุ่นรถ: </span>
                               <span className="font-bold text-slate-800 dark:text-slate-100">
                                 {item.bikeModel || '-'}
+                                {item.bikeColor ? ` (สี${item.bikeColor})` : ''}
                               </span>
                             </MarqueeText>
                           </div>
@@ -1721,6 +1739,62 @@ export function DvApprovalCard({
                       placeholder="ระบุรหัสรุ่นรถ เช่น AFS110"
                       className="w-full glass-input-field px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500"
                     />
+                  </div>
+
+                  {/* 7.2 สีของตัวรถ */}
+                  <div className="glass-panel-white p-3 rounded-2xl elevated-data-box elevated-box-purple border border-fuchsia-100/90 dark:border-fuchsia-800/50 shadow-2xs space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                        <Palette className="w-3.5 h-3.5 text-fuchsia-600 dark:text-fuchsia-400" />
+                        <span>สีของตัวรถ</span>
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        {dvBikeColor && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('light');
+                              setDvBikeColor('');
+                            }}
+                            className="text-[9.5px] px-1.5 py-0.5 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-400 dark:hover:text-rose-300 dark:hover:bg-rose-950/50 cursor-pointer"
+                          >
+                            ล้าง
+                          </button>
+                        )}
+                        <span className="text-[9px] text-fuchsia-700 bg-fuchsia-50 border border-fuchsia-200/70 dark:text-fuchsia-300 dark:bg-fuchsia-950/70 dark:border-fuchsia-800/70 px-1.5 py-0.5 rounded font-semibold">
+                          ดึงอัตโนมัติ
+                        </span>
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      value={dvBikeColor}
+                      onChange={(e) => setDvBikeColor(e.target.value)}
+                      placeholder="ระบุสีตัวรถ เช่น ขาว, ดำด้าน, แดง-ดำ"
+                      className="w-full glass-input-field px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500"
+                    />
+                    <div className="flex flex-wrap gap-1">
+                      {BIKE_COLOR_PRESETS.map((preset) => {
+                        const active = dvBikeColor.trim() === preset;
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('selection');
+                              setDvBikeColor(active ? '' : preset);
+                            }}
+                            className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                              active
+                                ? 'bg-fuchsia-600 text-white border-fuchsia-600 shadow-2xs'
+                                : 'bg-white hover:bg-fuchsia-50 text-slate-600 border-slate-200 dark:bg-slate-800 dark:hover:bg-fuchsia-950/50 dark:text-slate-300 dark:border-slate-700'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {/* 8. เงินดาวน์ (Auto-populated) */}

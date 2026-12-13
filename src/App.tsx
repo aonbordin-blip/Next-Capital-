@@ -65,11 +65,15 @@ import {
   Maximize2,
   Minimize2,
   MessageCircle,
+  Palette,
 } from 'lucide-react';
 import { AnimatedNumber } from './components/AnimatedNumber';
 import { triggerHaptic } from './utils/haptics';
 import {
   PROPOSALS,
+  PROPOSALS_UPDATED_EVENT,
+  getProposalByKey,
+  getProposalList,
   INSURANCE_PLANS,
   calculateLease,
   getTermComparisons,
@@ -108,6 +112,7 @@ import { LineOaModal } from './components/LineOaModal';
 import { LineSendDocumentModal } from './components/LineSendDocumentModal';
 import { LineNotifyDetails } from './utils/lineOaClient';
 import {
+  BIKE_COLOR_PRESETS,
   getSavedCases,
   saveCaseRecord,
   formatThaiShortDateWithTime,
@@ -139,11 +144,24 @@ export default function App() {
   const [showCloudSyncModal, setShowCloudSyncModal] = useState<boolean>(false);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   // Form states
+  const [proposalsVersion, setProposalsVersion] = useState<number>(0);
+  const [proposalEditTarget, setProposalEditTarget] = useState<{
+    editKey?: ProposalKey | null;
+    createMode?: boolean;
+  }>({});
   const [proposalKey, setProposalKey] = useState<ProposalKey>('small_bike');
   const [vehiclePrice, setVehiclePrice] = useState<number>(65000);
   const [downMode, setDownMode] = useState<DownMode>('amount');
   const [downValue, setDownValue] = useState<number>(10000);
   const [term, setTerm] = useState<number>(36);
+
+  useEffect(() => {
+    const handleProposalsUpdated = () => {
+      setProposalsVersion((v) => v + 1);
+    };
+    window.addEventListener(PROPOSALS_UPDATED_EVENT, handleProposalsUpdated);
+    return () => window.removeEventListener(PROPOSALS_UPDATED_EVENT, handleProposalsUpdated);
+  }, []);
 
   // Group PA Insurance Protection states
   const [insurancePlan, setInsurancePlan] = useState<InsurancePlan>('none');
@@ -177,9 +195,10 @@ export default function App() {
 
   const [enforceEirCap, setEnforceEirCap] = useState<boolean>(false);
 
-  // Selected preset metadata & Model Code (รหัสรุ่นรถ)
+  // Selected preset metadata, Model Code (รหัสรุ่นรถ) & Vehicle Color (สีตัวรถ)
   const [selectedBike, setSelectedBike] = useState<BikePreset | null>(null);
   const [bikeModelCode, setBikeModelCode] = useState<string>('');
+  const [bikeColor, setBikeColor] = useState<string>('');
 
   // Officer / Representative Information (ชื่อ โค้ด และเลขที่ใบอนุญาตนายหน้าประกันวินาศภัย)
   const [officerName, setOfficerName] = useState<string>(() => {
@@ -748,23 +767,18 @@ export default function App() {
   const handleProposalChange = (newKey: ProposalKey) => {
     triggerHaptic('medium');
     setProposalKey(newKey);
-    const newProposal = PROPOSALS[newKey];
+    const newProposal = getProposalByKey(newKey);
 
     // Set default term if current term is invalid
-    if (!newProposal.validTerms.includes(term)) {
+    if (newProposal.validTerms.length > 0 && !newProposal.validTerms.includes(term)) {
       setTerm(newProposal.validTerms[0]);
     }
 
-    // Set appropriate down mode and value matching user logic
-    if (newKey === 'honda_yamaha') {
-      setDownMode('percent');
-      setDownValue(15);
-    } else {
-      setDownMode('amount');
-      setDownValue(newProposal.defaultDownValue);
-    }
+    // Set appropriate down mode and value matching proposal config
+    setDownMode(newProposal.defaultDownMode);
+    setDownValue(newProposal.defaultDownValue);
 
-    if (newKey === 'aec') {
+    if (newProposal.isAceDefault || newKey === 'aec') {
       handleIsAceCustomerChange(true);
     }
   };
@@ -790,9 +804,10 @@ export default function App() {
       }
     }
 
-    if (bike.proposalKey === 'honda_yamaha') {
+    const bikeProposal = getProposalByKey(bike.proposalKey);
+    if (bikeProposal.defaultDownMode === 'percent') {
       setDownMode('percent');
-      setDownValue(bike.defaultDownPercent || 15);
+      setDownValue(bike.defaultDownPercent || bikeProposal.defaultDownValue || 15);
     } else {
       const defaultDown = Math.round(bike.price * ((bike.defaultDownPercent || 15) / 100));
       setDownMode('amount');
@@ -1048,10 +1063,14 @@ export default function App() {
       .replace(/\s*\(\s*กำหนดเอง\s*\)/gi, '')
       .trim();
 
+    const cleanColor = bikeColor.trim();
+    const colorSuffix = cleanColor ? ` สี${cleanColor}` : '';
     const bikeLabel = selectedBike
-      ? `${selectedBike.name}${bikeModelCode ? ` (${bikeModelCode})` : ''}`
+      ? `${selectedBike.name}${colorSuffix}${bikeModelCode ? ` (${bikeModelCode})` : ''}`
       : bikeModelCode
-      ? `รหัสรุ่น ${bikeModelCode}`
+      ? `รหัสรุ่น ${bikeModelCode}${colorSuffix}`
+      : cleanColor
+      ? `รถจักรยานยนต์${colorSuffix}`
       : 'รถจักรยานยนต์';
 
     const insuranceLabel =
@@ -1085,8 +1104,8 @@ export default function App() {
 
         const rawBikeName = selectedBike
           ? opts.omitModelCode || !bikeModelCode
-            ? selectedBike.name
-            : `${selectedBike.name} (${bikeModelCode})`
+            ? `${selectedBike.name}${!opts.omitModelCode && cleanColor ? ` สี${cleanColor}` : ''}`
+            : `${selectedBike.name}${cleanColor ? ` สี${cleanColor}` : ''} (${bikeModelCode})`
           : bikeLabel;
         const compactBike = truncateStr(rawBikeName, opts.maxModelLen);
 
@@ -1202,6 +1221,7 @@ export default function App() {
       }
       lines.push(
         `🏍️ รุ่นรถ : ${bikeLabel}`,
+        ...(cleanColor ? [`🎨 สีรถ : ${cleanColor}`] : []),
         `📋 แผน : ${currentCalculation.proposalName} (${currentCalculation.proposalCode})`,
         `▸ ราคารถ : ${formatBaht(currentCalculation.baseVehiclePrice)} บ.`,
         `▸ เงินดาวน์ : ${downText}`,
@@ -1245,6 +1265,7 @@ export default function App() {
     }
     lines.push(
       `🏍️ รุ่นรถ : ${bikeLabel}`,
+      ...(cleanColor ? [`🎨 สีรถ : ${cleanColor}`] : []),
       `📋 ข้อเสนอ : ${currentCalculation.proposalName}`,
       ``,
       `┏━━━━━━━━━━━━━━━━━━┓`,
@@ -1439,6 +1460,7 @@ export default function App() {
       setSelectedBike(null);
       setBikeModelCode('');
     }
+    setBikeColor(record.bikeColor ?? '');
 
     setActiveTab('financing');
     setExpandedCard('financing');
@@ -1488,6 +1510,7 @@ export default function App() {
         undefined,
       bikeModelName: selectedBike?.name || (bikeModelCode ? `รุ่นรหัส ${bikeModelCode}` : undefined),
       bikeModelCode: bikeModelCode || selectedBike?.code,
+      bikeColor: bikeColor.trim() || undefined,
       downMode,
       downValue,
       term,
@@ -1613,12 +1636,20 @@ export default function App() {
       setSelectedBike(null);
       setBikeModelCode('');
     }
+    setBikeColor(record.bikeColor ?? '');
 
     setActiveTab('calculation');
     triggerToast(`✓ โหลดข้อมูลเคส "${record.caseTitle}" (วันที่บันทึก/สัญญา) มาใช้งานเรียบร้อยแล้ว`);
   };
 
-  const currentProposal = PROPOSALS[proposalKey];
+  const proposalList = React.useMemo(() => {
+    void proposalsVersion;
+    return getProposalList();
+  }, [proposalsVersion]);
+  const currentProposal = React.useMemo(() => {
+    void proposalsVersion;
+    return getProposalByKey(proposalKey);
+  }, [proposalKey, proposalsVersion]);
   const activeInsurancePlan = insurancePlan !== 'none' ? INSURANCE_PLANS[insurancePlan] : null;
 
   return (
@@ -2019,12 +2050,13 @@ export default function App() {
                     เลือกรุ่นรถ
                   </span>
                 </button>
-                {(selectedBike || bikeModelCode) && (
+                {(selectedBike || bikeModelCode || bikeColor.trim()) && (
                   <button
                     type="button"
                     onClick={() => {
                       setSelectedBike(null);
                       setBikeModelCode('');
+                      setBikeColor('');
                     }}
                     className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/60 text-slate-500 hover:text-rose-600 cursor-pointer transition-colors shrink-0"
                     title="ล้างรุ่นรถที่เลือก"
@@ -2293,7 +2325,7 @@ export default function App() {
           <InstallAppBanner />
 
           {/* Selected Bike Banner if active */}
-          {(selectedBike || bikeModelCode) && (
+          {(selectedBike || bikeModelCode || bikeColor.trim()) && (
             <div className="mx-0 sm:mx-1 mt-1 px-3 sm:px-3.5 py-2 glass-panel-cyan rounded-2xl flex items-center justify-between text-xs">
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 <Sparkles className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 flex-shrink-0" />
@@ -2306,11 +2338,17 @@ export default function App() {
                     {bikeModelCode}
                   </span>
                 )}
+                {bikeColor.trim() && (
+                  <span className="text-[10px] font-bold text-fuchsia-700 dark:text-fuchsia-200 bg-fuchsia-50 dark:bg-fuchsia-950/70 px-2 py-0.5 rounded-full border border-fuchsia-200 dark:border-fuchsia-700/80 shrink-0">
+                    สี{bikeColor.trim()}
+                  </span>
+                )}
               </div>
               <button
                 onClick={() => {
                   setSelectedBike(null);
                   setBikeModelCode('');
+                  setBikeColor('');
                 }}
                 className="text-[11px] text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 ml-2 font-medium cursor-pointer shrink-0"
               >
@@ -2482,7 +2520,7 @@ export default function App() {
                 dealerName={dealerName}
                 activeDraft={{
                   customerName,
-                  bikeModelName: selectedBike?.name || (bikeModelCode ? `รหัส ${bikeModelCode}` : undefined),
+                  bikeModelName: `${selectedBike?.name || (bikeModelCode ? `รหัส ${bikeModelCode}` : '')}${bikeColor.trim() ? ` สี${bikeColor.trim()}` : ''}`.trim() || undefined,
                   monthlyInstallment: currentCalculation.monthlyInstallment,
                   term,
                   isEditing: Boolean(editingCaseId),
@@ -2808,7 +2846,7 @@ export default function App() {
                   </div>
 
                   {/* ACE Warning Strip */}
-                  {(isAceCustomer || proposalKey === 'aec') && (
+                  {(isAceCustomer || proposalKey === 'aec' || currentProposal.isAceDefault) && (
                     <div className="p-2 rounded-xl bg-amber-50/90 dark:bg-amber-950/55 border border-amber-300/90 dark:border-amber-700/70 text-[10px] text-amber-950 dark:text-amber-200 space-y-1">
                       <div className="font-bold flex items-center gap-1">
                         <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
@@ -3245,19 +3283,17 @@ export default function App() {
                     {/* Hidden accessibility select synced with state */}
                     <select
                       id="proposal-select"
-                      value={proposalKey}
+                      value={PROPOSALS[proposalKey] ? proposalKey : 'small_bike'}
                       onChange={(e) => handleProposalChange(e.target.value as ProposalKey)}
                       className="sr-only"
                       tabIndex={-1}
                       aria-hidden="true"
                     >
-                      <option value="small_bike">Small Bike (0082/2568)</option>
-                      <option value="top_small">Top Small (0082/2568)</option>
-                      <option value="aec">AEC (0093/2568)</option>
-                      <option value="fazzio">FAZZIO (0376/2569)</option>
-                      <option value="vespa">VESPA/LAMBRETTA (0351/2569)</option>
-                      <option value="honda_yamaha">Honda/Yamaha (0098/2569)</option>
-                      <option value="second_hand">รถมือสอง 2ND (0080/2568)</option>
+                      {proposalList.map((p) => (
+                        <option key={p.key} value={p.key}>
+                          {p.name} ({p.code})
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -3269,6 +3305,69 @@ export default function App() {
                   onSelectModel={handleSelectMotorcycleModel}
                   selectedModelName={selectedBike?.name}
                 />
+
+                {/* Bike Color Input (สีของตัวรถ + ปุ่มเลือกสีด่วน) */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="bike-color-input"
+                      className="text-[11px] text-slate-600 dark:text-slate-300 font-semibold flex items-center gap-1"
+                    >
+                      <Palette className="w-3.5 h-3.5 text-fuchsia-600 dark:text-fuchsia-400 shrink-0" />
+                      <span>สีของตัวรถ (Vehicle Color)</span>
+                    </label>
+                    {bikeColor.trim() && (
+                      <span className="text-[10px] font-bold text-fuchsia-700 dark:text-fuchsia-300 bg-fuchsia-50 dark:bg-fuchsia-950/70 px-2 py-0.5 rounded-full border border-fuchsia-200 dark:border-fuchsia-800/70">
+                        สี{bikeColor.trim()}
+                      </span>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <input
+                      id="bike-color-input"
+                      type="text"
+                      value={bikeColor}
+                      onChange={(e) => setBikeColor(e.target.value)}
+                      placeholder="ระบุสีรถ เช่น ขาว, ดำด้าน, แดง-ดำ, น้ำเงิน..."
+                      className="w-full glass-input-field rounded-xl pl-3 pr-8 py-2 text-xs text-slate-900 dark:text-slate-100 font-bold outline-none placeholder-slate-400 dark:placeholder-slate-500"
+                    />
+                    {bikeColor && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          setBikeColor('');
+                        }}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-500 text-xs cursor-pointer p-0.5"
+                        title="ล้างสีรถ"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {BIKE_COLOR_PRESETS.map((presetColor) => {
+                      const isActive = bikeColor.trim() === presetColor;
+                      return (
+                        <button
+                          key={presetColor}
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            setBikeColor(isActive ? '' : presetColor);
+                          }}
+                          className={`px-2 py-1 rounded-lg text-[10.5px] font-bold border transition-all cursor-pointer active:scale-95 ${
+                            isActive
+                              ? 'bg-fuchsia-600 text-white border-fuchsia-600 shadow-xs'
+                              : 'bg-white/80 hover:bg-fuchsia-50 text-slate-600 hover:text-fuchsia-700 border-slate-200/90 dark:bg-slate-800/80 dark:hover:bg-fuchsia-950/60 dark:text-slate-300 dark:hover:text-fuchsia-300 dark:border-slate-700'
+                          }`}
+                        >
+                          {presetColor}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
                 {/* Price and Base Price Display */}
                 <div>
@@ -4116,7 +4215,7 @@ export default function App() {
               {/* Installment Rounding Badge */}
               <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/70 dark:bg-cyan-950/70 backdrop-blur-md border border-cyan-200/80 dark:border-cyan-700/60 text-[10px] text-cyan-900 dark:text-cyan-200 font-semibold mb-1 shadow-2xs">
                 <span>
-                  {proposalKey === 'honda_yamaha'
+                  {currentProposal.roundingMode === 'standard_integer'
                     ? 'ปัดเศษจำนวนเต็มปกติ (ทศนิยม .50 ปัดขึ้น)'
                     : 'ปัดเศษลงท้าย 0 หรือ 5 (ระบบ Next Capital)'}
                 </span>
@@ -4529,6 +4628,7 @@ export default function App() {
                   customerName={customerName}
                   bikeModelName={resolvedBikeModelName}
                   bikeModelCode={bikeModelCode}
+                  bikeColor={bikeColor}
                   downPaymentDisplay={
                     currentCalculation.downAmount === 0
                       ? '0 บาท (ฟรีดาวน์ 0%)'
@@ -4769,9 +4869,36 @@ export default function App() {
       {/* Modals */}
       <ProposalSelectModal
         isOpen={showProposalSelector}
-        onClose={() => setShowProposalSelector(false)}
+        onClose={() => {
+          setShowProposalSelector(false);
+          setProposalEditTarget({});
+        }}
         selectedKey={proposalKey}
+        initialEditKey={proposalEditTarget.editKey ?? null}
+        initialCreateMode={Boolean(proposalEditTarget.createMode)}
         onSelectProposal={(key) => handleProposalChange(key)}
+        onProposalsChanged={(action, affectedKey, serializedJson) => {
+          setProposalsVersion((v) => v + 1);
+          if (firebaseUser) {
+            syncProfileSettings({ customProposalsJson: serializedJson });
+          }
+          if (action === 'saved') {
+            handleProposalChange(affectedKey);
+            const savedProp = getProposalByKey(affectedKey);
+            triggerToast(`✓ บันทึกประเภทข้อเสนอ "${savedProp.name}" เรียบร้อยแล้ว`);
+          } else if (action === 'deleted') {
+            if (proposalKey === affectedKey || !PROPOSALS[proposalKey]) {
+              handleProposalChange('small_bike');
+            }
+            triggerToast('✓ ลบประเภทข้อเสนอที่กำหนดเองแล้ว');
+          } else if (action === 'reset') {
+            if (proposalKey === affectedKey) {
+              handleProposalChange(affectedKey);
+            }
+            const restored = getProposalByKey(affectedKey);
+            triggerToast(`✓ คืนค่าเริ่มต้น "${restored.name}" เรียบร้อยแล้ว`);
+          }
+        }}
       />
 
       <ProposalInfoModal
@@ -4779,6 +4906,12 @@ export default function App() {
         onClose={() => setShowProposalInfo(false)}
         selectedKey={proposalKey}
         onSelectProposal={(key) => handleProposalChange(key)}
+        onManageProposals={(editKey) => {
+          setProposalEditTarget(
+            editKey ? { editKey, createMode: false } : { editKey: null, createMode: false }
+          );
+          setShowProposalSelector(true);
+        }}
       />
 
       <EligibilityCriteriaModal
@@ -4811,6 +4944,7 @@ export default function App() {
             : undefined)
         }
         modelCode={bikeModelCode}
+        bikeColor={bikeColor}
         officerInfo={officerDisplay}
         initialCustomerName={customerName}
         initialCustomerPhone={customerPhone}
@@ -4839,6 +4973,7 @@ export default function App() {
                 )?.name
               : 'รถจักรยานยนต์'),
           bikeModelCode: bikeModelCode,
+          bikeColor: bikeColor.trim() || undefined,
           vehiclePrice: vehiclePrice,
           downAmount: currentCalculation.downAmount,
           downPercent: currentCalculation.downPercent,
@@ -4884,6 +5019,7 @@ export default function App() {
             : undefined)
         }
         bikeModelCode={bikeModelCode}
+        bikeColor={bikeColor}
         customerDisplay={customerDisplay}
         hasCustomerInfo={Boolean(customerName || customerPhone)}
         officerInfo={officerDisplay}
@@ -4925,6 +5061,7 @@ export default function App() {
             : undefined
         }
         bikeModelCode={bikeModelCode || selectedBike?.code || ''}
+        bikeColor={bikeColor}
         officerInfo={officerDisplay}
         officerLicense={officerLicense}
         customerInfo={customerDisplay}
@@ -5073,6 +5210,7 @@ export default function App() {
           customerPhone: customerPhone.trim() || undefined,
           bikeModel: bikeLabel,
           bikeModelCode: resolvedCode || undefined,
+          bikeColor: bikeColor.trim() || undefined,
           dealerName: dealerName.trim() || undefined,
           totalTerms: currentCalculation.term,
           monthlyInstallment: Math.round(currentCalculation.monthlyInstallment),
@@ -5138,6 +5276,7 @@ export default function App() {
           customerPhone: customerPhone.trim() || undefined,
           bikeModel: bikeLabel,
           bikeModelCode: resolvedCode || undefined,
+          bikeColor: bikeColor.trim() || undefined,
           dealerName: dealerName.trim() || undefined,
           vehiclePrice: Math.round(currentCalculation.vehiclePrice || currentCalculation.baseVehiclePrice),
           downAmount: Math.round(currentCalculation.downAmount),

@@ -31,6 +31,7 @@ import {
   MessageCircle,
   Send,
   Users,
+  Palette,
 } from 'lucide-react';
 import { SavedCaseRecord, InstallmentPaymentStatus } from '../types';
 import {
@@ -47,6 +48,7 @@ import {
   getLocalTodayDateStr,
   getGoogleMapsNavigationUrl,
   InstallmentDueSlot,
+  BIKE_COLOR_PRESETS,
 } from '../utils/savedCasesStorage';
 import { findModelByCode, getAllMotorcycleModels } from '../data/motorcycleModels';
 import { formatBaht } from '../data/proposals';
@@ -314,6 +316,7 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
   const [formBrand, setFormBrand] = useState('HONDA');
   const [formModelName, setFormModelName] = useState('');
   const [formModelCode, setFormModelCode] = useState('');
+  const [formBikeColor, setFormBikeColor] = useState('');
   const [formDeliveryDate, setFormDeliveryDate] = useState(() => getLocalTodayDateStr());
   const [formDueDay, setFormDueDay] = useState('2');
   const [formMonthlyInstallment, setFormMonthlyInstallment] = useState('');
@@ -501,6 +504,7 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
           item.brand,
           item.modelName,
           item.modelCode,
+          item.record.bikeColor,
           item.deliveryDateShort,
           item.firstDueLabelShort,
           item.firstDueLabelLong,
@@ -675,6 +679,7 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
     setFormBrand('HONDA');
     setFormModelName('');
     setFormModelCode('');
+    setFormBikeColor('');
     setFormDeliveryDate(getLocalTodayDateStr());
     setFormDueDay('2');
     setFormMonthlyInstallment('');
@@ -714,6 +719,7 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
     setFormBrand(item.brand !== '-' ? item.brand : 'HONDA');
     setFormModelName(r.bikeModelName || '');
     setFormModelCode(r.bikeModelCode || '');
+    setFormBikeColor(r.bikeColor || '');
     setFormDeliveryDate(toLocalDateInputValue(r.deliveryDate || r.createdAt));
     setFormDueDay(String(r.paymentDueDay || 2));
     setFormMonthlyInstallment(
@@ -781,6 +787,7 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
         bikeBrand: cleanBrand,
         bikeModelName: cleanModel || undefined,
         bikeModelCode: cleanCode || undefined,
+        bikeColor: formBikeColor,
         deliveryDate: formDeliveryDate || undefined,
         paymentDueDay: parsedDueDay,
         googleMapsLocation: cleanLocation,
@@ -817,6 +824,7 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
           matchedModel?.name ||
           (cleanCode ? `รุ่นรหัส ${cleanCode}` : 'รถจักรยานยนต์'),
         bikeModelCode: cleanCode || undefined,
+        bikeColor: formBikeColor.trim() || undefined,
         engineNumber: cleanEngineNumber || undefined,
         chassisNumber: cleanChassisNumber || undefined,
         downMode: 'amount',
@@ -873,6 +881,7 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
       `👤 ลูกค้า: ${item.customerName}${item.record.customerPhone ? ` (${item.record.customerPhone})` : ''}`,
       `🏍️ ยี่ห้อ: ${item.brand} | รุ่น: ${item.modelName}`,
       `🏷️ รหัสรถ: ${item.modelCode}`,
+      item.record.bikeColor ? `🎨 สีรถ: ${item.record.bikeColor}` : '',
       item.record.engineNumber ? `🔧 เลขเครื่อง: ${item.record.engineNumber}` : '',
       item.record.chassisNumber ? `🪪 เลขตัวถัง: ${item.record.chassisNumber}` : '',
       `📦 วันรับรถ: ${item.deliveryDateShort} (${item.cycleRangeText})`,
@@ -1649,6 +1658,11 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
                               {modelName}
                             </MarqueeText>
                           </div>
+                          {record.bikeColor && (
+                            <span className="text-[9.5px] font-bold text-fuchsia-700 bg-fuchsia-50/95 border border-fuchsia-200/80 dark:text-fuchsia-300 dark:bg-fuchsia-950/70 dark:border-fuchsia-800/70 px-1.5 py-0.5 rounded-md shrink-0 whitespace-nowrap">
+                              สี{record.bikeColor}
+                            </span>
+                          )}
                           {modelCode && (
                             <span className="inline-flex items-center gap-1 font-mono text-[9.5px] font-bold text-blue-900 bg-blue-50/95 border border-blue-200/80 dark:text-blue-200 dark:bg-blue-950/70 dark:border-blue-800/70 px-1.5 py-0.5 rounded-md max-w-[40%] min-w-0 shrink-0">
                               <Tag className="w-2.5 h-2.5 text-blue-600 dark:text-blue-400 shrink-0" />
@@ -2056,6 +2070,11 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
                             <MarqueeText className="font-semibold text-slate-800 dark:text-slate-200">
                               {modelName}
                             </MarqueeText>
+                            {record.bikeColor && (
+                              <span className="mt-0.5 inline-block text-[9.5px] font-bold text-fuchsia-700 dark:text-fuchsia-300 bg-fuchsia-50 dark:bg-fuchsia-950/60 border border-fuchsia-200/80 dark:border-fuchsia-800/70 px-1.5 py-0.2 rounded-md">
+                                สี{record.bikeColor}
+                              </span>
+                            )}
                           </td>
 
                           <td className="py-2.5 px-2.5 whitespace-nowrap">
@@ -2324,6 +2343,54 @@ export const InstallmentTrackingPage: React.FC<Props> = ({
                 placeholder="เช่น HONDA GIORNO+ ABS"
                 className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-sky-500 px-3 py-2 font-bold text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 outline-none"
               />
+            </div>
+          </div>
+
+          {/* Vehicle Color Input + Quick Presets */}
+          <div className="space-y-1.5">
+            <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+              <Palette className="w-3.5 h-3.5 text-fuchsia-600 dark:text-fuchsia-400 shrink-0" />
+              <span>สีตัวรถ (Color)</span>
+            </label>
+            <div className="relative">
+              <input
+                type="text"
+                value={formBikeColor}
+                onChange={(e) => setFormBikeColor(e.target.value)}
+                placeholder="เช่น ขาว, ดำด้าน, แดง-ดำ, น้ำเงิน"
+                className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-fuchsia-500 pl-3 pr-7 py-2 font-bold text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 outline-none"
+              />
+              {formBikeColor && (
+                <button
+                  type="button"
+                  onClick={() => setFormBikeColor('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-500 text-xs cursor-pointer p-0.5"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-1 flex-wrap">
+              {BIKE_COLOR_PRESETS.map((presetColor) => {
+                const isActive = formBikeColor.trim() === presetColor;
+                return (
+                  <button
+                    key={presetColor}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setFormBikeColor(isActive ? '' : presetColor);
+                    }}
+                    className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-fuchsia-600 text-white border-fuchsia-600 shadow-2xs'
+                        : 'bg-slate-50 hover:bg-fuchsia-50 text-slate-600 hover:text-fuchsia-700 border-slate-200 dark:bg-slate-800 dark:hover:bg-fuchsia-950/60 dark:text-slate-300 dark:hover:text-fuchsia-300 dark:border-slate-700'
+                    }`}
+                  >
+                    {presetColor}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

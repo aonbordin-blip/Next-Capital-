@@ -25,6 +25,7 @@ interface Props {
   comparisons: TermComparisonItem[];
   bikeName?: string;
   bikeModelCode?: string;
+  bikeColor?: string;
   customerDisplay: string;
   hasCustomerInfo: boolean;
   officerInfo: string;
@@ -175,6 +176,7 @@ export const InstallmentShareCardModal: React.FC<Props> = ({
   comparisons,
   bikeName,
   bikeModelCode,
+  bikeColor,
   customerDisplay,
   hasCustomerInfo,
   officerInfo,
@@ -226,7 +228,7 @@ export const InstallmentShareCardModal: React.FC<Props> = ({
       clearTimeout(t2);
       window.removeEventListener('resize', measureAndScale);
     };
-  }, [isOpen, themeKey, result, comparisons, bikeName, bikeModelCode, customerDisplay]);
+  }, [isOpen, themeKey, result, comparisons, bikeName, bikeModelCode, bikeColor, customerDisplay]);
 
   const { shouldRender, isClosing, backdropAnimClass, sheetAnimClass } = useModalTransition(
     isOpen,
@@ -260,6 +262,7 @@ export const InstallmentShareCardModal: React.FC<Props> = ({
   const currentComp = comparisons.find((c) => c.term === result.term);
 
   const cleanModelCode = (bikeModelCode || '').replace(/\s+/g, ' ').trim();
+  const cleanBikeColor = (bikeColor || '').replace(/\s+/g, ' ').trim();
   const displayModelTitle = (
     bikeName || (cleanModelCode ? `รหัสรุ่น ${cleanModelCode}` : 'รถจักรยานยนต์')
   )
@@ -562,23 +565,52 @@ export const InstallmentShareCardModal: React.FC<Props> = ({
               {displayModelTitle}
             </div>
           </div>
-          {cleanModelCode && (
-            <span
+          {(cleanModelCode || cleanBikeColor) && (
+            <div
               style={{
-                fontSize: '10.5px',
-                fontWeight: '700',
-                background: theme.headerBadgeBg,
-                border: theme.headerBadgeBorder,
-                color: theme.headerBadgeText,
-                padding: '3px 10px',
-                borderRadius: '9999px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
                 flexShrink: 0,
-                whiteSpace: 'nowrap',
-                lineHeight: '1.35',
               }}
             >
-              {cleanModelCode}
-            </span>
+              {cleanModelCode && (
+                <span
+                  style={{
+                    fontSize: '10.5px',
+                    fontWeight: '700',
+                    background: theme.headerBadgeBg,
+                    border: theme.headerBadgeBorder,
+                    color: theme.headerBadgeText,
+                    padding: '3px 10px',
+                    borderRadius: '9999px',
+                    flexShrink: 0,
+                    whiteSpace: 'nowrap',
+                    lineHeight: '1.35',
+                  }}
+                >
+                  {cleanModelCode}
+                </span>
+              )}
+              {cleanBikeColor && (
+                <span
+                  style={{
+                    fontSize: '10.5px',
+                    fontWeight: '700',
+                    background: theme.headerBadgeBg,
+                    border: theme.headerBadgeBorder,
+                    color: theme.headerBadgeText,
+                    padding: '3px 10px',
+                    borderRadius: '9999px',
+                    flexShrink: 0,
+                    whiteSpace: 'nowrap',
+                    lineHeight: '1.35',
+                  }}
+                >
+                  สี{cleanBikeColor}
+                </span>
+              )}
+            </div>
           )}
         </div>
 

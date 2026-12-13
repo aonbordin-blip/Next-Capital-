@@ -28,6 +28,7 @@ interface Props {
   result: CalculationResult;
   selectedBikeName?: string;
   modelCode?: string;
+  bikeColor?: string;
   officerInfo?: string;
   initialCustomerName?: string;
   initialCustomerPhone?: string;
@@ -45,6 +46,7 @@ export const QuotationModal: React.FC<Props> = ({
   result,
   selectedBikeName,
   modelCode = '',
+  bikeColor = '',
   officerInfo = 'บดินทร์ (6683)',
   initialCustomerName = 'คุณลูกค้า',
   initialCustomerPhone = '',
@@ -76,6 +78,7 @@ export const QuotationModal: React.FC<Props> = ({
   const [customerPhone, setCustomerPhone] = useState<string>(initialCustomerPhone || '');
   const [modelName, setModelName] = useState<string>(initialModelName);
   const [modelCodeState, setModelCodeState] = useState<string>(modelCode ? modelCode.toUpperCase() : '');
+  const [bikeColorState, setBikeColorState] = useState<string>(bikeColor ? bikeColor.trim() : '');
 
   // Keep officer, customer name and phone in sync with prop updates
   useEffect(() => {
@@ -94,6 +97,12 @@ export const QuotationModal: React.FC<Props> = ({
       }
     }
   }, [modelCode]);
+
+  useEffect(() => {
+    if (bikeColor !== undefined) {
+      setBikeColorState(bikeColor.trim());
+    }
+  }, [bikeColor]);
 
   useEffect(() => {
     if (selectedBikeName && selectedBikeName !== 'รถจักรยานยนต์') {
@@ -181,7 +190,7 @@ export const QuotationModal: React.FC<Props> = ({
       clearTimeout(t2);
       window.removeEventListener('resize', measureAndScale);
     };
-  }, [isOpen, customerName, customerPhone, officerNameAndCode, dealerName, modelName, result]);
+  }, [isOpen, customerName, customerPhone, officerNameAndCode, dealerName, modelName, bikeColorState, result]);
 
   const { shouldRender, isClosing, backdropAnimClass, sheetAnimClass } = useModalTransition(
     isOpen,
@@ -243,6 +252,7 @@ export const QuotationModal: React.FC<Props> = ({
     customerPhone: customerPhone.trim() || undefined,
     bikeModel: modelName || 'รถจักรยานยนต์',
     bikeModelCode: modelCodeState || undefined,
+    bikeColor: bikeColorState.trim() || undefined,
     dealerName: dealerName || undefined,
     vehiclePrice: Math.round(result.vehiclePrice || 0),
     downAmount: Math.round(result.downAmount || 0),
@@ -283,7 +293,7 @@ export const QuotationModal: React.FC<Props> = ({
 👨‍💼 ผู้เสนอราคา: ${officerNameAndCode}
 👤 ลูกค้า: ${customerName}${customerPhone ? ` (${customerPhone})` : ''}
 🛵 รุ่นรถ: ${modelName}
-${modelCodeState ? `🏷️ รหัสรุ่น: ${modelCodeState}\n` : ''}💰 ราคารถ: ${formatBaht(result.vehiclePrice)}
+${modelCodeState ? `🏷️ รหัสรุ่น: ${modelCodeState}\n` : ''}${bikeColorState.trim() ? `🎨 สีรถ: ${bikeColorState.trim()}\n` : ''}💰 ราคารถ: ${formatBaht(result.vehiclePrice)}
 💰 เงินดาวน์: ${formatBaht(result.downAmount)} (${result.downPercent.toFixed(1)}%)
 🛵 ยอดจัดเฉพาะตัวรถ: ${formatBaht(result.vehicleFinanceAmount)}
 ${
@@ -560,24 +570,50 @@ ${result.isCappedByEir ? `⚖️ ควบคุมดอกเบี้ย: ${r
               alignItems: 'center',
             }}
           >
-            <span style={{ color: '#64748b', lineHeight: '1.4' }}>รหัสรุ่น:</span>
-            <div
-              style={{
-                backgroundColor: '#ffffff',
-                border: '1px solid #cbd5e1',
-                borderRadius: '6px',
-                padding: '0 12px',
-                color: '#0f172a',
-                height: '34px',
-                display: 'flex',
-                alignItems: 'center',
-                fontFamily: 'monospace',
-                fontWeight: '600',
-                lineHeight: '1.4',
-                boxSizing: 'border-box',
-              }}
-            >
-              {modelCodeState || '-'}
+            <span style={{ color: '#64748b', lineHeight: '1.4' }}>
+              {bikeColorState.trim() ? 'รหัสรุ่น / สี:' : 'รหัสรุ่น:'}
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <div
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  backgroundColor: '#ffffff',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '6px',
+                  padding: '0 10px',
+                  color: '#0f172a',
+                  height: '34px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  fontFamily: 'monospace',
+                  fontWeight: '600',
+                  lineHeight: '1.4',
+                  boxSizing: 'border-box',
+                }}
+              >
+                {modelCodeState || '-'}
+              </div>
+              {bikeColorState.trim() && (
+                <div
+                  style={{
+                    backgroundColor: '#fdf4ff',
+                    border: '1px solid #f0abfc',
+                    borderRadius: '6px',
+                    padding: '0 10px',
+                    color: '#86198f',
+                    height: '34px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    fontWeight: '600',
+                    lineHeight: '1.4',
+                    boxSizing: 'border-box',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  สี{bikeColorState.trim()}
+                </div>
+              )}
             </div>
           </div>
           <div
@@ -1348,7 +1384,7 @@ ${result.isCappedByEir ? `⚖️ ควบคุมดอกเบี้ย: ${r
                   <MarqueeText>(สามารถแก้ไขเพื่ออัปเดตบนเอกสารได้ทันที)</MarqueeText>
                 </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-xs">
                 <div>
                   <label className="block text-[10px] text-slate-500 mb-0.5">ชื่อลูกค้า</label>
                   <input
@@ -1405,6 +1441,16 @@ ${result.isCappedByEir ? `⚖️ ควบคุมดอกเบี้ย: ${r
                     }}
                     placeholder="ชื่อร้านตัวแทนจำหน่าย"
                     className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-sky-900 font-semibold outline-none focus:border-blue-500 focus:bg-white transition-colors"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-slate-500 mb-0.5">สีตัวรถ (Color)</label>
+                  <input
+                    type="text"
+                    value={bikeColorState}
+                    onChange={(e) => setBikeColorState(e.target.value)}
+                    placeholder="เช่น ขาว, ดำด้าน"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-fuchsia-900 font-semibold outline-none focus:border-fuchsia-500 focus:bg-white transition-colors"
                   />
                 </div>
               </div>
@@ -1485,7 +1531,8 @@ ${result.isCappedByEir ? `⚖️ ควบคุมดอกเบี้ย: ${r
           {/* Modal Sticky Footer matching Image 1 */}
           <div className="shrink-0 px-3.5 sm:px-5 py-3 border-t border-slate-200 bg-white flex flex-col items-center justify-center gap-2.5 text-xs">
             <MarqueeText className="text-slate-500 text-[11px] text-center">
-              รุ่นรถ: <strong className="text-slate-800">{modelName || 'รถจักรยานยนต์'}</strong> • ยอดจัดรวม:{' '}
+              รุ่นรถ: <strong className="text-slate-800">{modelName || 'รถจักรยานยนต์'}</strong>
+              {bikeColorState.trim() ? ` (สี${bikeColorState.trim()})` : ''} • ยอดจัดรวม:{' '}
               <strong className="text-slate-800">{formatBaht(result.financeAmount)} บาท</strong> • ค่างวด:{' '}
               <strong className="text-blue-800">{formatBaht(result.monthlyInstallment)} /เดือน</strong> ({result.term} งวด)
             </MarqueeText>

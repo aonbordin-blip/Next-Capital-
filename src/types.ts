@@ -1,4 +1,4 @@
-export type ProposalKey =
+export type BuiltinProposalKey =
   | 'small_bike'
   | 'fazzio'
   | 'top_small'
@@ -6,6 +6,17 @@ export type ProposalKey =
   | 'vespa'
   | 'honda_yamaha'
   | 'second_hand';
+
+export type ProposalKey = BuiltinProposalKey | (string & {});
+
+export type ProposalRateMode =
+  | 'flat_by_term'
+  | 'flat_uniform'
+  | 'annual_uniform'
+  | 'annual_down_amount'
+  | 'annual_down_percent';
+
+export type ProposalRoundingMode = 'next_capital_05' | 'standard_integer';
 
 export type DownMode = 'amount' | 'percent';
 
@@ -39,6 +50,17 @@ export interface ProposalDefinition {
   minInterestRule?: number;
   fixedTerm?: number;
   conditionNote?: string;
+  rateMode?: ProposalRateMode;
+  flatRatesByTerm?: Record<number, number>;
+  uniformMonthlyRate?: number;
+  uniformAnnualRate?: number;
+  roundingMode?: ProposalRoundingMode;
+  eligibilityTier?: 'small_bike' | 'top_small' | 'medium_bike';
+  isAceDefault?: boolean;
+  isCustom?: boolean;
+  isModified?: boolean;
+  baseProposalKey?: BuiltinProposalKey;
+  updatedAt?: number;
 }
 
 export interface BikePreset {
@@ -167,6 +189,7 @@ export interface SavedCaseRecord {
   vehiclePrice: number;
   bikeModelName?: string;
   bikeModelCode?: string;
+  bikeColor?: string; // สีตัวรถ (เช่น ขาว, ดำด้าน, แดง-ดำ)
 
   // Financing terms
   downMode: DownMode;
@@ -257,6 +280,7 @@ export interface SavedDvRequestRecord {
   dealer: string;
   bikeModel: string;
   bikeCode: string;
+  bikeColor?: string;
   occupation: string;
   income: string;
   financialDocs: string;

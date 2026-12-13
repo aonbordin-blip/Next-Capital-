@@ -32,6 +32,10 @@ import {
   saveLocalDvRequest,
 } from '../utils/dvCasesStorage';
 import { DvRequestStatus, SavedCaseRecord as CaseRecord, SavedDvRequestRecord } from '../types';
+import {
+  exportCustomProposalsJson,
+  importCloudCustomProposalsJson,
+} from '../data/proposals';
 
 export type CloudSyncStatus = 'signed_out' | 'syncing' | 'synced' | 'error';
 
@@ -59,6 +63,7 @@ const FirebaseContext = createContext<FirebaseContextValue | null>(null);
 
 function readLocalOfficerPrefs(): UserProfilePrefs {
   try {
+    const customProposalsJson = exportCustomProposalsJson();
     return {
       officerName: localStorage.getItem('ncap_officer_name') ?? undefined,
       officerCode: localStorage.getItem('ncap_officer_code') ?? undefined,
@@ -67,6 +72,7 @@ function readLocalOfficerPrefs(): UserProfilePrefs {
         localStorage.getItem('ncap_dealer_name') ??
         localStorage.getItem('ncap_dv_dealer') ??
         undefined,
+      ...(customProposalsJson ? { customProposalsJson } : {}),
     };
   } catch {
     return {};
@@ -92,6 +98,9 @@ function applyCloudOfficerPrefsIfLocalMissing(cloudPrefs: UserProfilePrefs): voi
       localStorage.setItem('ncap_dealer_name', cloudPrefs.dealerName);
       localStorage.setItem('ncap_dv_dealer', cloudPrefs.dealerName);
       changed = true;
+    }
+    if (cloudPrefs.customProposalsJson) {
+      importCloudCustomProposalsJson(cloudPrefs.customProposalsJson);
     }
   } catch {
     // ignore storage errors
@@ -137,6 +146,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const localPrefs = readLocalOfficerPrefs();
       const cloudPrefs = await ensureUserProfileDoc(targetUser, localPrefs);
       applyCloudOfficerPrefsIfLocalMissing(cloudPrefs);
+      if (!cloudPrefs.customProposalsJson && localPrefs.customProposalsJson) {
+        updateUserProfilePrefs(targetUser, {
+          customProposalsJson: localPrefs.customProposalsJson,
+        }).catch(() => {});
+      }
 
       // Register real-time local -> cloud write hooks
       registerCloudSyncBridge({

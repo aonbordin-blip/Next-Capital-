@@ -1,4 +1,5 @@
 import { ProposalKey } from '../types';
+import { getProposalByKey } from './proposals';
 
 export type EligibilityTierKey = 'small_bike' | 'top_small' | 'medium_bike';
 
@@ -98,7 +99,12 @@ export function resolveEligibilityTierKey(
   bikeModelName?: string,
   bikeModelCode?: string
 ): EligibilityTierKey {
+  const prop = proposalKey ? getProposalByKey(proposalKey) : undefined;
   const combined = `${bikeModelName || ''} ${bikeModelCode || ''}`.toUpperCase();
+
+  if ((prop?.isCustom || prop?.isModified) && prop.eligibilityTier) {
+    return prop.eligibilityTier;
+  }
 
   // Medium Bike (250-399 CC)
   if (
@@ -279,7 +285,9 @@ export function evaluateCustomerEligibility(
   }
 
   // ACE Special Warnings
-  const isAceActive = Boolean(input.isAce) || options?.proposalKey === 'aec';
+  const propForAce = options?.proposalKey ? getProposalByKey(options.proposalKey) : undefined;
+  const isAceActive =
+    Boolean(input.isAce) || options?.proposalKey === 'aec' || Boolean(propForAce?.isAceDefault);
   const aceWarnings: string[] = [];
   if (isAceActive) {
     if (options?.hasPaInsurance) {
