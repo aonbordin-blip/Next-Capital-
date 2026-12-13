@@ -3271,23 +3271,49 @@ export const LineOaModal: React.FC<Props> = ({
                                         </span>
                                       </div>
                                     )}
-                                    <div className="border-t border-slate-100 pt-1.5 flex items-baseline justify-between gap-3">
-                                      <span className="text-[#64748B] shrink-0">เงินดาวน์</span>
-                                      <span className="font-bold text-[#047857] text-right">
-                                        {dvDownText}
-                                      </span>
+                                    <div className="border-t border-slate-100 pt-1.5 space-y-1.5">
+                                      <div className="flex items-baseline justify-between gap-3">
+                                        <span className="text-[#64748B] shrink-0">รุ่นรถ</span>
+                                        <span className="font-bold text-[#1E293B] text-right">
+                                          {bikeModel}
+                                        </span>
+                                      </div>
+                                      {bikeModelCode && (
+                                        <div className="flex items-baseline justify-between gap-3">
+                                          <span className="text-[#64748B] shrink-0">รหัสรุ่น</span>
+                                          <span className="font-bold text-[#0F172A] text-right">
+                                            {bikeModelCode}
+                                          </span>
+                                        </div>
+                                      )}
+                                      {bikeColor && (
+                                        <div className="flex items-baseline justify-between gap-3">
+                                          <span className="text-[#64748B] shrink-0">สีรถ</span>
+                                          <span className="font-bold text-[#0F172A] text-right">
+                                            {bikeColor}
+                                          </span>
+                                        </div>
+                                      )}
+                                      <div className="flex items-baseline justify-between gap-3">
+                                        <span className="text-[#64748B] shrink-0">เงินดาวน์</span>
+                                        <span className="font-bold text-[#047857] text-right">
+                                          {dvDownText}
+                                        </span>
+                                      </div>
                                     </div>
-                                    <div className="flex items-baseline justify-between gap-3">
-                                      <span className="text-[#64748B] shrink-0">อาชีพ</span>
-                                      <span className="text-[#1E293B] text-right">{dvOccupation}</span>
-                                    </div>
-                                    <div className="flex items-baseline justify-between gap-3">
-                                      <span className="text-[#64748B] shrink-0">รายได้</span>
-                                      <span className="font-bold text-[#0F172A] text-right">{dvIncome}</span>
-                                    </div>
-                                    <div className="flex items-baseline justify-between gap-3">
-                                      <span className="text-[#64748B] shrink-0">เอกสารการเงิน</span>
-                                      <span className="text-[#1E293B] text-right">{dvFinancialDocs}</span>
+                                    <div className="border-t border-slate-100 pt-1.5 space-y-1.5">
+                                      <div className="flex items-baseline justify-between gap-3">
+                                        <span className="text-[#64748B] shrink-0">อาชีพ</span>
+                                        <span className="text-[#1E293B] text-right">{dvOccupation}</span>
+                                      </div>
+                                      <div className="flex items-baseline justify-between gap-3">
+                                        <span className="text-[#64748B] shrink-0">รายได้</span>
+                                        <span className="font-bold text-[#0F172A] text-right">{dvIncome}</span>
+                                      </div>
+                                      <div className="flex items-baseline justify-between gap-3">
+                                        <span className="text-[#64748B] shrink-0">เอกสารการเงิน</span>
+                                        <span className="text-[#1E293B] text-right">{dvFinancialDocs}</span>
+                                      </div>
                                     </div>
                                   </div>
 

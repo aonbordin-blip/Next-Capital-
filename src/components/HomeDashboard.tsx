@@ -54,6 +54,7 @@ interface HomeDashboardProps {
   };
   onOpenSavedCases: () => void;
   onNavigateToCaseForm: () => void;
+  onStartNewCase?: () => void;
   onNavigateToOfficerSetup: () => void;
   onNavigateToDocuments: () => void;
   onNavigateToCheckerCommission: () => void;
@@ -235,6 +236,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   activeDraft,
   onOpenSavedCases,
   onNavigateToCaseForm,
+  onStartNewCase,
   onNavigateToOfficerSetup,
   onNavigateToDocuments,
   onNavigateToCheckerCommission,
@@ -622,6 +624,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         activeDraft={activeDraft}
         onOpenSavedCases={onOpenSavedCases}
         onNavigateToCaseForm={onNavigateToCaseForm}
+        onStartNewCase={onStartNewCase}
         onNavigateToDocuments={onNavigateToDocuments}
         onNavigateToCheckerCommission={onNavigateToCheckerCommission}
         onNavigateToPeriodClosing={onNavigateToPeriodClosing}
@@ -758,7 +761,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               type="button"
               onClick={() => {
                 triggerHaptic('medium');
-                onNavigateToCaseForm();
+                if (activeDraft.isEditing) {
+                  onNavigateToCaseForm();
+                } else {
+                  (onStartNewCase ?? onNavigateToCaseForm)();
+                }
               }}
               className="btn-fluid-primary px-3 sm:px-4 py-2 rounded-xl font-bold text-[11.5px] sm:text-xs flex items-center justify-center gap-1.5 cursor-pointer min-w-0"
             >
@@ -794,7 +801,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         commissionSummary={commissionSummary}
         miniSeries={kpiMiniSeries}
         onOpenSavedCases={onOpenSavedCases}
-        onNavigateToCaseForm={onNavigateToCaseForm}
+        onNavigateToCaseForm={onStartNewCase ?? onNavigateToCaseForm}
         onNavigateToCheckerCommission={onNavigateToCheckerCommission}
       />
 
@@ -802,7 +809,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       <MonthlyCasesDashboard
         refreshTrigger={refreshTrigger}
         onOpenSavedCases={onOpenSavedCases}
-        onGoToCalculate={onNavigateToCaseForm}
+        onGoToCalculate={onStartNewCase ?? onNavigateToCaseForm}
       />
 
       {/* 2-Column Analytics on Desktop, Mobile 1-Column on Phone/Tablet */}

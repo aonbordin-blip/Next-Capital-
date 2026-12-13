@@ -2000,71 +2000,217 @@ function buildLineMessagesPayload(params: {
         ? Math.max(0, Math.round(details.dailyTotalCases))
         : dealers.reduce((sum, d) => sum + d.subtotal, 0);
 
-    const altText = `📊 รายงานประจำวันยอดเคสไฟแนนซ์ (${dateText}) รวม ${totalCases} เคส · ${totalDealersCount} ดีลเลอร์`;
+    const ncapTotalCases = rawDealers.reduce((sum, d) => {
+      const list = Array.isArray(d?.finances) ? d.finances : [];
+      const ncapSum = list.reduce((acc, f) => {
+        if (!/ncap|next/i.test(String(f?.name || ''))) return acc;
+        const m = String(f?.count || '0').match(/\d+/);
+        return acc + (m ? parseInt(m[0], 10) : 0);
+      }, 0);
+      return sum + ncapSum;
+    }, 0);
+    const ncapSharePct = totalCases > 0 ? Math.round((ncapTotalCases / totalCases) * 100) : 0;
+
+    const formatCaseBadgeText = (raw: string) => (/^\d+$/.test(raw) ? `${raw} เคส` : raw);
+
+    const altText = `📊 รายงานประจำวันยอดเคสไฟแนนซ์ (${dateText}) รวม ${totalCases} เคส · NCAP ${ncapTotalCases} เคส · ${totalDealersCount} ดีลเลอร์`;
 
     const dealerBoxes: Array<Record<string, unknown>> = dealers.map((dealer) => {
-      const financeRows: Array<Record<string, unknown>> = dealer.finances.map((f) => {
-        const isNcap = /ncap|next/i.test(f.name);
-        const isActiveCount = f.count !== '0' && f.count !== '-';
-        return buildLineFlexRow(
-          isNcap ? `★ ${f.name}` : f.name,
-          f.count,
-          isActiveCount ? (isNcap ? '#0369A1' : '#0F766E') : '#94A3B8',
-          isActiveCount || isNcap,
-          {
-            labelFlex: 7,
-            valueFlex: 3,
-            labelColor: isNcap ? '#0369A1' : isActiveCount ? '#1E293B' : '#64748B',
-          }
-        );
+      const hasCases = dealer.subtotal > 0;
+
+      const ncapItems = dealer.finances.filter((f) => /ncap|next/i.test(f.name));
+      const otherFinances = dealer.finances.filter((f) => !/ncap|next/i.test(f.name));
+      const activeOthers = otherFinances.filter((f) => f.count !== '0' && f.count !== '-');
+      const zeroOthers = otherFinances.filter((f) => f.count === '0' || f.count === '-');
+
+      const innerContents: Array<Record<string, unknown>> = [];
+
+      ncapItems.forEach((f) => {
+        const isActive = f.count !== '0' && f.count !== '-';
+        innerContents.push({
+          type: 'box',
+          layout: 'horizontal',
+          alignItems: 'center',
+          backgroundColor: isActive ? '#E0F2FE' : '#F0F9FF',
+          borderColor: isActive ? '#38BDF8' : '#BAE6FD',
+          borderWidth: '1px',
+          cornerRadius: '10px',
+          paddingStart: '10px',
+          paddingEnd: '10px',
+          paddingTop: '7px',
+          paddingBottom: '7px',
+          spacing: 'sm',
+          contents: [
+            {
+              type: 'text',
+              text: `★ ${f.name}`,
+              size: 'xs',
+              weight: 'bold',
+              color: '#0369A1',
+              flex: 1,
+              wrap: true,
+            },
+            {
+              type: 'box',
+              layout: 'vertical',
+              flex: 0,
+              backgroundColor: isActive ? '#0369A1' : '#E0F2FE',
+              cornerRadius: '20px',
+              paddingStart: '10px',
+              paddingEnd: '10px',
+              paddingTop: '2px',
+              paddingBottom: '2px',
+              contents: [
+                {
+                  type: 'text',
+                  text: formatCaseBadgeText(f.count),
+                  size: 'xxs',
+                  weight: 'bold',
+                  color: isActive ? '#FFFFFF' : '#0284C7',
+                  align: 'center',
+                },
+              ],
+            },
+          ],
+        });
       });
+
+      activeOthers.forEach((f) => {
+        innerContents.push({
+          type: 'box',
+          layout: 'horizontal',
+          alignItems: 'center',
+          paddingStart: '4px',
+          paddingEnd: '2px',
+          paddingTop: '2px',
+          paddingBottom: '2px',
+          spacing: 'sm',
+          contents: [
+            {
+              type: 'text',
+              text: `● ${f.name}`,
+              size: 'xs',
+              weight: 'bold',
+              color: '#0F172A',
+              flex: 1,
+              wrap: true,
+            },
+            {
+              type: 'box',
+              layout: 'vertical',
+              flex: 0,
+              backgroundColor: '#ECFDF5',
+              borderColor: '#A7F3D0',
+              borderWidth: '1px',
+              cornerRadius: '20px',
+              paddingStart: '10px',
+              paddingEnd: '10px',
+              paddingTop: '2px',
+              paddingBottom: '2px',
+              contents: [
+                {
+                  type: 'text',
+                  text: formatCaseBadgeText(f.count),
+                  size: 'xxs',
+                  weight: 'bold',
+                  color: '#047857',
+                  align: 'center',
+                },
+              ],
+            },
+          ],
+        });
+      });
+
+      if (zeroOthers.length > 0) {
+        innerContents.push({
+          type: 'box',
+          layout: 'vertical',
+          backgroundColor: '#F8FAFC',
+          cornerRadius: '8px',
+          paddingStart: '8px',
+          paddingEnd: '8px',
+          paddingTop: '5px',
+          paddingBottom: '5px',
+          contents: [
+            {
+              type: 'text',
+              text: `ไม่มีเคส (0): ${zeroOthers.map((z) => z.name).join(' · ')}`,
+              size: 'xxs',
+              color: '#64748B',
+              wrap: true,
+            },
+          ],
+        });
+      }
+
+      if (innerContents.length === 0) {
+        innerContents.push({
+          type: 'text',
+          text: 'ยังไม่มีรายการไฟแนนซ์',
+          size: 'xxs',
+          color: '#94A3B8',
+        });
+      }
+
+      const dealerHeaderContents: Array<Record<string, unknown>> = [
+        {
+          type: 'box',
+          layout: 'horizontal',
+          alignItems: 'center',
+          spacing: 'sm',
+          contents: [
+            {
+              type: 'box',
+              layout: 'vertical',
+              flex: 0,
+              width: '4px',
+              height: '16px',
+              backgroundColor: hasCases ? '#0D9488' : '#94A3B8',
+              cornerRadius: '4px',
+              contents: [],
+            },
+            {
+              type: 'text',
+              text: dealer.dealerName,
+              size: 'sm',
+              weight: 'bold',
+              color: '#0F172A',
+              flex: 1,
+              wrap: true,
+            },
+          ],
+        },
+      ];
 
       return {
         type: 'box',
         layout: 'vertical',
-        backgroundColor: '#F8FAFC',
-        borderColor: '#E2E8F0',
+        backgroundColor: '#FFFFFF',
+        borderColor: hasCases ? '#99F6E4' : '#E2E8F0',
         borderWidth: '1px',
-        cornerRadius: '12px',
-        paddingAll: '12px',
-        spacing: 'xs',
+        cornerRadius: '14px',
+        paddingAll: '0px',
+        spacing: 'none',
         contents: [
           {
             type: 'box',
-            layout: 'baseline',
-            spacing: 'sm',
-            contents: [
-              {
-                type: 'text',
-                text: `📍 ${dealer.dealerName}`,
-                size: 'xs',
-                weight: 'bold',
-                color: '#0F172A',
-                flex: 7,
-                wrap: true,
-              },
-              {
-                type: 'text',
-                text: `รวม ${dealer.subtotal} เคส`,
-                size: 'xxs',
-                weight: 'bold',
-                color: '#047857',
-                flex: 4,
-                align: 'end',
-              },
-            ],
+            layout: 'vertical',
+            backgroundColor: hasCases ? '#F0FDFA' : '#F8FAFC',
+            paddingStart: '12px',
+            paddingEnd: '12px',
+            paddingTop: '10px',
+            paddingBottom: '10px',
+            contents: dealerHeaderContents,
           },
-          { type: 'separator', color: '#E2E8F0', margin: 'xs' },
-          ...(financeRows.length > 0
-            ? financeRows
-            : [
-                {
-                  type: 'text',
-                  text: 'ยังไม่มีรายการไฟแนนซ์',
-                  size: 'xxs',
-                  color: '#94A3B8',
-                },
-              ]),
+          { type: 'separator', color: hasCases ? '#CCFBF1' : '#E2E8F0' },
+          {
+            type: 'box',
+            layout: 'vertical',
+            paddingAll: '12px',
+            spacing: 'sm',
+            contents: innerContents,
+          },
         ],
       };
     });
@@ -2079,79 +2225,34 @@ function buildLineMessagesPayload(params: {
       });
     }
 
-    const bodyContents: Array<Record<string, unknown>> = [
-      {
-        type: 'box',
-        layout: 'horizontal',
-        backgroundColor: '#F0FDFA',
-        borderColor: '#99F6E4',
-        borderWidth: '1px',
-        cornerRadius: '12px',
-        paddingAll: '12px',
-        spacing: 'sm',
-        contents: [
-          {
-            type: 'box',
-            layout: 'vertical',
-            flex: 1,
-            contents: [
-              {
-                type: 'text',
-                text: 'จำนวนดีลเลอร์',
-                size: 'xxs',
-                weight: 'bold',
-                color: '#0F766E',
-                align: 'center',
-              },
-              {
-                type: 'text',
-                text: `${totalDealersCount} ร้าน`,
-                size: 'md',
-                weight: 'bold',
-                color: '#134E4A',
-                align: 'center',
-                margin: 'xs',
-              },
-            ],
-          },
-          {
-            type: 'box',
-            layout: 'vertical',
-            flex: 1,
-            contents: [
-              {
-                type: 'text',
-                text: 'รวมยอดเคสทั้งหมด',
-                size: 'xxs',
-                weight: 'bold',
-                color: '#047857',
-                align: 'center',
-              },
-              {
-                type: 'text',
-                text: `${totalCases} เคส`,
-                size: 'md',
-                weight: 'bold',
-                color: '#065F46',
-                align: 'center',
-                margin: 'xs',
-              },
-            ],
-          },
-        ],
-      },
-      ...dealerBoxes,
-    ];
+    const bodyContents: Array<Record<string, unknown>> = [...dealerBoxes];
 
     if (customText) {
-      bodyContents.push({ type: 'separator', margin: 'sm' });
       bodyContents.push({
-        type: 'text',
-        text: customText.slice(0, 1200),
-        size: 'xs',
-        color: '#334155',
-        wrap: true,
-        margin: 'sm',
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#FFFBEB',
+        borderColor: '#FDE68A',
+        borderWidth: '1px',
+        cornerRadius: '10px',
+        paddingAll: '10px',
+        contents: [
+          {
+            type: 'text',
+            text: 'หมายเหตุ',
+            size: 'xxs',
+            weight: 'bold',
+            color: '#B45309',
+          },
+          {
+            type: 'text',
+            text: customText.slice(0, 1200),
+            size: 'xs',
+            color: '#78350F',
+            wrap: true,
+            margin: 'xs',
+          },
+        ],
       });
     }
 
@@ -2169,39 +2270,123 @@ function buildLineMessagesPayload(params: {
           header: {
             type: 'box',
             layout: 'vertical',
-            backgroundColor: '#0F766E',
+            backgroundColor: '#E6F9F5',
             paddingAll: '16px',
+            spacing: 'sm',
             contents: [
               {
-                type: 'text',
-                text: 'NEXT CAPITAL · รายงานประจำวัน',
-                color: '#CCFBF1',
-                size: 'xxs',
-                weight: 'bold',
+                type: 'box',
+                layout: 'horizontal',
+                alignItems: 'center',
+                spacing: 'sm',
+                contents: [
+                  {
+                    type: 'text',
+                    text: 'NEXT CAPITAL · DAILY REPORT',
+                    color: '#0F766E',
+                    size: 'xxs',
+                    weight: 'bold',
+                    flex: 1,
+                  },
+                  {
+                    type: 'box',
+                    layout: 'vertical',
+                    flex: 0,
+                    backgroundColor: '#0D9488',
+                    cornerRadius: '20px',
+                    paddingStart: '10px',
+                    paddingEnd: '10px',
+                    paddingTop: '3px',
+                    paddingBottom: '3px',
+                    contents: [
+                      {
+                        type: 'text',
+                        text: `วันที่ ${dateText}`,
+                        color: '#FFFFFF',
+                        size: 'xxs',
+                        weight: 'bold',
+                        align: 'center',
+                      },
+                    ],
+                  },
+                ],
               },
               {
                 type: 'text',
                 text: 'รายงานยอดเคสไฟแนนซ์ราย Dealer',
-                color: '#FFFFFF',
-                size: 'md',
+                color: '#0F172A',
+                size: 'lg',
                 weight: 'bold',
-                margin: 'xs',
                 wrap: true,
               },
               {
-                type: 'text',
-                text: `วันที่ ${dateText} · รวม ${totalCases} เคส`,
-                color: '#99F6E4',
-                size: 'xs',
-                margin: 'xs',
-                wrap: true,
+                type: 'box',
+                layout: 'horizontal',
+                alignItems: 'center',
+                spacing: 'sm',
+                contents: [
+                  {
+                    type: 'box',
+                    layout: 'vertical',
+                    flex: 0,
+                    backgroundColor: '#FFFFFF',
+                    borderColor: '#99F6E4',
+                    borderWidth: '1px',
+                    cornerRadius: '20px',
+                    paddingStart: '9px',
+                    paddingEnd: '9px',
+                    paddingTop: '2px',
+                    paddingBottom: '2px',
+                    contents: [
+                      {
+                        type: 'text',
+                        text: `รวม ${totalCases} เคส`,
+                        color: '#0F766E',
+                        size: 'xxs',
+                        weight: 'bold',
+                      },
+                    ],
+                  },
+                  {
+                    type: 'box',
+                    layout: 'vertical',
+                    flex: 0,
+                    backgroundColor: '#E0F2FE',
+                    borderColor: '#BAE6FD',
+                    borderWidth: '1px',
+                    cornerRadius: '20px',
+                    paddingStart: '9px',
+                    paddingEnd: '9px',
+                    paddingTop: '2px',
+                    paddingBottom: '2px',
+                    contents: [
+                      {
+                        type: 'text',
+                        text: `NCAP ${ncapTotalCases} (${ncapSharePct}%)`,
+                        color: '#0369A1',
+                        size: 'xxs',
+                        weight: 'bold',
+                      },
+                    ],
+                  },
+                  {
+                    type: 'text',
+                    text: `${totalDealersCount} ดีลเลอร์`,
+                    color: '#475569',
+                    size: 'xs',
+                    weight: 'bold',
+                    flex: 1,
+                    wrap: true,
+                  },
+                ],
               },
             ],
           },
           body: {
             type: 'box',
             layout: 'vertical',
-            spacing: 'sm',
+            backgroundColor: '#F8FAFC',
+            spacing: 'md',
             paddingAll: '14px',
             contents: bodyContents,
           },
@@ -2247,6 +2432,15 @@ function buildLineMessagesPayload(params: {
         : rawPendingNames.length;
     const shownPending = rawPendingNames.slice(0, 40);
 
+    const deliveryDenominator =
+      approveCount > 0 ? approveCount : deliveredCount + pendingCount;
+    const deliveryRatePct =
+      deliveryDenominator > 0
+        ? Math.min(100, Math.round((deliveredCount / deliveryDenominator) * 100))
+        : 0;
+    const deliveryBarWidth =
+      deliveryRatePct > 0 ? Math.max(6, Math.min(100, deliveryRatePct)) : 0;
+
     const altText = `📊 สรุปปิดยอด ${periodLabel} (${officerTag}) · Approve ${approveCount} | รับรถแล้ว ${deliveredCount} | ยกยอด ${pendingCount}`;
 
     const bodyContents: Array<Record<string, unknown>> = [
@@ -2259,10 +2453,10 @@ function buildLineMessagesPayload(params: {
             type: 'box',
             layout: 'vertical',
             flex: 1,
-            backgroundColor: '#F0F9FF',
-            borderColor: '#BAE6FD',
+            backgroundColor: '#FFFFFF',
+            borderColor: '#7DD3FC',
             borderWidth: '1px',
-            cornerRadius: '10px',
+            cornerRadius: '12px',
             paddingAll: '10px',
             contents: [
               {
@@ -2296,9 +2490,9 @@ function buildLineMessagesPayload(params: {
             layout: 'vertical',
             flex: 1,
             backgroundColor: '#ECFDF5',
-            borderColor: '#A7F3D0',
+            borderColor: '#6EE7B7',
             borderWidth: '1px',
-            cornerRadius: '10px',
+            cornerRadius: '12px',
             paddingAll: '10px',
             contents: [
               {
@@ -2332,9 +2526,9 @@ function buildLineMessagesPayload(params: {
             layout: 'vertical',
             flex: 1,
             backgroundColor: '#FFFBEB',
-            borderColor: '#FDE68A',
+            borderColor: '#FCD34D',
             borderWidth: '1px',
-            cornerRadius: '10px',
+            cornerRadius: '12px',
             paddingAll: '10px',
             contents: [
               {
@@ -2365,16 +2559,105 @@ function buildLineMessagesPayload(params: {
           },
         ],
       },
+      {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#FFFFFF',
+        borderColor: '#E2E8F0',
+        borderWidth: '1px',
+        cornerRadius: '12px',
+        paddingAll: '12px',
+        spacing: 'xs',
+        contents: [
+          {
+            type: 'box',
+            layout: 'horizontal',
+            alignItems: 'center',
+            contents: [
+              {
+                type: 'text',
+                text: 'อัตราการรับรถ (ปิดส่งมอบ)',
+                size: 'xxs',
+                weight: 'bold',
+                color: '#334155',
+                flex: 1,
+              },
+              {
+                type: 'text',
+                text: `${deliveryRatePct}% (${deliveredCount}/${deliveryDenominator})`,
+                size: 'xs',
+                weight: 'bold',
+                color: '#047857',
+                flex: 0,
+              },
+            ],
+          },
+          {
+            type: 'box',
+            layout: 'vertical',
+            backgroundColor: '#E2E8F0',
+            height: '8px',
+            cornerRadius: '4px',
+            margin: 'xs',
+            contents:
+              deliveryBarWidth > 0
+                ? [
+                    {
+                      type: 'box',
+                      layout: 'vertical',
+                      backgroundColor: '#059669',
+                      height: '8px',
+                      width: `${deliveryBarWidth}%`,
+                      cornerRadius: '4px',
+                      contents: [],
+                    },
+                  ]
+                : [],
+          },
+        ],
+      },
     ];
 
     if (shownPending.length > 0) {
       const pendingItems: Array<Record<string, unknown>> = shownPending.map((cName, idx) => ({
-        type: 'text',
-        text: `${idx + 1}. ${cName}`,
-        size: 'xs',
-        weight: 'bold',
-        color: '#78350F',
-        wrap: true,
+        type: 'box',
+        layout: 'horizontal',
+        alignItems: 'center',
+        spacing: 'sm',
+        contents: [
+          {
+            type: 'box',
+            layout: 'vertical',
+            flex: 0,
+            backgroundColor: '#FEF3C7',
+            borderColor: '#FCD34D',
+            borderWidth: '1px',
+            cornerRadius: '20px',
+            paddingStart: '7px',
+            paddingEnd: '7px',
+            paddingTop: '1px',
+            paddingBottom: '1px',
+            contents: [
+              {
+                type: 'text',
+                text: `${idx + 1}`,
+                size: 'xxs',
+                weight: 'bold',
+                color: '#B45309',
+                align: 'center',
+              },
+            ],
+          },
+          {
+            type: 'text',
+            text: cName,
+            size: 'xs',
+            weight: 'bold',
+            color: '#0F172A',
+            flex: 1,
+            wrap: true,
+          },
+        ],
       }));
       if (rawPendingNames.length > shownPending.length) {
         pendingItems.push({
@@ -2382,28 +2665,69 @@ function buildLineMessagesPayload(params: {
           text: `...และอีก ${rawPendingNames.length - shownPending.length} ราย`,
           size: 'xxs',
           color: '#B45309',
+          align: 'center',
         });
       }
       bodyContents.push({
         type: 'box',
         layout: 'vertical',
-        backgroundColor: '#FFFBEB',
-        borderColor: '#FDE68A',
+        backgroundColor: '#FFFFFF',
+        borderColor: '#FCD34D',
         borderWidth: '1px',
-        cornerRadius: '12px',
-        paddingAll: '12px',
-        spacing: 'xs',
-        margin: 'sm',
+        cornerRadius: '14px',
+        paddingAll: '0px',
+        spacing: 'none',
         contents: [
           {
-            type: 'text',
-            text: `รายชื่อยกยอด / รอรับรถ (${pendingCount} ราย)`,
-            size: 'xxs',
-            weight: 'bold',
-            color: '#B45309',
+            type: 'box',
+            layout: 'horizontal',
+            alignItems: 'center',
+            backgroundColor: '#FFFBEB',
+            paddingStart: '12px',
+            paddingEnd: '12px',
+            paddingTop: '10px',
+            paddingBottom: '10px',
+            spacing: 'sm',
+            contents: [
+              {
+                type: 'text',
+                text: '⏳ รายชื่อยกยอด / รอรับรถ',
+                size: 'xs',
+                weight: 'bold',
+                color: '#92400E',
+                flex: 1,
+              },
+              {
+                type: 'box',
+                layout: 'vertical',
+                flex: 0,
+                backgroundColor: '#D97706',
+                cornerRadius: '20px',
+                paddingStart: '10px',
+                paddingEnd: '10px',
+                paddingTop: '2px',
+                paddingBottom: '2px',
+                contents: [
+                  {
+                    type: 'text',
+                    text: `${pendingCount} ราย`,
+                    size: 'xxs',
+                    weight: 'bold',
+                    color: '#FFFFFF',
+                    align: 'center',
+                  },
+                ],
+              },
+            ],
           },
-          { type: 'separator', color: '#FDE68A', margin: 'xs' },
-          ...pendingItems,
+          { type: 'separator', color: '#FDE68A' },
+          {
+            type: 'box',
+            layout: 'vertical',
+            paddingAll: '12px',
+            spacing: 'sm',
+            contents: pendingItems,
+          },
         ],
       });
     } else if (pendingCount === 0) {
@@ -2411,11 +2735,10 @@ function buildLineMessagesPayload(params: {
         type: 'box',
         layout: 'vertical',
         backgroundColor: '#ECFDF5',
-        borderColor: '#A7F3D0',
+        borderColor: '#6EE7B7',
         borderWidth: '1px',
         cornerRadius: '12px',
         paddingAll: '12px',
-        margin: 'sm',
         contents: [
           {
             type: 'text',
@@ -2431,14 +2754,31 @@ function buildLineMessagesPayload(params: {
     }
 
     if (customText) {
-      bodyContents.push({ type: 'separator', margin: 'sm' });
       bodyContents.push({
-        type: 'text',
-        text: customText.slice(0, 1200),
-        size: 'xs',
-        color: '#334155',
-        wrap: true,
-        margin: 'sm',
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#FFFBEB',
+        borderColor: '#FDE68A',
+        borderWidth: '1px',
+        cornerRadius: '10px',
+        paddingAll: '10px',
+        contents: [
+          {
+            type: 'text',
+            text: 'หมายเหตุ',
+            size: 'xxs',
+            weight: 'bold',
+            color: '#B45309',
+          },
+          {
+            type: 'text',
+            text: customText.slice(0, 1200),
+            size: 'xs',
+            color: '#78350F',
+            wrap: true,
+            margin: 'xs',
+          },
+        ],
       });
     }
 
@@ -2452,31 +2792,61 @@ function buildLineMessagesPayload(params: {
           header: {
             type: 'box',
             layout: 'vertical',
-            backgroundColor: '#0369A1',
+            backgroundColor: '#EAF5FF',
             paddingAll: '16px',
+            spacing: 'sm',
             contents: [
               {
-                type: 'text',
-                text: 'NEXT CAPITAL · สรุปยอดปิด',
-                color: '#BAE6FD',
-                size: 'xxs',
-                weight: 'bold',
+                type: 'box',
+                layout: 'horizontal',
+                alignItems: 'center',
+                spacing: 'sm',
+                contents: [
+                  {
+                    type: 'text',
+                    text: 'NEXT CAPITAL · PERIOD CLOSING',
+                    color: '#0369A1',
+                    size: 'xxs',
+                    weight: 'bold',
+                    flex: 1,
+                  },
+                  {
+                    type: 'box',
+                    layout: 'vertical',
+                    flex: 0,
+                    backgroundColor: '#0284C7',
+                    cornerRadius: '20px',
+                    paddingStart: '10px',
+                    paddingEnd: '10px',
+                    paddingTop: '3px',
+                    paddingBottom: '3px',
+                    contents: [
+                      {
+                        type: 'text',
+                        text: 'สรุปยอดปิด',
+                        color: '#FFFFFF',
+                        size: 'xxs',
+                        weight: 'bold',
+                        align: 'center',
+                      },
+                    ],
+                  },
+                ],
               },
               {
                 type: 'text',
                 text: `สรุปปิดยอด ${periodLabel}`,
-                color: '#FFFFFF',
-                size: 'md',
+                color: '#0F172A',
+                size: 'lg',
                 weight: 'bold',
-                margin: 'xs',
                 wrap: true,
               },
               {
                 type: 'text',
                 text: `เจ้าหน้าที่: ${officerTag}`,
-                color: '#E0F2FE',
+                color: '#0369A1',
                 size: 'xs',
-                margin: 'xs',
+                weight: 'bold',
                 wrap: true,
               },
             ],
@@ -2484,7 +2854,8 @@ function buildLineMessagesPayload(params: {
           body: {
             type: 'box',
             layout: 'vertical',
-            spacing: 'sm',
+            backgroundColor: '#F8FAFC',
+            spacing: 'md',
             paddingAll: '14px',
             contents: bodyContents,
           },
@@ -3593,7 +3964,10 @@ function buildDocumentFlexMessage(params: {
       : cleanSingleLine(details.customerPhone, 40);
     const docDateText = cleanSingleLine(details.docDateText, 80);
     const proposalCode = cleanSingleLine(details.proposalCode, 40);
-    const rateDisplayText = cleanSingleLine(details.rateDisplayText, 80);
+    const rateDisplayText = cleanSingleLine(details.rateDisplayText, 80)
+      .replace(/\s*\[\s*กำหนดเอง\s*\]/gi, '')
+      .replace(/\s*\(\s*กำหนดเอง\s*\)/gi, '')
+      .trim();
     const rateMatch = rateDisplayText.match(/^([^\(\[]+?)\s*([\(\[].*)$/);
     const ratePrimaryText = rateMatch ? rateMatch[1].trim() : rateDisplayText;
     const rateNoteText = rateMatch ? rateMatch[2].trim() : '';

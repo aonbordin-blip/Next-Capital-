@@ -375,7 +375,12 @@ export function buildLineNotifyDetailsFromCase(
     insuranceTotalWithVat,
     totalInterest: record.snapshot?.totalInterest,
     totalWithVat: record.snapshot?.totalWithVat,
-    rateDisplayText: record.snapshot?.rateDisplayText,
+    rateDisplayText: record.snapshot?.rateDisplayText
+      ? record.snapshot.rateDisplayText
+          .replace(/\s*\[\s*กำหนดเอง\s*\]/gi, '')
+          .replace(/\s*\(\s*กำหนดเอง\s*\)/gi, '')
+          .trim()
+      : undefined,
     proposalCode: record.snapshot?.proposalCode || undefined,
     registrationFee: undefined,
     theftInsuranceFee: undefined,

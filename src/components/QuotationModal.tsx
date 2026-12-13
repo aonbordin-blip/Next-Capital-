@@ -247,6 +247,11 @@ export const QuotationModal: React.FC<Props> = ({
     }
   };
 
+  const cleanRateDisplayText = (result.rateDisplayText || '')
+    .replace(/\s*\[\s*กำหนดเอง\s*\]/gi, '')
+    .replace(/\s*\(\s*กำหนดเอง\s*\)/gi, '')
+    .trim();
+
   const lineNotifyDetails: LineNotifyDetails = {
     customerName: customerName || 'คุณลูกค้า',
     customerPhone: customerPhone.trim() || undefined,
@@ -273,7 +278,7 @@ export const QuotationModal: React.FC<Props> = ({
     registrationFee: 0,
     theftInsuranceFee: 0,
     totalDriveAwayCost: undefined,
-    rateDisplayText: result.rateDisplayText,
+    rateDisplayText: cleanRateDisplayText,
     monthlyInstallment: Math.round(result.monthlyInstallment || 0),
     totalTerms: result.term,
     proposalCode: result.proposalCode,
@@ -306,7 +311,7 @@ ${
 }💳 ยอดจัดไฟแนนซ์รวม: ${formatBaht(result.financeAmount, true)}
 📊 ข้อเสนอ: ${result.proposalName} (${result.proposalCode})
 ⏱️ ระยะเวลาผ่อน: ${result.term} งวด (${formatTermYearMonth(result.term)})
-📈 อัตราดอกเบี้ย: ${result.rateDisplayText}
+📈 อัตราดอกเบี้ย: ${cleanRateDisplayText}
 ${result.isCappedByEir ? `⚖️ ควบคุมดอกเบี้ย: ${result.eirMaxMessage} (ตามเกณฑ์ สคบ. EIR ไม่เกิน 23% ต่อปี)\n` : ''}💵 ดอกเบี้ยต่อเดือน: ${formatBaht(result.monthlyInterest, true)} /เดือน
 💵 ดอกเบี้ยรวมทั้งสัญญา: ${formatBaht(result.totalInterest, true)}
 
@@ -888,7 +893,7 @@ ${result.isCappedByEir ? `⚖️ ควบคุมดอกเบี้ย: ${r
                 lineHeight: '1.4',
               }}
             >
-              5. อัตราดอกเบี้ย ({result.rateDisplayText})
+              5. อัตราดอกเบี้ย ({cleanRateDisplayText})
             </td>
             <td
               style={{
@@ -900,7 +905,7 @@ ${result.isCappedByEir ? `⚖️ ควบคุมดอกเบี้ย: ${r
                 lineHeight: '1.4',
               }}
             >
-              {result.rateDisplayText}
+              {cleanRateDisplayText}
             </td>
           </tr>
 

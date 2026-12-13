@@ -1474,6 +1474,57 @@ export default function App() {
     triggerToast('ออกจากโหมดแก้ไขเคสแล้ว');
   };
 
+  // Clear previously entered case/customer/vehicle data when starting a new case from Dashboard
+  const handleStartNewCaseFromDashboard = () => {
+    setEditingCaseId(null);
+    setEditingCaseTitle(null);
+    setActiveCaseId(null);
+
+    handleCustomerNameChange('');
+    handleCustomerPhoneChange('');
+    handleCustomerIdCardChange('');
+    handleCustomerAddressChange('');
+    handleCustomerBirthDateChange('');
+    handleCustomerPhotoUrlChange('');
+    setShowIdCardDetails(false);
+    handleCustomerAgeChange('');
+    handleCustomerWorkMonthsChange('');
+    handleCustomerIncomeChange('');
+    handleCustomerResidenceMonthsChange('');
+    handleCustomerOccupationChange('');
+    handleIsAceCustomerChange(false);
+
+    const defaultProposal = getProposalByKey('small_bike');
+    const defaultTerm = defaultProposal.validTerms.includes(36)
+      ? 36
+      : defaultProposal.validTerms[0] ?? 36;
+
+    setSelectedBike(null);
+    setBikeModelCode('');
+    setBikeColor('');
+    setProposalKey('small_bike');
+    setVehiclePrice(0);
+    setDownMode('amount');
+    setDownValue(0);
+    setTerm(defaultTerm);
+
+    setInsurancePlan('none');
+    setInsuranceYears(1);
+    setIsCustomRateEnabled(false);
+    setCustomRateInput('');
+    setCustomRateType('monthly');
+    setEnforceEirCap(false);
+    try {
+      localStorage.setItem('ncap_custom_rate_enabled', 'false');
+      localStorage.setItem('ncap_custom_rate_input', '');
+      localStorage.setItem('ncap_custom_rate_type', 'monthly');
+    } catch {
+      // ignore
+    }
+
+    handleTabChange('financing');
+  };
+
   // Save current case data to device (LocalStorage) or update existing when in editing mode
   const handleSaveCurrentCase = (saveAsNew: boolean = false) => {
     triggerHaptic('success');
@@ -2073,6 +2124,8 @@ export default function App() {
                   onClick={() => {
                     if (activeTab === 'financing') {
                       handleSaveCurrentCase(false);
+                    } else if (activeTab === 'home') {
+                      handleStartNewCaseFromDashboard();
                     } else {
                       handleTabChange('financing');
                     }
@@ -2530,6 +2583,7 @@ export default function App() {
                   setShowSavedCases(true);
                 }}
                 onNavigateToCaseForm={() => handleTabChange('financing')}
+                onStartNewCase={handleStartNewCaseFromDashboard}
                 onNavigateToOfficerSetup={() => {
                   setIsOfficerExpanded(true);
                   setActiveTab('financing');

@@ -2489,7 +2489,7 @@ export function DvApprovalCard({
               onClick={(e) => e.stopPropagation()}
               className={`bg-white dark:bg-slate-900 rounded-3xl w-full max-w-xl max-h-[calc(100dvh-1.25rem)] min-h-0 flex flex-col shadow-2xl border border-sky-200/80 dark:border-sky-800/60 overflow-hidden my-auto ${groupPushSheetClass}`}
             >
-              <div className="shrink-0 px-4 sm:px-5 py-3.5 bg-gradient-to-r from-sky-600 via-indigo-600 to-emerald-600 text-white flex items-center justify-between gap-3">
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 bg-gradient-to-r from-teal-700 via-emerald-700 to-sky-700 text-white flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
                   <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center shrink-0">
                     <Users className="w-5 h-5 text-white" />
@@ -2716,62 +2716,150 @@ export function DvApprovalCard({
                       })()}
                     </div>
 
-                    {/* Preview */}
+                    {/* Preview (1:1 with LINE OA output) */}
                     {dvSendAsFlex ? (
                       <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-sm bg-white text-xs">
-                        <div className="p-3.5 bg-[#047857] text-white">
+                        <div className="p-4 bg-[#047857] text-white">
                           <div className="text-[10px] font-bold text-[#D1FAE5]">
                             NEXT CAPITAL · ขออนุมัติเคส DV
                           </div>
-                          <div className="text-[14px] font-bold mt-0.5">
+                          <div className="text-[15px] font-bold text-white mt-1 leading-snug">
                             คุณ{dvGroupPushTarget.customerName}
                           </div>
-                          <div className="text-[11px] text-[#A7F3D0]">
+                          <div className="text-[11px] text-[#A7F3D0] mt-0.5">
                             {dvGroupPushTarget.bikeModel}
                             {dvGroupPushTarget.bikeColor ? ` สี${dvGroupPushTarget.bikeColor}` : ''}
                             {dvGroupPushTarget.bikeCode ? ` (${dvGroupPushTarget.bikeCode})` : ''}
                           </div>
                         </div>
-                        <div className="p-3.5 bg-white space-y-2 text-xs tabular-nums">
-                          <div className="rounded-xl p-2 bg-[#ECFDF5] border border-[#A7F3D0]">
+
+                        <div className="p-4 bg-white space-y-2.5 text-xs tabular-nums">
+                          <div className="rounded-xl p-3 bg-[#ECFDF5] border border-[#A7F3D0] space-y-1">
                             <span className="text-[10px] font-bold text-[#047857] block">
                               หัวข้อขออนุมัติ DV
                             </span>
-                            <div className="text-xs font-bold text-[#065F46]">
-                              {dvGroupPushTarget.topics.length > 0
-                                ? dvGroupPushTarget.topics.join(', ')
-                                : '-'}
+                            {dvGroupPushTarget.topics.length > 0 ? (
+                              dvGroupPushTarget.topics.map((t, i) => (
+                                <div key={i} className="text-xs font-bold text-[#065F46]">
+                                  {dvGroupPushTarget.topics.length > 1 ? `${i + 1}. ` : ''}
+                                  {t}
+                                </div>
+                              ))
+                            ) : (
+                              <div className="text-xs text-[#065F46]">-</div>
+                            )}
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <div className="flex items-baseline justify-between gap-3">
+                              <span className="text-[#64748B] shrink-0">ลูกค้า</span>
+                              <span className="font-bold text-[#0F172A] text-right">
+                                คุณ{dvGroupPushTarget.customerName}
+                              </span>
+                            </div>
+                            <div className="flex items-baseline justify-between gap-3">
+                              <span className="text-[#64748B] shrink-0">NCB</span>
+                              <span className="font-bold text-[#0369A1] text-right">
+                                {dvGroupPushTarget.ncb || 'Normal'}
+                              </span>
+                            </div>
+                            {dvGroupPushTarget.dealer && (
+                              <div className="flex items-baseline justify-between gap-3">
+                                <span className="text-[#64748B] shrink-0">Dealer</span>
+                                <span className="text-[#334155] text-right">
+                                  {dvGroupPushTarget.dealer}
+                                </span>
+                              </div>
+                            )}
+
+                            <div className="border-t border-slate-100 pt-1.5 space-y-1.5">
+                              <div className="flex items-baseline justify-between gap-3">
+                                <span className="text-[#64748B] shrink-0">รุ่นรถ</span>
+                                <span className="font-bold text-[#1E293B] text-right">
+                                  {dvGroupPushTarget.bikeModel}
+                                </span>
+                              </div>
+                              {dvGroupPushTarget.bikeCode && (
+                                <div className="flex items-baseline justify-between gap-3">
+                                  <span className="text-[#64748B] shrink-0">รหัสรุ่น</span>
+                                  <span className="font-bold text-[#0F172A] text-right">
+                                    {dvGroupPushTarget.bikeCode}
+                                  </span>
+                                </div>
+                              )}
+                              {dvGroupPushTarget.bikeColor && (
+                                <div className="flex items-baseline justify-between gap-3">
+                                  <span className="text-[#64748B] shrink-0">สีรถ</span>
+                                  <span className="font-bold text-[#0F172A] text-right">
+                                    {dvGroupPushTarget.bikeColor}
+                                  </span>
+                                </div>
+                              )}
+                              <div className="flex items-baseline justify-between gap-3">
+                                <span className="text-[#64748B] shrink-0">เงินดาวน์</span>
+                                <span className="font-bold text-[#047857] text-right">
+                                  {dvGroupPushTarget.downPayment || '-'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="border-t border-slate-100 pt-1.5 space-y-1.5">
+                              <div className="flex items-baseline justify-between gap-3">
+                                <span className="text-[#64748B] shrink-0">อาชีพ</span>
+                                <span className="text-[#1E293B] text-right">
+                                  {dvGroupPushTarget.occupation || '-'}
+                                </span>
+                              </div>
+                              <div className="flex items-baseline justify-between gap-3">
+                                <span className="text-[#64748B] shrink-0">รายได้</span>
+                                <span className="font-bold text-[#0F172A] text-right">
+                                  {dvGroupPushTarget.income || '-'}
+                                </span>
+                              </div>
+                              <div className="flex items-baseline justify-between gap-3">
+                                <span className="text-[#64748B] shrink-0">เอกสารการเงิน</span>
+                                <span className="text-[#1E293B] text-right">
+                                  {dvGroupPushTarget.financialDocs || '-'}
+                                </span>
+                              </div>
                             </div>
                           </div>
-                          <div className="flex justify-between gap-2">
-                            <span className="text-[#64748B]">NCB / Dealer</span>
-                            <span className="font-bold text-[#0F172A] text-right">
-                              {dvGroupPushTarget.ncb} · {dvGroupPushTarget.dealer || '-'}
-                            </span>
+
+                          {dvGroupPushTarget.remark?.trim() && (
+                            <div className="rounded-[10px] p-2.5 bg-[#FFFBEB] border border-[#FDE68A] space-y-0.5">
+                              <span className="text-[10px] font-bold text-[#B45309] block">
+                                หมายเหตุ
+                              </span>
+                              <p className="text-xs text-[#78350F] whitespace-pre-wrap">
+                                {dvGroupPushTarget.remark.trim()}
+                              </p>
+                            </div>
+                          )}
+
+                          <div className="border-t border-slate-100 pt-1.5 space-y-1">
+                            <div className="flex items-baseline justify-between gap-3">
+                              <span className="text-[#64748B] shrink-0">CK</span>
+                              <span className="font-bold text-[#0F172A] text-right">
+                                {dvGroupPushTarget.ck || '-'}
+                              </span>
+                            </div>
+                            <div className="flex items-baseline justify-between gap-3">
+                              <span className="text-[#64748B] shrink-0">YOD1-9%</span>
+                              <span className="font-bold text-[#B45309] text-right">
+                                {dvGroupPushTarget.yodRate || '-'}
+                              </span>
+                            </div>
                           </div>
-                          <div className="flex justify-between gap-2">
-                            <span className="text-[#64748B]">เงินดาวน์</span>
-                            <span className="font-bold text-[#047857] text-right">
-                              {dvGroupPushTarget.downPayment}
-                            </span>
-                          </div>
-                          <div className="flex justify-between gap-2">
-                            <span className="text-[#64748B]">อาชีพ / รายได้</span>
-                            <span className="text-[#1E293B] text-right">
-                              {dvGroupPushTarget.occupation} · {dvGroupPushTarget.income}
-                            </span>
-                          </div>
-                          <div className="flex justify-between gap-2">
-                            <span className="text-[#64748B]">CK / YOD1-9%</span>
-                            <span className="font-bold text-[#0F172A] text-right">
-                              {dvGroupPushTarget.ck} · {dvGroupPushTarget.yodRate}
-                            </span>
-                          </div>
+
                           {dvGroupNote.trim() && (
-                            <div className="pt-2 border-t border-slate-200 text-xs text-[#334155] whitespace-pre-wrap">
+                            <div className="pt-2 border-t border-slate-200 text-xs text-[#334155] leading-relaxed whitespace-pre-wrap">
                               {dvGroupNote.trim()}
                             </div>
                           )}
+                        </div>
+
+                        <div className="px-3 py-3 text-center text-[10.5px] font-bold bg-[#ECFDF5] text-[#065F46]">
+                          ผู้ตรวจสอบ (CK): {dvGroupPushTarget.ck || '-'}
                         </div>
                       </div>
                     ) : null}

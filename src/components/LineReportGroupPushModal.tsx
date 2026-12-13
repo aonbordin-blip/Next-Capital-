@@ -191,13 +191,32 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
   const dailyDealers = Array.isArray(details.dailyDealers) ? details.dailyDealers : [];
   const dailyDateText = details.dailyReportDateText?.trim() || '-';
   const dailyTotalCases = details.dailyTotalCases ?? 0;
+  const dailyNcapTotal = dailyDealers.reduce((sum, d) => {
+    const ncapSum = d.finances.reduce((acc, f) => {
+      if (!/ncap|next/i.test(f.name)) return acc;
+      const m = String(f.count || '0').match(/\d+/);
+      return acc + (m ? parseInt(m[0], 10) : 0);
+    }, 0);
+    return sum + ncapSum;
+  }, 0);
+  const dailyNcapPct =
+    dailyTotalCases > 0 ? Math.round((dailyNcapTotal / dailyTotalCases) * 100) : 0;
 
   const closingPeriodLabel = details.closingPeriodLabel?.trim() || '-';
-  const closingOfficerTag = details.closingOfficerTag?.trim() || details.officerName?.trim() || 'เจ้าหน้าที่';
+  const closingOfficerTag =
+    details.closingOfficerTag?.trim() || details.officerName?.trim() || 'เจ้าหน้าที่';
   const closingApprove = details.closingApproveCount ?? 0;
   const closingDelivered = details.closingDeliveredCount ?? 0;
-  const closingPendingNames = Array.isArray(details.closingPendingNames) ? details.closingPendingNames : [];
+  const closingPendingNames = Array.isArray(details.closingPendingNames)
+    ? details.closingPendingNames
+    : [];
   const closingPendingCount = details.closingPendingCount ?? closingPendingNames.length;
+  const closingDenominator =
+    closingApprove > 0 ? closingApprove : closingDelivered + closingPendingCount;
+  const closingDeliveryPct =
+    closingDenominator > 0
+      ? Math.min(100, Math.round((closingDelivered / closingDenominator) * 100))
+      : 0;
 
   return createPortal(
     <div
@@ -314,14 +333,14 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
               <div className="bg-white dark:bg-slate-800/70 rounded-2xl border border-slate-200 dark:border-slate-700 p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-                    <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    <Users className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                     <span>เลือกกลุ่มงานปลายทาง</span>
                   </span>
                   <button
                     type="button"
                     disabled={isLoadingGroups}
                     onClick={() => void refreshLineGroups()}
-                    className="min-h-[34px] px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-indigo-50 dark:bg-slate-900 dark:hover:bg-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    className="min-h-[34px] px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-teal-50 dark:bg-slate-900 dark:hover:bg-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3 h-3 ${isLoadingGroups ? 'animate-spin' : ''}`} />
                     <span>รีเฟรช</span>
@@ -336,7 +355,7 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
                       value={groupSearch}
                       onChange={(e) => setGroupSearch(e.target.value)}
                       placeholder="ค้นหาชื่อกลุ่มงาน..."
-                      className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white outline-none focus:border-indigo-500"
+                      className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white outline-none focus:border-teal-500"
                     />
                   </div>
                 )}
@@ -352,7 +371,7 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
                     กำลังโหลดรายชื่อกลุ่มงาน LINE OA...
                   </div>
                 ) : lineGroups.length === 0 ? (
-                  <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60 text-[11px] text-slate-700 dark:text-slate-200 space-y-1.5">
+                  <div className="p-3 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800/60 text-[11px] text-slate-700 dark:text-slate-200 space-y-1.5">
                     <p className="font-extrabold text-slate-900 dark:text-white">
                       ยังไม่พบกลุ่มงาน LINE OA ในระบบ
                     </p>
@@ -390,7 +409,7 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
                           }}
                           className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer disabled:opacity-50 ${
                             isPicked
-                              ? 'bg-indigo-50 dark:bg-indigo-950/50'
+                              ? 'bg-teal-50 dark:bg-teal-950/50'
                               : 'hover:bg-slate-50 dark:hover:bg-slate-800/70'
                           }`}
                         >
@@ -402,7 +421,7 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
                                 className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
                               />
                             ) : (
-                              <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                              <div className="w-8 h-8 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center shrink-0">
                                 <Users className="w-4 h-4" />
                               </div>
                             )}
@@ -416,9 +435,9 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
                             </div>
                           </div>
                           {isPicked ? (
-                            <Check className="w-4 h-4 text-indigo-600 shrink-0" />
+                            <Check className="w-4 h-4 text-teal-600 shrink-0" />
                           ) : (
-                            <span className="text-[10.5px] font-bold text-indigo-700 px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 shrink-0">
+                            <span className="text-[10.5px] font-bold text-teal-700 px-2 py-0.5 rounded-lg bg-teal-50 border border-teal-200 shrink-0">
                               เลือก
                             </span>
                           )}
@@ -429,85 +448,130 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
                 )}
               </div>
 
-              {/* Flex Live Visual Preview */}
+              {/* Flex Live Visual Preview (1:1 with LINE OA output) */}
               {sendAsFlex && isDaily && (
-                <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-sm bg-white text-xs">
-                  <div className="p-3.5 bg-[#0F766E] text-white">
-                    <div className="text-[10px] font-bold text-[#CCFBF1]">
-                      NEXT CAPITAL · รายงานประจำวัน
+                <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-sm bg-[#F8FAFC] text-xs">
+                  <div className="p-4 bg-[#E6F9F5] space-y-2 border-b border-[#CCFBF1]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold text-[#0F766E] tracking-wide">
+                        NEXT CAPITAL · DAILY REPORT
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#0D9488] text-white text-[10px] font-bold shrink-0">
+                        วันที่ {dailyDateText}
+                      </span>
                     </div>
-                    <div className="text-[14px] font-bold mt-0.5">
+                    <div className="text-[15px] font-bold text-[#0F172A] leading-snug">
                       รายงานยอดเคสไฟแนนซ์ราย Dealer
                     </div>
-                    <div className="text-[11px] text-[#99F6E4]">
-                      วันที่ {dailyDateText} · รวม {dailyTotalCases} เคส
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#99F6E4] text-[#0F766E] text-[10px] font-bold">
+                        รวม {dailyTotalCases} เคส
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#E0F2FE] border border-[#BAE6FD] text-[#0369A1] text-[10px] font-bold">
+                        NCAP {dailyNcapTotal} ({dailyNcapPct}%)
+                      </span>
+                      <span className="text-[11px] font-bold text-[#475569]">
+                        {dailyDealers.length} ดีลเลอร์
+                      </span>
                     </div>
                   </div>
-                  <div className="p-3.5 bg-white space-y-2.5 text-xs tabular-nums">
-                    <div className="grid grid-cols-2 gap-2 rounded-xl p-2.5 bg-[#F0FDFA] border border-[#99F6E4]">
-                      <div className="text-center">
-                        <div className="text-[10px] font-bold text-[#0F766E]">จำนวนดีลเลอร์</div>
-                        <div className="text-sm font-extrabold text-[#134E4A]">
-                          {dailyDealers.length} ร้าน
-                        </div>
-                      </div>
-                      <div className="text-center">
-                        <div className="text-[10px] font-bold text-[#047857]">รวมยอดเคสทั้งหมด</div>
-                        <div className="text-sm font-extrabold text-[#065F46]">
-                          {dailyTotalCases} เคส
-                        </div>
-                      </div>
-                    </div>
 
-                    <div className="space-y-2 max-h-48 overflow-y-auto pr-0.5">
-                      {dailyDealers.slice(0, 6).map((d, idx) => (
-                        <div
-                          key={`${d.dealerName}-${idx}`}
-                          className="rounded-xl p-2.5 bg-[#F8FAFC] border border-[#E2E8F0] space-y-1"
-                        >
-                          <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#E2E8F0]">
-                            <span className="font-bold text-[#0F172A] truncate">
-                              📍 {d.dealerName}
-                            </span>
-                            <span className="text-[10.5px] font-bold text-[#047857] shrink-0">
-                              รวม {d.subtotal ?? 0} เคส
-                            </span>
+                  <div className="p-3.5 bg-[#F8FAFC] space-y-3 text-xs tabular-nums">
+                    <div className="space-y-2.5 max-h-60 overflow-y-auto pr-0.5">
+                      {dailyDealers.slice(0, 6).map((d, idx) => {
+                        const sub = d.subtotal ?? 0;
+                        const hasCases = sub > 0;
+                        const ncapItems = d.finances.filter((f) => /ncap|next/i.test(f.name));
+                        const otherFinances = d.finances.filter((f) => !/ncap|next/i.test(f.name));
+                        const activeOthers = otherFinances.filter(
+                          (f) => f.count !== '0' && f.count !== '-'
+                        );
+                        const zeroOthers = otherFinances.filter(
+                          (f) => f.count === '0' || f.count === '-'
+                        );
+                        const formatBadge = (raw: string) => (/^\d+$/.test(raw) ? `${raw} เคส` : raw);
+
+                        return (
+                          <div
+                            key={`${d.dealerName}-${idx}`}
+                            className={`rounded-[14px] overflow-hidden bg-white border ${
+                              hasCases ? 'border-[#99F6E4]' : 'border-[#E2E8F0]'
+                            }`}
+                          >
+                            <div
+                              className={`px-3 py-2.5 border-b flex items-center gap-2 ${
+                                hasCases
+                                  ? 'bg-[#F0FDFA] border-[#CCFBF1]'
+                                  : 'bg-[#F8FAFC] border-[#E2E8F0]'
+                              }`}
+                            >
+                              <span
+                                className={`w-1 h-4 rounded-full shrink-0 ${
+                                  hasCases ? 'bg-[#0D9488]' : 'bg-[#94A3B8]'
+                                }`}
+                              />
+                              <span className="font-bold text-[#0F172A] text-[13px] truncate">
+                                {d.dealerName}
+                              </span>
+                            </div>
+
+                            <div className="p-3 space-y-2">
+                              {ncapItems.map((f, fIdx) => {
+                                const isActive = f.count !== '0' && f.count !== '-';
+                                return (
+                                  <div
+                                    key={`ncap-${f.name}-${fIdx}`}
+                                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[10px] border ${
+                                      isActive
+                                        ? 'bg-[#E0F2FE] border-[#38BDF8]'
+                                        : 'bg-[#F0F9FF] border-[#BAE6FD]'
+                                    }`}
+                                  >
+                                    <span className="font-bold text-[#0369A1] text-xs">
+                                      ★ {f.name}
+                                    </span>
+                                    <span
+                                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                                        isActive
+                                          ? 'bg-[#0369A1] text-white'
+                                          : 'bg-[#E0F2FE] text-[#0284C7]'
+                                      }`}
+                                    >
+                                      {formatBadge(f.count)}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+
+                              {activeOthers.map((f, fIdx) => (
+                                <div
+                                  key={`active-${f.name}-${fIdx}`}
+                                  className="flex items-center justify-between gap-2 px-1 py-0.5"
+                                >
+                                  <span className="font-bold text-[#0F172A] text-xs">
+                                    ● {f.name}
+                                  </span>
+                                  <span className="px-2.5 py-0.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857] text-[10px] font-bold shrink-0">
+                                    {formatBadge(f.count)}
+                                  </span>
+                                </div>
+                              ))}
+
+                              {zeroOthers.length > 0 && (
+                                <div className="rounded-lg bg-[#F8FAFC] px-2 py-1 text-[10px] text-[#64748B]">
+                                  ไม่มีเคส (0): {zeroOthers.map((z) => z.name).join(' · ')}
+                                </div>
+                              )}
+
+                              {d.finances.length === 0 && (
+                                <div className="text-[10.5px] text-[#94A3B8]">
+                                  ยังไม่มีรายการไฟแนนซ์
+                                </div>
+                              )}
+                            </div>
                           </div>
-                          {d.finances.map((f, fIdx) => {
-                            const isNcap = /ncap|next/i.test(f.name);
-                            const isActive = f.count !== '0' && f.count !== '-';
-                            return (
-                              <div
-                                key={`${f.name}-${fIdx}`}
-                                className="flex items-center justify-between gap-2 text-[11px]"
-                              >
-                                <span
-                                  className={
-                                    isNcap
-                                      ? 'font-bold text-[#0369A1]'
-                                      : isActive
-                                      ? 'text-[#1E293B]'
-                                      : 'text-[#64748B]'
-                                  }
-                                >
-                                  {isNcap ? `★ ${f.name}` : f.name}
-                                </span>
-                                <span
-                                  className={
-                                    isActive
-                                      ? isNcap
-                                        ? 'font-bold text-[#0369A1]'
-                                        : 'font-bold text-[#0F766E]'
-                                      : 'text-[#94A3B8]'
-                                  }
-                                >
-                                  {f.count}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ))}
+                        );
+                      })}
                       {dailyDealers.length > 6 && (
                         <div className="text-center text-[10.5px] text-slate-500">
                           ...แสดงตัวอย่าง 6 จาก {dailyDealers.length} ดีลเลอร์ (ส่งจริงครบทั้งหมด)
@@ -516,12 +580,15 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
                     </div>
 
                     {noteOrText.trim() && (
-                      <div className="pt-2 border-t border-slate-200 text-xs text-[#334155] whitespace-pre-wrap">
-                        {noteOrText.trim()}
+                      <div className="rounded-[10px] p-2.5 bg-[#FFFBEB] border border-[#FDE68A] space-y-0.5">
+                        <span className="text-[10px] font-bold text-[#B45309] block">หมายเหตุ</span>
+                        <p className="text-xs text-[#78350F] whitespace-pre-wrap">
+                          {noteOrText.trim()}
+                        </p>
                       </div>
                     )}
                   </div>
-                  <div className="px-3 py-2 text-center text-[10.5px] font-bold text-[#0F766E] bg-[#F0FDFA]">
+                  <div className="px-3 py-2.5 text-center text-[10.5px] font-bold text-[#0F766E] bg-[#F0FDFA]">
                     {details.officerName?.trim()
                       ? `ผู้รายงาน: ${details.officerName.trim()}`
                       : 'บมจ. เน็กซ์ แคปปิตอล (Next Capital)'}
@@ -530,67 +597,107 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
               )}
 
               {sendAsFlex && !isDaily && (
-                <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-sm bg-white text-xs">
-                  <div className="p-3.5 bg-[#0369A1] text-white">
-                    <div className="text-[10px] font-bold text-[#BAE6FD]">
-                      NEXT CAPITAL · สรุปยอดปิด
+                <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-sm bg-[#F8FAFC] text-xs">
+                  <div className="p-4 bg-[#EAF5FF] space-y-1.5 border-b border-[#BAE6FD]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold text-[#0369A1] tracking-wide">
+                        NEXT CAPITAL · PERIOD CLOSING
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#0284C7] text-white text-[10px] font-bold shrink-0">
+                        สรุปยอดปิด
+                      </span>
                     </div>
-                    <div className="text-[14px] font-bold mt-0.5">
+                    <div className="text-[15px] font-bold text-[#0F172A] leading-snug">
                       สรุปปิดยอด {closingPeriodLabel}
                     </div>
-                    <div className="text-[11px] text-[#E0F2FE]">
+                    <div className="text-[11px] font-bold text-[#0369A1]">
                       เจ้าหน้าที่: {closingOfficerTag}
                     </div>
                   </div>
-                  <div className="p-3.5 bg-white space-y-2.5 text-xs tabular-nums">
+                  <div className="p-3.5 bg-[#F8FAFC] space-y-3 text-xs tabular-nums">
                     <div className="grid grid-cols-3 gap-2">
-                      <div className="rounded-xl p-2 bg-[#F0F9FF] border border-[#BAE6FD] text-center">
+                      <div className="rounded-xl p-2.5 bg-white border border-[#7DD3FC] text-center">
                         <div className="text-[10px] font-bold text-[#0369A1]">Approve</div>
-                        <div className="text-base font-black text-[#0C4A6E]">
+                        <div className="text-lg font-extrabold text-[#0C4A6E] leading-tight mt-0.5">
                           {closingApprove}
                         </div>
                         <div className="text-[9.5px] text-[#0284C7]">เคส</div>
                       </div>
-                      <div className="rounded-xl p-2 bg-[#ECFDF5] border border-[#A7F3D0] text-center">
+                      <div className="rounded-xl p-2.5 bg-[#ECFDF5] border border-[#6EE7B7] text-center">
                         <div className="text-[10px] font-bold text-[#047857]">รับรถแล้ว</div>
-                        <div className="text-base font-black text-[#064E3B]">
+                        <div className="text-lg font-extrabold text-[#064E3B] leading-tight mt-0.5">
                           {closingDelivered}
                         </div>
                         <div className="text-[9.5px] text-[#059669]">คัน</div>
                       </div>
-                      <div className="rounded-xl p-2 bg-[#FFFBEB] border border-[#FDE68A] text-center">
+                      <div className="rounded-xl p-2.5 bg-[#FFFBEB] border border-[#FCD34D] text-center">
                         <div className="text-[10px] font-bold text-[#B45309]">ยกยอด</div>
-                        <div className="text-base font-black text-[#78350F]">
+                        <div className="text-lg font-extrabold text-[#78350F] leading-tight mt-0.5">
                           {closingPendingCount}
                         </div>
                         <div className="text-[9.5px] text-[#D97706]">คัน</div>
                       </div>
                     </div>
 
+                    <div className="rounded-xl p-3 bg-white border border-[#E2E8F0] space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10.5px] font-bold text-[#334155]">
+                          อัตราการรับรถ (ปิดส่งมอบ)
+                        </span>
+                        <span className="text-xs font-bold text-[#047857]">
+                          {closingDeliveryPct}% ({closingDelivered}/{closingDenominator})
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[#E2E8F0] overflow-hidden">
+                        {closingDeliveryPct > 0 && (
+                          <div
+                            className="h-full rounded-full bg-[#059669]"
+                            style={{ width: `${Math.max(6, Math.min(100, closingDeliveryPct))}%` }}
+                          />
+                        )}
+                      </div>
+                    </div>
+
                     {closingPendingNames.length > 0 ? (
-                      <div className="rounded-xl p-2.5 bg-[#FFFBEB] border border-[#FDE68A] space-y-1 max-h-36 overflow-y-auto">
-                        <div className="text-[10px] font-bold text-[#B45309] pb-1 border-b border-[#FDE68A]">
-                          รายชื่อยกยอด / รอรับรถ ({closingPendingCount} ราย)
+                      <div className="rounded-[14px] overflow-hidden bg-white border border-[#FCD34D]">
+                        <div className="px-3 py-2.5 bg-[#FFFBEB] border-b border-[#FDE68A] flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[#92400E]">
+                            ⏳ รายชื่อยกยอด / รอรับรถ
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#D97706] text-white text-[10px] font-bold shrink-0">
+                            {closingPendingCount} ราย
+                          </span>
                         </div>
-                        {closingPendingNames.map((name, idx) => (
-                          <div key={`${name}-${idx}`} className="text-[11px] font-bold text-[#78350F]">
-                            {idx + 1}. {name}
-                          </div>
-                        ))}
+                        <div className="p-3 space-y-2 max-h-40 overflow-y-auto">
+                          {closingPendingNames.map((name, idx) => (
+                            <div
+                              key={`${name}-${idx}`}
+                              className="flex items-center gap-2 text-xs font-bold text-[#0F172A]"
+                            >
+                              <span className="px-2 py-0.5 rounded-full bg-[#FEF3C7] border border-[#FCD34D] text-[#B45309] text-[10px] font-bold shrink-0">
+                                {idx + 1}
+                              </span>
+                              <span className="truncate">{name}</span>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     ) : (
-                      <div className="rounded-xl p-2.5 bg-[#ECFDF5] border border-[#A7F3D0] text-center text-[11px] font-bold text-[#065F46]">
+                      <div className="rounded-xl p-3 bg-[#ECFDF5] border border-[#6EE7B7] text-center text-xs font-bold text-[#065F46]">
                         🎉 รับรถครบแล้ว ไม่มีเคสยกยอด
                       </div>
                     )}
 
                     {noteOrText.trim() && (
-                      <div className="pt-2 border-t border-slate-200 text-xs text-[#334155] whitespace-pre-wrap">
-                        {noteOrText.trim()}
+                      <div className="rounded-[10px] p-2.5 bg-[#FFFBEB] border border-[#FDE68A] space-y-0.5">
+                        <span className="text-[10px] font-bold text-[#B45309] block">หมายเหตุ</span>
+                        <p className="text-xs text-[#78350F] whitespace-pre-wrap">
+                          {noteOrText.trim()}
+                        </p>
                       </div>
                     )}
                   </div>
-                  <div className="px-3 py-2 text-center text-[10.5px] font-bold text-[#0369A1] bg-[#F0F9FF]">
+                  <div className="px-3 py-2.5 text-center text-[10.5px] font-bold text-[#0369A1] bg-[#F0F9FF]">
                     เจ้าหน้าที่: {closingOfficerTag} · Next Capital
                   </div>
                 </div>
@@ -612,7 +719,7 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
                       ? 'พิมพ์หมายเหตุสั้นๆ ถึงทีมงาน (ถ้ามี)...'
                       : 'ข้อความรายงาน...'
                   }
-                  className="w-full p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white outline-none focus:border-indigo-500 font-medium leading-relaxed"
+                  className="w-full p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white outline-none focus:border-teal-500 font-medium leading-relaxed"
                 />
               </div>
 

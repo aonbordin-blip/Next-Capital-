@@ -674,7 +674,10 @@ export const LineSendDocumentModal: React.FC<Props> = ({
                 const dealerVal = details.dealerName?.trim() || '';
                 const docDateVal = details.docDateText?.trim() || '';
                 const proposalCodeVal = details.proposalCode?.trim() || '';
-                const rateDisplayVal = details.rateDisplayText?.trim() || '';
+                const rateDisplayVal = (details.rateDisplayText?.trim() || '')
+                  .replace(/\s*\[\s*กำหนดเอง\s*\]/gi, '')
+                  .replace(/\s*\(\s*กำหนดเอง\s*\)/gi, '')
+                  .trim();
                 const rateMatch = rateDisplayVal.match(/^([^\(\[]+?)\s*([\(\[].*)$/);
                 const ratePrimaryVal = rateMatch ? rateMatch[1].trim() : rateDisplayVal;
                 const rateNoteVal = rateMatch ? rateMatch[2].trim() : '';

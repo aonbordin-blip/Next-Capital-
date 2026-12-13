@@ -121,6 +121,7 @@ export interface TabletSaasDashboardProps {
   };
   onOpenSavedCases: () => void;
   onNavigateToCaseForm: () => void;
+  onStartNewCase?: () => void;
   onNavigateToDocuments: () => void;
   onNavigateToCheckerCommission: () => void;
   onNavigateToPeriodClosing: () => void;
@@ -754,6 +755,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
   activeDraft,
   onOpenSavedCases,
   onNavigateToCaseForm,
+  onStartNewCase,
   onNavigateToDocuments,
   onNavigateToCheckerCommission,
   onNavigateToPeriodClosing,
@@ -2658,7 +2660,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                   type="button"
                   onClick={() => {
                     triggerHaptic('medium');
-                    onNavigateToCaseForm();
+                    (onStartNewCase ?? onNavigateToCaseForm)();
                   }}
                   className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                 >
@@ -2925,7 +2927,11 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                     type="button"
                     onClick={() => {
                       triggerHaptic('medium');
-                      onNavigateToCaseForm();
+                      if (activeDraft.isEditing) {
+                        onNavigateToCaseForm();
+                      } else {
+                        (onStartNewCase ?? onNavigateToCaseForm)();
+                      }
                     }}
                     className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                   >
@@ -3281,7 +3287,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
               type="button"
               onClick={() => {
                 triggerHaptic('medium');
-                onNavigateToCaseForm();
+                (onStartNewCase ?? onNavigateToCaseForm)();
               }}
               className="px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
             >

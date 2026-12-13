@@ -1535,12 +1535,12 @@ export function calculateLease(
       isAnnualRate = true;
       annualRate = customRateValue / 100;
       proposalMonthlyRate = annualRate / 12;
-      rateDisplayText = `${customRateValue.toFixed(2)}% ต่อปี (${(proposalMonthlyRate * 100).toFixed(3)}%/เดือน) [กำหนดเอง]`;
+      rateDisplayText = `${customRateValue.toFixed(2)}% ต่อปี (${(proposalMonthlyRate * 100).toFixed(3)}%/เดือน)`;
       remarkText = `อัตราดอกเบี้ยกำหนดเอง: ${customRateValue.toFixed(2)}% ต่อปี`;
     } else {
       isAnnualRate = false;
       proposalMonthlyRate = customRateValue / 100;
-      rateDisplayText = `${customRateValue.toFixed(3)}% ต่อเดือน [กำหนดเอง]`;
+      rateDisplayText = `${customRateValue.toFixed(3)}% ต่อเดือน`;
       remarkText = `อัตราดอกเบี้ยกำหนดเอง: ${customRateValue.toFixed(3)}% ต่อเดือน`;
     }
   } else if (effectiveRateMode === 'annual_down_amount') {
