@@ -366,6 +366,76 @@
         }
       },
       "required": ["userId", "deletedAt", "updatedAt"]
+    },
+    "LineOaGroup": {
+      "title": "LineOaGroup",
+      "description": "LINE Official Account work group/room captured via HMAC-verified server webhook or admin sync (server Admin SDK only).",
+      "type": "object",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "pattern": "^[CR][0-9a-fA-F]{32}$",
+          "description": "LINE groupId (C...) or roomId (R...)"
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["group", "room"]
+        },
+        "groupName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "customAlias": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "pictureUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "lastEventType": {
+          "type": "string",
+          "enum": ["join", "leave", "message", "manual"]
+        },
+        "lastMessageText": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "lastInteractionAt": {
+          "type": "number"
+        },
+        "isJoined": {
+          "type": "boolean"
+        },
+        "memberCount": {
+          "type": "number"
+        },
+        "summarySyncedAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        }
+      },
+      "required": ["groupId", "sourceType", "groupName", "lastEventType", "lastInteractionAt", "isJoined"]
+    },
+    "LineOaDeletedGroup": {
+      "title": "LineOaDeletedGroup",
+      "description": "Deletion tombstone timestamp for removed LINE OA work group entries (server Admin SDK only).",
+      "type": "object",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "pattern": "^[CR][0-9a-fA-F]{32}$"
+        },
+        "deletedAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        }
+      },
+      "required": ["groupId", "deletedAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -384,6 +454,14 @@
     "/line_oa_deleted/{lineUserId}": {
       "schema": { "$ref": "#/entities/LineOaDeletedContact" },
       "description": "Server-managed LINE OA contact deletion tombstones accessed exclusively via Firebase Admin SDK (client SDK access denied)."
+    },
+    "/line_oa_groups/{groupId}": {
+      "schema": { "$ref": "#/entities/LineOaGroup" },
+      "description": "Server-managed LINE OA work groups accessed exclusively via Firebase Admin SDK (client SDK access denied)."
+    },
+    "/line_oa_deleted_groups/{groupId}": {
+      "schema": { "$ref": "#/entities/LineOaDeletedGroup" },
+      "description": "Server-managed LINE OA work group deletion tombstones accessed exclusively via Firebase Admin SDK (client SDK access denied)."
     }
   }
 }

@@ -27,11 +27,14 @@ import {
   AlignJustify,
   X,
   ArrowUpRight,
+  Users,
 } from 'lucide-react';
 import { triggerHaptic } from '../utils/haptics';
 import { DEFAULT_DEALER_LIST, useDealerCatalog } from '../utils/dealerCatalog';
 import { CardModalOverlay } from './CardModalOverlay';
 import { MarqueeText } from './MarqueeText';
+import { LineReportGroupPushModal } from './LineReportGroupPushModal';
+import { LineNotifyDetails } from '../utils/lineOaClient';
 
 export interface FinanceItem {
   id: string;
@@ -434,6 +437,8 @@ export function DailyFinanceReportCard({
   // Copy & LINE state feedback
   const [isCopied, setIsCopied] = useState(false);
   const [lineSentFeedback, setLineSentFeedback] = useState(false);
+  const [showGroupPushModal, setShowGroupPushModal] = useState(false);
+  const [groupPushSuccessMsg, setGroupPushSuccessMsg] = useState('');
 
   // Quick Finance Picker modal state for a specific dealer
   const [addingFinanceToDealerId, setAddingFinanceToDealerId] = useState<string | null>(null);
@@ -484,6 +489,23 @@ export function DailyFinanceReportCard({
       financeCountsMap,
     };
   }, [dealers]);
+
+  const dailyFlexDetails = useMemo<LineNotifyDetails>(() => {
+    const officerLabel = formatOfficerShort(officerName, officerCode, officerDisplay);
+    return {
+      officerName: officerLabel || undefined,
+      dailyReportDateText: thaiFormattedDate,
+      dailyTotalCases: summary.totalNumericCases,
+      dailyDealers: dealers.map((d, idx) => ({
+        dealerName: d.dealerName.trim() || `Dealer ${idx + 1}`,
+        subtotal: getDealerNumericTotal(d),
+        finances: d.finances.map((f) => ({
+          name: f.name.trim() || '-',
+          count: f.count.trim() || '0',
+        })),
+      })),
+    };
+  }, [dealers, officerName, officerCode, officerDisplay, summary.totalNumericCases, thaiFormattedDate]);
 
   // Generate plain-text report with precise vertical alignment and professional styling
   // Generate plain-text report with precise vertical alignment and professional styling
@@ -1527,8 +1549,15 @@ export function DailyFinanceReportCard({
             </div>
           </div>
 
-          {/* Primary Action Buttons: คัดลอก & ส่งเข้า LINE */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          {groupPushSuccessMsg && (
+            <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-2">
+              <Check className="w-4 h-4 shrink-0" />
+              <span>{groupPushSuccessMsg}</span>
+            </div>
+          )}
+
+          {/* Primary Action Buttons: คัดลอก, ส่งเข้า LINE & ส่ง LINE Flex เข้ากลุ่ม */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
             <button
               type="button"
               onClick={handleCopyText}
@@ -1557,7 +1586,7 @@ export function DailyFinanceReportCard({
               className={`w-full py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs ${
                 lineSentFeedback
                   ? 'bg-emerald-700 text-white shadow-emerald-700/30'
-                  : 'bg-[#06C755] hover:bg-[#05b34c] text-white shadow-[#06C755]/30'
+                  : 'bg-sky-600 hover:bg-sky-700 text-white shadow-sky-600/25'
               }`}
             >
               <Share2 className="w-4 h-4 text-white" />
@@ -1567,9 +1596,33 @@ export function DailyFinanceReportCard({
                   : 'คัดลอก & ส่งเข้า LINE'}
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('medium');
+                setShowGroupPushModal(true);
+              }}
+              className="w-full py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm bg-gradient-to-r from-[#06C755] to-emerald-600 hover:brightness-105 text-white shadow-[#06C755]/30 active:scale-95"
+            >
+              <Users className="w-4 h-4 text-white shrink-0" />
+              <span>ส่ง LINE Flex เข้ากลุ่ม</span>
+            </button>
           </div>
         </div>
       </CardModalOverlay>
+
+      <LineReportGroupPushModal
+        isOpen={showGroupPushModal}
+        onClose={() => setShowGroupPushModal(false)}
+        reportType="daily_report"
+        details={dailyFlexDetails}
+        fallbackReportText={generateReportText()}
+        onSentSuccess={(groupLabel) => {
+          setGroupPushSuccessMsg(`✓ ส่งรายงานประจำวันเข้ากลุ่ม "${groupLabel}" แล้ว`);
+          window.setTimeout(() => setGroupPushSuccessMsg(''), 4500);
+        }}
+      />
     </>
   );
 }

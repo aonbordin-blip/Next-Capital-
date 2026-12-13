@@ -22,6 +22,8 @@ import {
   LogIn,
   RotateCcw,
   Users,
+  Pencil,
+  Shield,
 } from 'lucide-react';
 import { SavedCaseRecord } from '../types';
 import { useModalTransition } from '../hooks/useModalTransition';
@@ -40,26 +42,34 @@ import {
 } from '../utils/savedCasesStorage';
 import {
   areLineContactListsEqual,
+  areLineGroupListsEqual,
   getLocalLineContacts,
+  getLocalLineGroups,
   LINE_CONTACTS_UPDATED_EVENT,
+  LINE_GROUPS_UPDATED_EVENT,
 } from '../utils/lineContactsStorage';
 import {
   buildDefaultLineMessageText,
   buildLineNotifyDetailsFromCase,
   deleteLineOaContact,
+  deleteLineOaGroup,
   fetchLineOaContacts,
+  fetchLineOaGroups,
   fetchLineOaStatus,
   filterUnlinkedLineContacts,
   getLastFollowersApiSupported,
   LineNotifyDetails,
   LineNotifyType,
   LineOaContactRecord,
+  LineOaGroupRecord,
   LineOaStatus,
+  lookupLineOaGroup,
   lookupLineOaProfile,
+  refreshLineOaGroupSummary,
   REJECTION_REASON_PRESETS,
-  resolveCaseBikeModelCode,
   sendLineOaMessage,
   syncLineOaFollowers,
+  updateLineOaGroupAlias,
 } from '../utils/lineOaClient';
 
 interface Props {
@@ -236,6 +246,9 @@ export const LineOaModal: React.FC<Props> = ({
   );
 
   const [activeTab, setActiveTab] = useState<'link' | 'send'>(initComposer.activeTab);
+  const [targetMode, setTargetMode] = useState<'user' | 'group'>(
+    initComposer.messageType === 'dv_request' ? 'group' : 'user'
+  );
   const [status, setStatus] = useState<LineOaStatus | null>(null);
   const [isLoadingStatus, setIsLoadingStatus] = useState(false);
 
@@ -250,6 +263,22 @@ export const LineOaModal: React.FC<Props> = ({
   const [casesRevision, setCasesRevision] = useState(0);
   const didInitMountRef = useRef(false);
   const didInitComposerRef = useRef(false);
+
+  // Work Groups state (strictly separated from 1:1 customer contacts)
+  const [groups, setGroups] = useState<LineOaGroupRecord[]>(() => getLocalLineGroups());
+  const [isLoadingGroups, setIsLoadingGroups] = useState(false);
+  const [groupsError, setGroupsError] = useState('');
+  const [groupSearch, setGroupSearch] = useState('');
+  const [selectedGroupTarget, setSelectedGroupTarget] = useState<LineOaGroupRecord | null>(null);
+  const [showManualGroupLookup, setShowManualGroupLookup] = useState(false);
+  const [manualGroupId, setManualGroupId] = useState('');
+  const [manualGroupAlias, setManualGroupAlias] = useState('');
+  const [isLookingUpGroup, setIsLookingUpGroup] = useState(false);
+  const [editingAliasGroupId, setEditingAliasGroupId] = useState<string | null>(null);
+  const [aliasDraft, setAliasDraft] = useState('');
+  const [isSavingAlias, setIsSavingAlias] = useState(false);
+  const [refreshingGroupId, setRefreshingGroupId] = useState<string | null>(null);
+  const [hideCustomerPhone, setHideCustomerPhone] = useState<boolean>(true);
 
   const [showSetupGuide, setShowSetupGuide] = useState(false);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
@@ -286,6 +315,20 @@ export const LineOaModal: React.FC<Props> = ({
     selectedQuoteRecipient?.displayName || caseRecord?.lineDisplayName || 'ลูกค้า LINE OA';
   const effectiveLinePictureUrl =
     selectedQuoteRecipient?.pictureUrl || caseRecord?.linePictureUrl;
+  const activeGroupRecord = useMemo(() => {
+    if (!selectedGroupTarget) return null;
+    return groups.find((g) => g.groupId === selectedGroupTarget.groupId) || selectedGroupTarget;
+  }, [groups, selectedGroupTarget]);
+  const effectiveTargetId =
+    targetMode === 'group' ? activeGroupRecord?.groupId || '' : effectiveLineUserId;
+  const effectiveTargetDisplayName =
+    targetMode === 'group'
+      ? activeGroupRecord?.customAlias?.trim() ||
+        activeGroupRecord?.groupName ||
+        'กลุ่มงาน LINE OA'
+      : effectiveLineDisplayName;
+  const effectiveTargetPictureUrl =
+    targetMode === 'group' ? activeGroupRecord?.pictureUrl : effectiveLinePictureUrl;
 
   const webhookUrl = useMemo(() => {
     if (typeof window === 'undefined') return '/api/line/webhook';
@@ -323,8 +366,15 @@ export const LineOaModal: React.FC<Props> = ({
       initialIsOverdue: Boolean(initialIsOverdue),
     });
     setSelectedQuoteRecipient(null);
+    setSelectedGroupTarget(null);
+    setTargetMode(next.messageType === 'dv_request' ? 'group' : 'user');
     setHubFilterMode('unlinked');
     setVisibleContactLimit(30);
+    setGroupSearch('');
+    setGroupsError('');
+    setEditingAliasGroupId(null);
+    setAliasDraft('');
+    setHideCustomerPhone(true);
     setActiveTab(next.activeTab);
     setMessageType(next.messageType);
     setInstallmentNo(next.installmentNo);
@@ -350,7 +400,7 @@ export const LineOaModal: React.FC<Props> = ({
     initialIsOverdue,
   ]);
 
-  // Load status and contacts on open
+  // Load status, contacts, and work groups on open
   const loadServerData = async (isCancelled?: () => boolean) => {
     setIsLoadingStatus(true);
     let latestStatus: LineOaStatus | null = null;
@@ -375,30 +425,56 @@ export const LineOaModal: React.FC<Props> = ({
 
     if (!user || latestStatus?.isAdmin === false) {
       setContacts((prev) => (prev.length === 0 ? prev : []));
+      setGroups((prev) => (prev.length === 0 ? prev : []));
       setContactsError('');
+      setGroupsError('');
       return;
     }
 
     setIsLoadingContacts(true);
+    setIsLoadingGroups(true);
     setContactsError('');
-    try {
-      const list = await fetchLineOaContacts();
-      if (isCancelled?.()) return;
+    setGroupsError('');
+
+    const [contactsRes, groupsRes] = await Promise.allSettled([
+      fetchLineOaContacts(),
+      fetchLineOaGroups(),
+    ]);
+
+    if (isCancelled?.()) return;
+
+    if (contactsRes.status === 'fulfilled') {
+      const list = contactsRes.value;
       setContacts((prev) => (areLineContactListsEqual(prev, list) ? prev : list));
-    } catch (err) {
-      if (isCancelled?.()) return;
+    } else {
       const cached = getLocalLineContacts();
       if (cached.length > 0) {
         setContacts((prev) => (areLineContactListsEqual(prev, cached) ? prev : cached));
       }
       setContactsError(
-        err instanceof Error ? err.message : 'ไม่สามารถโหลดรายชื่อผู้ติดต่อ LINE OA ได้'
+        contactsRes.reason instanceof Error
+          ? contactsRes.reason.message
+          : 'ไม่สามารถโหลดรายชื่อผู้ติดต่อ LINE OA ได้'
       );
-    } finally {
-      if (!isCancelled?.()) {
-        setIsLoadingContacts(false);
-      }
     }
+
+    if (groupsRes.status === 'fulfilled') {
+      const gList = groupsRes.value;
+      setGroups((prev) => (areLineGroupListsEqual(prev, gList) ? prev : gList));
+    } else {
+      const cachedGroups = getLocalLineGroups();
+      if (cachedGroups.length > 0) {
+        setGroups((prev) => (areLineGroupListsEqual(prev, cachedGroups) ? prev : cachedGroups));
+      }
+      setGroupsError(
+        groupsRes.reason instanceof Error
+          ? groupsRes.reason.message
+          : 'ไม่สามารถโหลดรายชื่อกลุ่มงาน LINE OA ได้'
+      );
+    }
+
+    setIsLoadingContacts(false);
+    setIsLoadingGroups(false);
   };
 
   const handleSyncFollowersFromLine = async () => {
@@ -435,20 +511,25 @@ export const LineOaModal: React.FC<Props> = ({
     if (!isOpen) return;
     let cancelled = false;
     setContactsError('');
+    setGroupsError('');
     setFollowersSyncNote('');
 
     if (!didInitMountRef.current) {
-      // contacts were already read synchronously in useState initializer on first mount
+      // contacts and groups were already read synchronously in useState initializers on first mount
       didInitMountRef.current = true;
     } else if (user) {
       const cached = getLocalLineContacts();
       if (cached.length > 0) {
         setContacts((prev) => (areLineContactListsEqual(prev, cached) ? prev : cached));
       }
+      const cachedGroups = getLocalLineGroups();
+      if (cachedGroups.length > 0) {
+        setGroups((prev) => (areLineGroupListsEqual(prev, cachedGroups) ? prev : cachedGroups));
+      }
       setCasesRevision((v) => v + 1);
     }
 
-    // Defer remote status/contacts/RTDB sync until after the 260ms opening glide finishes
+    // Defer remote status/contacts/groups/RTDB sync until after the 260ms opening glide finishes
     const fetchTimer = window.setTimeout(() => {
       if (!cancelled) {
         void loadServerData(() => cancelled);
@@ -462,13 +543,21 @@ export const LineOaModal: React.FC<Props> = ({
         setContacts((prev) => (areLineContactListsEqual(prev, detail) ? prev : detail));
       }
     };
+    const handleLineGroupsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<LineOaGroupRecord[]>).detail;
+      if (Array.isArray(detail)) {
+        setGroups((prev) => (areLineGroupListsEqual(prev, detail) ? prev : detail));
+      }
+    };
     window.addEventListener('ncap-cases-synced', handleSynced);
     window.addEventListener(LINE_CONTACTS_UPDATED_EVENT, handleLineContactsUpdated);
+    window.addEventListener(LINE_GROUPS_UPDATED_EVENT, handleLineGroupsUpdated);
     return () => {
       cancelled = true;
       window.clearTimeout(fetchTimer);
       window.removeEventListener('ncap-cases-synced', handleSynced);
       window.removeEventListener(LINE_CONTACTS_UPDATED_EVENT, handleLineContactsUpdated);
+      window.removeEventListener(LINE_GROUPS_UPDATED_EVENT, handleLineGroupsUpdated);
     };
   }, [isOpen, user?.uid]);
 
@@ -481,6 +570,7 @@ export const LineOaModal: React.FC<Props> = ({
     const effectiveOverdue = messageType === 'overdue_notice' ? true : isOverdue;
     const effectiveOverdueDays =
       messageType === 'overdue_notice' && overdueDays > 0 ? overdueDays : undefined;
+    const shouldHidePhone = targetMode === 'group' ? hideCustomerPhone : false;
     if (quoteDetails) {
       const base = caseRecord
         ? buildLineNotifyDetailsFromCase(caseRecord, {
@@ -491,6 +581,7 @@ export const LineOaModal: React.FC<Props> = ({
             rejectionReason: trimmedReason,
             rejectionOutcome: activeRejectionOutcome,
             ...quoteDetails,
+            hideCustomerPhone: shouldHidePhone,
             bikeModelCode: trimmedCode,
             bikeColor: trimmedColor,
           })
@@ -502,6 +593,7 @@ export const LineOaModal: React.FC<Props> = ({
             rejectionReason: trimmedReason,
             rejectionOutcome: activeRejectionOutcome,
             ...quoteDetails,
+            hideCustomerPhone: shouldHidePhone,
             bikeModelCode: trimmedCode,
             bikeColor: trimmedColor,
           };
@@ -515,6 +607,7 @@ export const LineOaModal: React.FC<Props> = ({
       overdueDays: effectiveOverdueDays,
       rejectionReason: trimmedReason,
       rejectionOutcome: activeRejectionOutcome,
+      hideCustomerPhone: shouldHidePhone,
       bikeModelCode: trimmedCode,
       bikeColor: trimmedColor,
     });
@@ -530,6 +623,8 @@ export const LineOaModal: React.FC<Props> = ({
     rejectionReason,
     rejectionOutcome,
     messageType,
+    targetMode,
+    hideCustomerPhone,
   ]);
 
   useEffect(() => {
@@ -626,6 +721,20 @@ export const LineOaModal: React.FC<Props> = ({
     () => filteredContacts.slice(0, visibleContactLimit),
     [filteredContacts, visibleContactLimit]
   );
+
+  const joinedGroups = useMemo(() => groups.filter((g) => g.isJoined), [groups]);
+
+  const filteredGroups = useMemo(() => {
+    const q = groupSearch.trim().toLowerCase();
+    if (!q) return groups;
+    return groups.filter(
+      (g) =>
+        (g.customAlias || '').toLowerCase().includes(q) ||
+        g.groupName.toLowerCase().includes(q) ||
+        g.groupId.toLowerCase().includes(q) ||
+        (g.lastMessageText || '').toLowerCase().includes(q)
+    );
+  }, [groups, groupSearch]);
 
   const handleCopyWebhook = async () => {
     try {
@@ -749,6 +858,106 @@ export const LineOaModal: React.FC<Props> = ({
     }
   };
 
+  const handleSelectWorkGroup = (group: LineOaGroupRecord) => {
+    triggerHaptic('success');
+    setGroupsError('');
+    setSelectedGroupTarget(group);
+    setTargetMode('group');
+    if (hasSendContext) {
+      const label = group.customAlias?.trim() || group.groupName;
+      onNotify(`✓ เลือกกลุ่ม "${label}" เป็นปลายทางแล้ว`);
+      setActiveTab('send');
+    }
+  };
+
+  const handleManualGroupLookupAndAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedId = manualGroupId.trim();
+    if (!cleanedId) return;
+    setIsLookingUpGroup(true);
+    setGroupsError('');
+    try {
+      const group = await lookupLineOaGroup(cleanedId, manualGroupAlias.trim() || undefined);
+      setGroups((prev) => [group, ...prev.filter((g) => g.groupId !== group.groupId)]);
+      setManualGroupId('');
+      setManualGroupAlias('');
+      setShowManualGroupLookup(false);
+      triggerHaptic('success');
+      if (hasSendContext) {
+        handleSelectWorkGroup(group);
+      } else {
+        onNotify(`✓ เพิ่มกลุ่มงาน "${group.customAlias || group.groupName}" เรียบร้อย`);
+      }
+    } catch (err) {
+      triggerHaptic('warning');
+      setGroupsError(
+        err instanceof Error ? err.message : 'ไม่สามารถดึงข้อมูลกลุ่ม LINE ด้วย Group ID นี้ได้'
+      );
+    } finally {
+      setIsLookingUpGroup(false);
+    }
+  };
+
+  const handleSaveGroupAlias = async (groupId: string) => {
+    if (isSavingAlias) return;
+    setIsSavingAlias(true);
+    setGroupsError('');
+    try {
+      const res = await updateLineOaGroupAlias(groupId, aliasDraft);
+      setGroups(res.groups);
+      if (selectedGroupTarget?.groupId === groupId) {
+        setSelectedGroupTarget(res.group);
+      }
+      setEditingAliasGroupId(null);
+      setAliasDraft('');
+      triggerHaptic('success');
+      onNotify(
+        res.group.customAlias
+          ? `✓ บันทึกชื่อเล่นกลุ่ม "${res.group.customAlias}" แล้ว`
+          : '✓ ล้างชื่อเล่นกลุ่มแล้ว (ใช้ชื่อกลุ่ม LINE เดิม)'
+      );
+    } catch (err) {
+      triggerHaptic('warning');
+      setGroupsError(err instanceof Error ? err.message : 'แก้ไขชื่อเล่นกลุ่มไม่สำเร็จ');
+    } finally {
+      setIsSavingAlias(false);
+    }
+  };
+
+  const handleRefreshGroupSummary = async (groupId: string) => {
+    if (refreshingGroupId) return;
+    setRefreshingGroupId(groupId);
+    setGroupsError('');
+    try {
+      const res = await refreshLineOaGroupSummary(groupId);
+      setGroups(res.groups);
+      if (selectedGroupTarget?.groupId === groupId) {
+        setSelectedGroupTarget(res.group);
+      }
+      triggerHaptic('light');
+      onNotify(`✓ อัปเดตข้อมูลกลุ่ม "${res.group.customAlias || res.group.groupName}" แล้ว`);
+    } catch (err) {
+      triggerHaptic('warning');
+      setGroupsError(err instanceof Error ? err.message : 'อัปเดตข้อมูลกลุ่มไม่สำเร็จ');
+    } finally {
+      setRefreshingGroupId(null);
+    }
+  };
+
+  const handleDeleteGroup = async (groupId: string, name: string) => {
+    try {
+      triggerHaptic('light');
+      const next = await deleteLineOaGroup(groupId);
+      setGroups(next);
+      if (selectedGroupTarget?.groupId === groupId) {
+        setSelectedGroupTarget(null);
+      }
+      onNotify(`ลบกลุ่ม "${name}" ออกจากรายการแคชแล้ว`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'ลบกลุ่มงานไม่สำเร็จ');
+    }
+  };
+
   const handleSelectScheduleSlot = (slotNo: number) => {
     const slot = scheduleSlots.find((s) => s.installmentNo === slotNo);
     setInstallmentNo(slotNo);
@@ -764,8 +973,12 @@ export const LineOaModal: React.FC<Props> = ({
   };
 
   const handleSendMessage = async () => {
-    if (!effectiveLineUserId) {
+    if (!effectiveTargetId) {
       setActiveTab('link');
+      return;
+    }
+    if (targetMode === 'group' && activeGroupRecord && !activeGroupRecord.isJoined) {
+      setSendError('บอท LINE OA ไม่อยู่ในกลุ่มนี้แล้ว กรุณาเชิญบอทกลับเข้ากลุ่มก่อนส่งข้อความ');
       return;
     }
     if (messageType === 'custom' && !customText.trim()) {
@@ -777,7 +990,8 @@ export const LineOaModal: React.FC<Props> = ({
     setSendError('');
     try {
       const res = await sendLineOaMessage({
-        lineUserId: effectiveLineUserId,
+        targetId: effectiveTargetId,
+        lineUserId: effectiveTargetId,
         messageType,
         customText: customText.trim() || undefined,
         sendAsFlex: messageType === 'custom' ? false : sendAsFlex,
@@ -805,14 +1019,26 @@ export const LineOaModal: React.FC<Props> = ({
             : 'แจ้งผลไม่ผ่านอนุมัติ'
           : messageType === 'delivery'
           ? 'แจ้งนัดรับรถ / งวดแรก'
+          : messageType === 'dv_request'
+          ? 'ขออนุมัติเคส DV'
           : 'ส่งข้อความทั่วไป';
 
-      if (caseRecord && (!selectedQuoteRecipient || selectedQuoteRecipient.userId === caseRecord.lineUserId)) {
+      // IMPORTANT: Only mark customer case notification when pushing 1:1 to that customer's linked lineUserId.
+      // Never overwrite or stamp customer case links when sending into internal work groups.
+      if (
+        targetMode === 'user' &&
+        caseRecord &&
+        (!selectedQuoteRecipient || selectedQuoteRecipient.userId === caseRecord.lineUserId)
+      ) {
         const updated = updateCaseLineNotified(caseRecord.id, summaryLabel);
         onCaseUpdated?.(updated);
       }
       triggerHaptic('success');
-      onNotify(`✓ ${summaryLabel} เข้า LINE "${effectiveLineDisplayName}" เรียบร้อย`);
+      onNotify(
+        targetMode === 'group'
+          ? `✓ ${summaryLabel} เข้ากลุ่ม "${effectiveTargetDisplayName}" เรียบร้อย`
+          : `✓ ${summaryLabel} เข้า LINE "${effectiveTargetDisplayName}" เรียบร้อย`
+      );
       onClose();
     } catch (err) {
       triggerHaptic('warning');
@@ -1077,43 +1303,67 @@ export const LineOaModal: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Linked / Selected LINE Recipient Banner */}
-          {hasSendContext && effectiveLineUserId && (
+          {/* Linked / Selected LINE Recipient or Group Banner */}
+          {hasSendContext && effectiveTargetId && (
             <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/75 dark:bg-emerald-950/35 p-3 flex items-center justify-between gap-3 flex-wrap">
               <div className="flex items-center gap-3 min-w-0">
-                {effectiveLinePictureUrl ? (
+                {effectiveTargetPictureUrl ? (
                   <img
-                    src={effectiveLinePictureUrl}
-                    alt={effectiveLineDisplayName}
+                    src={effectiveTargetPictureUrl}
+                    alt={effectiveTargetDisplayName}
                     loading="lazy"
                     decoding="async"
                     className="w-10 h-10 rounded-full object-cover border-2 border-[#06C755] shrink-0"
                   />
                 ) : (
                   <div className="w-10 h-10 rounded-full bg-[#06C755] text-white flex items-center justify-center font-black text-sm shrink-0">
-                    L
+                    {targetMode === 'group' ? <Users className="w-5 h-5" /> : 'L'}
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="text-xs font-black text-slate-900 dark:text-white min-w-0 truncate">
-                      {effectiveLineDisplayName}
+                      {effectiveTargetDisplayName}
                     </span>
-                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9.5px] font-bold shrink-0">
-                      {caseRecord?.lineUserId === effectiveLineUserId ? 'ผูกแล้ว' : 'ผู้รับที่เลือก'}
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md text-white text-[9.5px] font-bold shrink-0 ${
+                        targetMode === 'group' ? 'bg-sky-600' : 'bg-emerald-600'
+                      }`}
+                    >
+                      {targetMode === 'group'
+                        ? 'กลุ่มงาน'
+                        : caseRecord?.lineUserId === effectiveLineUserId
+                        ? 'ผูกแล้ว'
+                        : 'ผู้รับที่เลือก'}
                     </span>
                   </div>
-                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 font-mono truncate">
-                    ID: {maskLineUserId(effectiveLineUserId)}
-                    {caseRecord?.lineLastNotifiedAt && caseRecord?.lineUserId === effectiveLineUserId
-                      ? ` · ส่งล่าสุด ${formatRelativeThaiTime(caseRecord.lineLastNotifiedAt)}`
-                      : ''}
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                    {targetMode === 'group' && activeGroupRecord ? (
+                      <>
+                        {activeGroupRecord.customAlias && activeGroupRecord.groupName
+                          ? `${activeGroupRecord.groupName} · `
+                          : ''}
+                        {activeGroupRecord.isJoined ? 'อยู่ในกลุ่ม' : 'บอทไม่อยู่ในกลุ่ม'}
+                        {activeGroupRecord.memberCount !== undefined
+                          ? ` · ${activeGroupRecord.memberCount} คน`
+                          : ''}
+                      </>
+                    ) : (
+                      <span className="font-mono">
+                        ID: {maskLineUserId(effectiveLineUserId)}
+                        {caseRecord?.lineLastNotifiedAt && caseRecord?.lineUserId === effectiveLineUserId
+                          ? ` · ส่งล่าสุด ${formatRelativeThaiTime(caseRecord.lineLastNotifiedAt)}`
+                          : ''}
+                      </span>
+                    )}
                   </div>
-                  {caseRecord?.lineLastNotifySummary && caseRecord?.lineUserId === effectiveLineUserId && (
-                    <div className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 truncate">
-                      ล่าสุด: {caseRecord.lineLastNotifySummary}
-                    </div>
-                  )}
+                  {targetMode === 'user' &&
+                    caseRecord?.lineLastNotifySummary &&
+                    caseRecord?.lineUserId === effectiveLineUserId && (
+                      <div className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 truncate">
+                        ล่าสุด: {caseRecord.lineLastNotifySummary}
+                      </div>
+                    )}
                 </div>
               </div>
 
@@ -1139,17 +1389,33 @@ export const LineOaModal: React.FC<Props> = ({
                   }}
                   className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold text-[11px] cursor-pointer"
                 >
-                  เปลี่ยนผู้ติดต่อ
+                  {targetMode === 'group' ? 'เปลี่ยนกลุ่ม' : 'เปลี่ยนผู้ติดต่อ'}
                 </button>
-                <button
-                  type="button"
-                  onClick={handleUnlinkCase}
-                  className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/70 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
-                  title={caseRecord ? 'ยกเลิกการผูก LINE OA กับเคสนี้' : 'ล้างผู้รับที่เลือก'}
-                >
-                  <Unlink className="w-3 h-3" />
-                  <span>{caseRecord ? 'ยกเลิกผูก' : 'ล้าง'}</span>
-                </button>
+                {targetMode === 'group' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setSelectedGroupTarget(null);
+                      setActiveTab('link');
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/70 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    title="ล้างกลุ่มที่เลือก"
+                  >
+                    <Unlink className="w-3 h-3" />
+                    <span>ล้าง</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleUnlinkCase}
+                    className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/70 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    title={caseRecord ? 'ยกเลิกการผูก LINE OA กับเคสนี้' : 'ล้างผู้รับที่เลือก'}
+                  >
+                    <Unlink className="w-3 h-3" />
+                    <span>{caseRecord ? 'ยกเลิกผูก' : 'ล้าง'}</span>
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -1163,7 +1429,7 @@ export const LineOaModal: React.FC<Props> = ({
                   triggerHaptic('light');
                   setActiveTab('link');
                 }}
-                className={`py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                   activeTab === 'link'
                     ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-xs'
                     : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -1171,7 +1437,9 @@ export const LineOaModal: React.FC<Props> = ({
               >
                 <Link2 className="w-3.5 h-3.5" />
                 <span>
-                  {caseRecord
+                  {targetMode === 'group'
+                    ? `เลือกกลุ่มงาน (${joinedGroups.length})`
+                    : caseRecord
                     ? `เลือก/ผูกบัญชี LINE (${unlinkedContacts.length})`
                     : `เลือกผู้รับ LINE (${unlinkedContacts.length})`}
                 </span>
@@ -1182,7 +1450,7 @@ export const LineOaModal: React.FC<Props> = ({
                   triggerHaptic('light');
                   setActiveTab('send');
                 }}
-                className={`py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                   activeTab === 'send'
                     ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-xs'
                     : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -1194,9 +1462,340 @@ export const LineOaModal: React.FC<Props> = ({
             </div>
           )}
 
-          {/* TAB 1: LINK / CONTACTS LIST */}
+          {/* TAB 1: LINK / CONTACTS & WORK GROUPS LIST */}
           {(!hasSendContext || activeTab === 'link') && (
             <div className="space-y-3">
+              {/* Top Audience Switcher: 1:1 Customers vs Work Groups */}
+              <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setTargetMode('user');
+                  }}
+                  className={`min-h-[44px] py-2 px-2.5 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer tabular-nums ${
+                    targetMode === 'user'
+                      ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>ลูกค้า 1:1 ({allHubContacts.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setTargetMode('group');
+                  }}
+                  className={`min-h-[44px] py-2 px-2.5 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer tabular-nums ${
+                    targetMode === 'group'
+                      ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5 shrink-0" />
+                  <span>กลุ่มงาน ({groups.length})</span>
+                </button>
+              </div>
+
+              {targetMode === 'group' ? (
+                <div className="space-y-3">
+                  {/* Group Search & Refresh */}
+                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                    <div className="relative flex-1 min-w-[180px]">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={groupSearch}
+                        onChange={(e) => setGroupSearch(e.target.value)}
+                        placeholder="ค้นหาชื่อกลุ่มงาน, ชื่อเล่น หรือ Group ID..."
+                        className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-sky-500"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isLoadingGroups}
+                      onClick={() => {
+                        triggerHaptic('light');
+                        void loadServerData();
+                      }}
+                      className="min-h-[44px] px-3 py-2 rounded-xl bg-white hover:bg-sky-50 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${isLoadingGroups ? 'animate-spin text-sky-600' : ''}`}
+                      />
+                      <span>รีเฟรช</span>
+                    </button>
+                  </div>
+
+                  {groupsError && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{groupsError}</span>
+                    </div>
+                  )}
+
+                  {!user ? (
+                    <div className="p-6 text-center rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
+                      กรุณาเข้าสู่ระบบ Google ด้านบนเพื่อดูรายชื่อกลุ่มงาน LINE OA
+                    </div>
+                  ) : isLoadingGroups && groups.length === 0 ? (
+                    <div className="p-6 text-center rounded-2xl border border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                      กำลังโหลดรายชื่อกลุ่มงานจาก Webhook...
+                    </div>
+                  ) : filteredGroups.length === 0 ? (
+                    groups.length === 0 ? (
+                      <div className="p-4 rounded-2xl border border-sky-200/80 dark:border-sky-800/70 bg-sky-50/65 dark:bg-sky-950/30 space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h4 className="text-xs font-extrabold text-slate-900 dark:text-white">
+                              วิธีเชื่อมบอท LINE OA เข้ากลุ่มงานเฉพาะ (3 ขั้นตอน)
+                            </h4>
+                            <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                              ระบบแยกกลุ่มงานทีมงาน/ดีลเลอร์ออกจากรายชื่อลูกค้า 1:1 โดยอัตโนมัติ
+                            </p>
+                          </div>
+                        </div>
+                        <ol className="list-decimal list-inside space-y-1.5 text-[11px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                          <li>
+                            เข้า <strong>LINE Official Account Manager &gt; ตั้งค่า &gt; ตั้งค่าการตอบกลับ</strong> แล้วเปิดสิทธิ์{' '}
+                            <strong>&ldquo;อนุญาตให้บัญชีเข้าร่วมกลุ่มได้&rdquo;</strong>
+                          </li>
+                          <li>
+                            เชิญบอท LINE OA เข้ากลุ่มไลน์ทีมงาน (เช่น กลุ่มอนุมัติ DV / กลุ่มดีลเลอร์) แล้วลองพิมพ์ข้อความในกลุ่ม 1 ครั้ง
+                          </li>
+                          <li>
+                            กดปุ่ม <strong>รีเฟรช</strong> ด้านบน — กลุ่มจะปรากฏที่นี่อัตโนมัติพร้อมตั้งชื่อเล่นและส่งการ์ดเข้ากลุ่มได้ทันที
+                          </li>
+                        </ol>
+                        <div className="flex items-center justify-end gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={handleCopyWebhook}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-700 text-sky-700 dark:text-sky-300 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            {copiedWebhook ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                            <span>{copiedWebhook ? 'คัดลอก Webhook URL แล้ว' : 'คัดลอก Webhook URL'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-5 text-center rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
+                        ไม่พบกลุ่มงานที่ตรงกับคำค้นหา
+                      </div>
+                    )
+                  ) : (
+                    <div className="space-y-2 max-h-72 overflow-y-auto overscroll-contain pr-1 [contain:layout_style]">
+                      {filteredGroups.map((g) => {
+                        const isChosen = activeGroupRecord?.groupId === g.groupId;
+                        const displayTitle = g.customAlias?.trim() || g.groupName;
+                        const isEditingThis = editingAliasGroupId === g.groupId;
+                        const metaParts = [
+                          g.customAlias?.trim() ? g.groupName : '',
+                          g.isJoined ? 'อยู่ในกลุ่ม' : 'บอทไม่อยู่ในกลุ่ม',
+                          g.memberCount !== undefined ? `${g.memberCount} คน` : '',
+                          g.lastInteractionAt > 0 ? formatRelativeThaiTime(g.lastInteractionAt) : '',
+                        ].filter(Boolean);
+
+                        return (
+                          <div
+                            key={g.groupId}
+                            className={`p-2.5 rounded-2xl border space-y-2 transition-colors ${
+                              isChosen
+                                ? 'bg-sky-50/80 dark:bg-sky-950/35 border-sky-300 dark:border-sky-700/80'
+                                : 'bg-white dark:bg-slate-800/70 border-slate-200/90 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-700'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2.5">
+                              <div
+                                onClick={
+                                  hasSendContext && g.isJoined && !isEditingThis
+                                    ? () => handleSelectWorkGroup(g)
+                                    : undefined
+                                }
+                                className={`flex items-center gap-2.5 min-w-0 flex-1 ${
+                                  hasSendContext && g.isJoined && !isEditingThis ? 'cursor-pointer' : ''
+                                }`}
+                              >
+                                {g.pictureUrl ? (
+                                  <img
+                                    src={g.pictureUrl}
+                                    alt={displayTitle}
+                                    loading="lazy"
+                                    decoding="async"
+                                    className="w-10 h-10 rounded-full object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-10 h-10 rounded-full bg-sky-100 dark:bg-sky-900/60 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
+                                    <Users className="w-5 h-5" />
+                                  </div>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                                    {displayTitle}
+                                  </div>
+                                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                                    {metaParts.join(' · ')}
+                                  </div>
+                                  {g.lastMessageText && (
+                                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                                      {g.lastMessageText}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                {hasSendContext && (
+                                  <button
+                                    type="button"
+                                    disabled={!g.isJoined}
+                                    onClick={() => handleSelectWorkGroup(g)}
+                                    className={`min-h-[36px] px-2.5 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 ${
+                                      isChosen
+                                        ? 'bg-sky-600 hover:bg-sky-700 text-white'
+                                        : 'bg-[#06C755] hover:bg-emerald-600 text-white shadow-2xs'
+                                    }`}
+                                  >
+                                    {isChosen ? (
+                                      <>
+                                        <Check className="w-3 h-3" />
+                                        <span>เลือกแล้ว · ส่งเลย</span>
+                                      </>
+                                    ) : (
+                                      <span>เลือกกลุ่มนี้</span>
+                                    )}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isEditingThis) {
+                                      setEditingAliasGroupId(null);
+                                      setAliasDraft('');
+                                    } else {
+                                      setEditingAliasGroupId(g.groupId);
+                                      setAliasDraft(g.customAlias || g.groupName);
+                                    }
+                                  }}
+                                  className="p-2 rounded-xl text-slate-400 hover:text-sky-600 hover:bg-sky-50 dark:hover:bg-sky-950/50 cursor-pointer transition-colors"
+                                  title="ตั้ง/แก้ไขชื่อเล่นกลุ่ม"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                {g.sourceType === 'group' && (
+                                  <button
+                                    type="button"
+                                    disabled={refreshingGroupId === g.groupId}
+                                    onClick={() => void handleRefreshGroupSummary(g.groupId)}
+                                    className="p-2 rounded-xl text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 cursor-pointer transition-colors disabled:opacity-50"
+                                    title="อัปเดตชื่อกลุ่มและจำนวนสมาชิกจาก LINE"
+                                  >
+                                    <RefreshCw
+                                      className={`w-3.5 h-3.5 ${
+                                        refreshingGroupId === g.groupId ? 'animate-spin text-emerald-600' : ''
+                                      }`}
+                                    />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteGroup(g.groupId, displayTitle)}
+                                  className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer transition-colors"
+                                  title="ลบกลุ่มงานนี้ออกจากรายการ"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {isEditingThis && (
+                              <div className="flex items-center gap-1.5 pt-1.5 border-t border-slate-200/70 dark:border-slate-700/70">
+                                <input
+                                  type="text"
+                                  value={aliasDraft}
+                                  onChange={(e) => setAliasDraft(e.target.value)}
+                                  placeholder="ตั้งชื่อเล่นกลุ่ม (เว้นว่างเพื่อใช้ชื่อ LINE เดิม)"
+                                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white outline-none focus:border-sky-500"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={isSavingAlias}
+                                  onClick={() => void handleSaveGroupAlias(g.groupId)}
+                                  className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                >
+                                  {isSavingAlias ? 'บันทึก...' : 'บันทึก'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingAliasGroupId(null);
+                                    setAliasDraft('');
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-200 text-[11px] font-bold cursor-pointer"
+                                >
+                                  ยกเลิก
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Collapsible Manual Group ID Input */}
+                  <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowManualGroupLookup((v) => !v)}
+                      className="w-full px-3 py-2 flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer hover:bg-slate-100/60 dark:hover:bg-slate-800/50"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                        <span>เพิ่มกลุ่มด้วย Group ID (C... / R...) ด้วยตนเอง</span>
+                      </span>
+                      {showManualGroupLookup ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                    {showManualGroupLookup && (
+                      <form
+                        onSubmit={handleManualGroupLookupAndAdd}
+                        className="p-3 pt-1.5 space-y-2 border-t border-slate-200/70 dark:border-slate-700/70"
+                      >
+                        <input
+                          type="text"
+                          value={manualGroupId}
+                          onChange={(e) => setManualGroupId(e.target.value)}
+                          placeholder="กรอก Group ID (เช่น C1234567890abcdef1234567890abcdef)"
+                          className="w-full px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[11px] text-slate-900 dark:text-white outline-none focus:border-sky-500"
+                        />
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={manualGroupAlias}
+                            onChange={(e) => setManualGroupAlias(e.target.value)}
+                            placeholder="ชื่อเล่นกลุ่ม (ไม่บังคับ เช่น ทีมอนุมัติ DV)"
+                            className="flex-1 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-900 dark:text-white outline-none focus:border-sky-500"
+                          />
+                          <button
+                            type="submit"
+                            disabled={!user || isLookingUpGroup || !manualGroupId.trim()}
+                            className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white font-bold text-[11px] cursor-pointer shrink-0"
+                          >
+                            {isLookingUpGroup ? 'กำลังดึง...' : 'เพิ่มกลุ่ม'}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <>
               {/* Search & Refresh Row */}
               <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                 <div className="relative flex-1 min-w-[180px]">
@@ -1541,29 +2140,128 @@ export const LineOaModal: React.FC<Props> = ({
                   </form>
                 )}
               </div>
+                </>
+              )}
             </div>
           )}
 
           {/* TAB 2: COMPOSE & SEND MESSAGE */}
           {hasSendContext && activeTab === 'send' && (
             <div className="space-y-3.5">
-              {!effectiveLineUserId ? (
+              {/* Destination Toggle at Send Time */}
+              <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setTargetMode('user');
+                    setSendError('');
+                  }}
+                  className={`min-h-[44px] py-2 px-2.5 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    targetMode === 'user'
+                      ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>ส่งให้ลูกค้า 1:1</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setTargetMode('group');
+                    setSendError('');
+                    if (!selectedGroupTarget && joinedGroups.length === 1) {
+                      setSelectedGroupTarget(joinedGroups[0]);
+                    }
+                  }}
+                  className={`min-h-[44px] py-2 px-2.5 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer tabular-nums ${
+                    targetMode === 'group'
+                      ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5 shrink-0" />
+                  <span>ส่งเข้ากลุ่มงาน ({joinedGroups.length})</span>
+                </button>
+              </div>
+
+              {/* Group quick selector / PDPA guard when sending to a work group */}
+              {targetMode === 'group' && (
+                <div className="p-3 rounded-2xl bg-sky-50/75 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-extrabold text-sky-900 dark:text-sky-200">
+                      กลุ่มงานปลายทาง
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('link')}
+                      className="text-[11px] font-bold text-sky-700 dark:text-sky-300 hover:underline cursor-pointer"
+                    >
+                      จัดการ / ค้นหากลุ่ม
+                    </button>
+                  </div>
+                  {joinedGroups.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {joinedGroups.slice(0, 8).map((g) => {
+                        const isPicked = activeGroupRecord?.groupId === g.groupId;
+                        return (
+                          <button
+                            key={g.groupId}
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('light');
+                              setSelectedGroupTarget(g);
+                              setSendError('');
+                            }}
+                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                              isPicked
+                                ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
+                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-sky-200 dark:border-sky-800/70 hover:bg-sky-100/70'
+                            }`}
+                          >
+                            {g.customAlias?.trim() || g.groupName}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+
+                  <label className="flex items-center gap-2 pt-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={hideCustomerPhone}
+                      onChange={(e) => setHideCustomerPhone(e.target.checked)}
+                      className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                    />
+                    <Shield className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <span>ซ่อนเบอร์โทรลูกค้าก่อนส่งเข้ากลุ่ม (PDPA)</span>
+                  </label>
+                </div>
+              )}
+
+              {!effectiveTargetId ? (
                 <div className="p-5 rounded-2xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/35 text-center space-y-2.5">
                   <p className="text-xs font-extrabold text-amber-900 dark:text-amber-200">
-                    {caseRecord
+                    {targetMode === 'group'
+                      ? 'ยังไม่ได้เลือกกลุ่มงาน LINE OA ปลายทาง'
+                      : caseRecord
                       ? 'เคสนี้ยังไม่ได้ผูกบัญชี LINE OA ของลูกค้า'
                       : 'กรุณาเลือกลูกค้า LINE OA ที่ต้องการส่งสรุปค่างวด'}
                   </p>
                   <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
-                    กรุณาเลือกผู้ติดต่อ LINE OA ของลูกค้าก่อน จึงจะสามารถส่งข้อความเข้า LINE OA ได้
+                    {targetMode === 'group'
+                      ? 'กรุณาเชิญบอทเข้ากลุ่มงาน หรือเลือกกลุ่มจากแท็บ "กลุ่มงาน" ก่อนส่งข้อความ'
+                      : 'กรุณาเลือกผู้ติดต่อ LINE OA ของลูกค้าก่อน จึงจะสามารถส่งข้อความเข้า LINE OA ได้'}
                   </p>
                   <button
                     type="button"
                     onClick={() => setActiveTab('link')}
                     className="px-4 py-2 rounded-xl bg-[#06C755] hover:bg-emerald-600 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
                   >
-                    <Link2 className="w-3.5 h-3.5" />
-                    <span>ไปเลือกบัญชี LINE OA</span>
+                    {targetMode === 'group' ? <Users className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+                    <span>{targetMode === 'group' ? 'ไปเลือกกลุ่มงาน LINE OA' : 'ไปเลือกบัญชี LINE OA'}</span>
                   </button>
                 </div>
               ) : (
@@ -1587,6 +2285,9 @@ export const LineOaModal: React.FC<Props> = ({
                               { id: 'rejection', label: 'แจ้งผลไม่ผ่าน' },
                               { id: 'delivery', label: 'แจ้งนัดรับรถ/งวดแรก' },
                               { id: 'overdue_notice', label: 'แจ้งเกินกำหนดชำระ' },
+                              ...(currentDetails.dvTopics?.length || messageType === 'dv_request'
+                                ? [{ id: 'dv_request', label: 'ขออนุมัติเคส DV' }]
+                                : []),
                             ]) as { id: LineNotifyType; label: string }[]
                       ).map((opt) => (
                         <button
@@ -2494,6 +3195,140 @@ export const LineOaModal: React.FC<Props> = ({
                             );
                           }
 
+                          if (messageType === 'dv_request') {
+                            const dvTopics = currentDetails.dvTopics || [];
+                            const dvNcb = currentDetails.dvNcb?.trim() || 'Normal';
+                            const dvOccupation = currentDetails.dvOccupation?.trim() || '-';
+                            const dvIncome = currentDetails.dvIncome?.trim() || '-';
+                            const dvFinancialDocs = currentDetails.dvFinancialDocs?.trim() || '-';
+                            const dvDownText =
+                              currentDetails.dvDownPaymentText?.trim() ||
+                              (currentDetails.downAmount !== undefined
+                                ? `${Math.round(currentDetails.downAmount).toLocaleString('th-TH')} บาท`
+                                : '-');
+                            const dvRemark = currentDetails.dvRemark?.trim() || '';
+                            const dvCk =
+                              currentDetails.dvCk?.trim() || currentDetails.officerName?.trim() || '-';
+                            const dvYodRate = currentDetails.dvYodRate?.trim() || '-';
+                            const shownPhone =
+                              currentDetails.hideCustomerPhone ? '' : currentDetails.customerPhone?.trim() || '';
+
+                            return (
+                              <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-sm bg-white text-xs">
+                                <div className="p-4 bg-[#047857] text-white">
+                                  <div className="text-[10px] font-bold text-[#D1FAE5]">
+                                    NEXT CAPITAL · ขออนุมัติเคส DV
+                                  </div>
+                                  <div className="text-[15px] font-bold text-white mt-1 leading-snug">
+                                    คุณ{customerName}
+                                  </div>
+                                  <div className="text-[11px] text-[#A7F3D0] mt-0.5">
+                                    {bikeModel}
+                                    {bikeColor ? ` สี${bikeColor}` : ''}
+                                    {bikeModelCode ? ` (${bikeModelCode})` : ''}
+                                  </div>
+                                </div>
+
+                                <div className="p-4 bg-white space-y-2.5 text-xs tabular-nums">
+                                  <div className="rounded-xl p-2.5 bg-[#ECFDF5] border border-[#A7F3D0] space-y-1">
+                                    <span className="text-[10px] font-bold text-[#047857] block">
+                                      หัวข้อขออนุมัติ DV
+                                    </span>
+                                    {dvTopics.length > 0 ? (
+                                      dvTopics.map((t, i) => (
+                                        <div key={i} className="text-xs font-bold text-[#065F46]">
+                                          {dvTopics.length > 1 ? `${i + 1}. ` : ''}
+                                          {t}
+                                        </div>
+                                      ))
+                                    ) : (
+                                      <div className="text-xs text-[#065F46]">-</div>
+                                    )}
+                                  </div>
+
+                                  <div className="space-y-1.5">
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">ลูกค้า</span>
+                                      <span className="font-bold text-[#0F172A] text-right">
+                                        คุณ{customerName}
+                                      </span>
+                                    </div>
+                                    {shownPhone && (
+                                      <div className="flex items-baseline justify-between gap-3">
+                                        <span className="text-[#64748B] shrink-0">เบอร์โทร</span>
+                                        <span className="text-[#334155] text-right">{shownPhone}</span>
+                                      </div>
+                                    )}
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">NCB</span>
+                                      <span className="font-bold text-[#0369A1] text-right">{dvNcb}</span>
+                                    </div>
+                                    {currentDetails.dealerName && (
+                                      <div className="flex items-baseline justify-between gap-3">
+                                        <span className="text-[#64748B] shrink-0">Dealer</span>
+                                        <span className="text-[#334155] text-right">
+                                          {currentDetails.dealerName}
+                                        </span>
+                                      </div>
+                                    )}
+                                    <div className="border-t border-slate-100 pt-1.5 flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">เงินดาวน์</span>
+                                      <span className="font-bold text-[#047857] text-right">
+                                        {dvDownText}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">อาชีพ</span>
+                                      <span className="text-[#1E293B] text-right">{dvOccupation}</span>
+                                    </div>
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">รายได้</span>
+                                      <span className="font-bold text-[#0F172A] text-right">{dvIncome}</span>
+                                    </div>
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">เอกสารการเงิน</span>
+                                      <span className="text-[#1E293B] text-right">{dvFinancialDocs}</span>
+                                    </div>
+                                  </div>
+
+                                  {dvRemark && (
+                                    <div className="rounded-xl p-2.5 bg-[#FFFBEB] border border-[#FDE68A] space-y-0.5">
+                                      <span className="text-[10px] font-bold text-[#B45309] block">
+                                        หมายเหตุ
+                                      </span>
+                                      <p className="text-xs text-[#78350F] whitespace-pre-wrap">
+                                        {dvRemark}
+                                      </p>
+                                    </div>
+                                  )}
+
+                                  <div className="border-t border-slate-100 pt-1.5 space-y-1">
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">CK</span>
+                                      <span className="font-bold text-[#0F172A] text-right">{dvCk}</span>
+                                    </div>
+                                    <div className="flex items-baseline justify-between gap-3">
+                                      <span className="text-[#64748B] shrink-0">YOD1-9%</span>
+                                      <span className="font-bold text-[#B45309] text-right">
+                                        {dvYodRate}
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  {trimmedNote && (
+                                    <div className="pt-2 border-t border-slate-200 text-xs text-[#334155] leading-relaxed whitespace-pre-wrap">
+                                      {trimmedNote}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="px-3 py-3 text-center text-[10.5px] font-bold bg-[#ECFDF5] text-[#065F46]">
+                                  ผู้ตรวจสอบ (CK): {dvCk}
+                                </div>
+                              </div>
+                            );
+                          }
+
                           // installment_quote (default)
                           const vehiclePriceNum = Number(currentDetails.vehiclePrice || 0);
                           const downNum = Number(currentDetails.downAmount || 0);
@@ -2691,7 +3526,7 @@ export const LineOaModal: React.FC<Props> = ({
           >
             ปิด
           </button>
-          {hasSendContext && !isAdminBlocked && activeTab === 'send' && effectiveLineUserId && (
+          {hasSendContext && !isAdminBlocked && activeTab === 'send' && effectiveTargetId && (
             <button
               type="button"
               disabled={!user || isAdminBlocked || isSending || !status?.hasToken}
@@ -2706,7 +3541,7 @@ export const LineOaModal: React.FC<Props> = ({
               ) : (
                 <>
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>ส่งเข้า LINE OA ทันที</span>
+                  <span>{targetMode === 'group' ? 'ส่งเข้ากลุ่ม LINE OA ทันที' : 'ส่งเข้า LINE OA ทันที'}</span>
                 </>
               )}
             </button>

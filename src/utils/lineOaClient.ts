@@ -9,16 +9,29 @@ import {
 } from './savedCasesStorage';
 import {
   areLineContactListsEqual,
+  areLineGroupListsEqual,
+  emitLineGroupsUpdated,
   getLocalDeletedLineContacts,
+  getLocalDeletedLineGroups,
   getLocalLineContacts,
+  getLocalLineGroups,
+  isValidLineGroupOrRoomId,
+  isValidLineTargetId,
   LineDeletedMap,
   markLocalLineContactDeleted,
+  markLocalLineGroupDeleted,
+  mergeDeletedGroupMaps,
   mergeDeletedMaps,
   mergeLineContactLists,
+  mergeLineGroupLists,
   persistLocalDeletedLineContacts,
+  persistLocalDeletedLineGroups,
   persistLocalLineContacts,
+  persistLocalLineGroups,
 } from './lineContactsStorage';
-import { syncLineContactsWithRtdb } from './cloudSync';
+import { syncLineContactsWithRtdb, syncLineGroupsWithRtdb } from './cloudSync';
+
+export { isValidLineGroupOrRoomId, isValidLineTargetId };
 
 export type LineNotifyType =
   | 'payment_reminder'
@@ -27,6 +40,9 @@ export type LineNotifyType =
   | 'rejection'
   | 'delivery'
   | 'installment_quote'
+  | 'dv_request'
+  | 'daily_report'
+  | 'period_closing'
   | 'custom';
 
 export type LineDocumentType = 'approval_cert' | 'quotation' | 'insurance';
@@ -56,9 +72,24 @@ export interface LineOaContactRecord {
   isFollowing: boolean;
 }
 
+export interface LineOaGroupRecord {
+  groupId: string;
+  sourceType: 'group' | 'room';
+  groupName: string;
+  customAlias?: string;
+  pictureUrl?: string;
+  lastEventType: 'join' | 'leave' | 'message' | 'manual';
+  lastMessageText?: string;
+  lastInteractionAt: number;
+  isJoined: boolean;
+  memberCount?: number;
+  summarySyncedAt?: number;
+}
+
 export interface LineNotifyDetails {
   customerName?: string;
   customerPhone?: string;
+  hideCustomerPhone?: boolean;
   bikeModel?: string;
   bikeModelCode?: string;
   bikeColor?: string;
@@ -98,6 +129,28 @@ export interface LineNotifyDetails {
   insuranceYears?: number;
   rejectionReason?: string;
   rejectionOutcome?: 'pending' | 'rejected';
+  dvTopics?: string[];
+  dvNcb?: string;
+  dvOccupation?: string;
+  dvIncome?: string;
+  dvFinancialDocs?: string;
+  dvDownPaymentText?: string;
+  dvRemark?: string;
+  dvCk?: string;
+  dvYodRate?: string;
+  dailyReportDateText?: string;
+  dailyTotalCases?: number;
+  dailyDealers?: Array<{
+    dealerName: string;
+    subtotal?: number;
+    finances: Array<{ name: string; count: string }>;
+  }>;
+  closingPeriodLabel?: string;
+  closingOfficerTag?: string;
+  closingApproveCount?: number;
+  closingDeliveredCount?: number;
+  closingPendingCount?: number;
+  closingPendingNames?: string[];
 }
 
 export interface RejectionReasonPreset {
@@ -403,6 +456,84 @@ export function buildDefaultLineMessageText(
     return `แจ้งข้อมูลสัญญาและกำหนดชำระงวดแรก คุณ${name} (${bike}${colorPart}${codePart}) เริ่มชำระงวดแรกวันที่ ${firstDue} ค่างวดเดือนละ ${monthly} บาท (${totalTerms} งวด) ขอบคุณที่ไว้วางใจ Next Capital ครับ`;
   }
 
+  if (messageType === 'dv_request') {
+    const dvTopicsList = Array.isArray(details.dvTopics)
+      ? details.dvTopics.map((t) => t.trim()).filter(Boolean)
+      : [];
+    const dvTopicsBlock =
+      dvTopicsList.length <= 1
+        ? `📌 หัวข้อ : ${dvTopicsList[0] || '-'}`
+        : ['📌 หัวข้อ :', ...dvTopicsList.map((t) => `  • ${t}`)].join('\n');
+    const dvDownText =
+      details.dvDownPaymentText?.trim() ||
+      (details.downAmount !== undefined
+        ? `${Math.round(details.downAmount).toLocaleString('th-TH')} บาท`
+        : '-');
+    const dvRemarkText = details.dvRemark?.trim() || '';
+    return [
+      '📋 ขออนุมัติเคส DV',
+      '━━━━━━━━━━━━━━━━━━━━',
+      `👤 ชื่อลูกค้า : ${name}`,
+      `🛡️ NCB : ${details.dvNcb?.trim() || 'Normal'}`,
+      `🏪 Dealer : ${details.dealerName?.trim() || '-'}`,
+      dvTopicsBlock,
+      '──────────────',
+      '🏍️ ข้อมูลรถ & เงินดาวน์',
+      `• รุ่นรถ : ${bike}`,
+      `• รหัสรุ่นรถ : ${modelCode || '-'}`,
+      `• สีรถ : ${bikeColor || '-'}`,
+      `• เงินดาวน์ : ${dvDownText}`,
+      '──────────────',
+      '💼 ข้อมูลอาชีพ & การเงิน',
+      `• อาชีพ : ${details.dvOccupation?.trim() || '-'}`,
+      `• รายได้ : ${details.dvIncome?.trim() || '-'}`,
+      `• เอกสารการเงิน : ${details.dvFinancialDocs?.trim() || '-'}`,
+      '──────────────',
+      dvRemarkText
+        ? dvRemarkText.includes('\n')
+          ? `📝 หมายเหตุ :\n${dvRemarkText}`
+          : `📝 หมายเหตุ : ${dvRemarkText}`
+        : '📝 หมายเหตุ : -',
+      '━━━━━━━━━━━━━━━━━━━━',
+      `👨‍💼 CK : ${details.dvCk?.trim() || details.officerName?.trim() || '-'}`,
+      `📊 YOD1-9% : ${details.dvYodRate?.trim() || '-'}`,
+    ].join('\n');
+  }
+
+  if (messageType === 'daily_report') {
+    const dealers = Array.isArray(details.dailyDealers) ? details.dailyDealers : [];
+    const totalCases =
+      typeof details.dailyTotalCases === 'number' && Number.isFinite(details.dailyTotalCases)
+        ? Math.max(0, Math.round(details.dailyTotalCases))
+        : dealers.reduce((sum, d) => sum + (d.subtotal || 0), 0);
+    return [
+      `📊 รายงานประจำวันยอดเคสไฟแนนซ์ (${details.dailyReportDateText?.trim() || '-'})`,
+      ...(details.officerName?.trim() ? [`👤 ผู้รายงาน: ${details.officerName.trim()}`] : []),
+      '────────────────────',
+      ...dealers.flatMap((d) => [
+        `📍 ${d.dealerName} (รวม ${d.subtotal ?? 0} เคส)`,
+        ...d.finances.map((f) => `• ${f.name} = ${f.count}`),
+      ]),
+      `📊 รวมทั้งหมด: ${totalCases} เคส`,
+    ].join('\n');
+  }
+
+  if (messageType === 'period_closing') {
+    const pendingNames = Array.isArray(details.closingPendingNames)
+      ? details.closingPendingNames.map((n) => n.trim()).filter(Boolean)
+      : [];
+    return [
+      `📊 สรุปปิดยอด ${details.closingPeriodLabel?.trim() || '-'}`,
+      `👨‍💼 เจ้าหน้าที่: ${details.closingOfficerTag?.trim() || details.officerName?.trim() || '-'}`,
+      `✅ Approve: ${details.closingApproveCount ?? 0} เคส`,
+      `🏍️ รับรถแล้ว: ${details.closingDeliveredCount ?? 0} คัน`,
+      `⏳ ยกยอด: ${details.closingPendingCount ?? pendingNames.length} คัน`,
+      ...(pendingNames.length > 0
+        ? [`📋 รายชื่อยกยอด (${pendingNames.length} ราย):`, ...pendingNames.map((n, i) => `${i + 1}. ${n}`)]
+        : ['🎉 รับรถครบแล้ว ไม่มีเคสยกยอด']),
+    ].join('\n');
+  }
+
   return `สวัสดีคุณ${name} ติดต่อจากเจ้าหน้าที่ดูแลสินเชื่อ Next Capital เรื่องรถจักรยานยนต์ ${bike}${colorPart}${codePart} ครับ`;
 }
 
@@ -646,19 +777,238 @@ export async function deleteLineOaContact(lineUserId: string): Promise<LineOaCon
   return merged;
 }
 
+async function pushGroupsToServerCache(
+  headers: Record<string, string>,
+  groups: LineOaGroupRecord[],
+  deletedIds: LineDeletedMap
+): Promise<LineOaGroupRecord[] | null> {
+  try {
+    const res = await fetch('/api/line/groups/sync', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ groups, deletedIds }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      ok?: boolean;
+      groups?: LineOaGroupRecord[];
+    };
+    return data.ok && Array.isArray(data.groups) ? data.groups : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchLineOaGroups(): Promise<LineOaGroupRecord[]> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/line/groups', {
+    method: 'GET',
+    headers,
+  });
+  const data = (await res.json()) as {
+    ok?: boolean;
+    groups?: LineOaGroupRecord[];
+    deletedIds?: LineDeletedMap;
+    error?: string;
+  };
+  if (!res.ok || !data.ok) {
+    throw new Error(data?.error || 'ไม่สามารถโหลดรายชื่อกลุ่มงาน LINE OA ได้');
+  }
+
+  const serverGroups = Array.isArray(data.groups) ? data.groups : [];
+  const serverDeleted = data.deletedIds || {};
+  const currentUser = auth.currentUser;
+
+  let mergedGroups: LineOaGroupRecord[];
+  let mergedDeleted: LineDeletedMap;
+
+  if (currentUser && currentUser.emailVerified) {
+    const rtdbSynced = await syncLineGroupsWithRtdb(currentUser, serverGroups, serverDeleted);
+    mergedGroups = rtdbSynced.groups;
+    mergedDeleted = rtdbSynced.deletedMap;
+  } else {
+    mergedDeleted = mergeDeletedGroupMaps(getLocalDeletedLineGroups(), serverDeleted);
+    mergedGroups = mergeLineGroupLists([getLocalLineGroups(), serverGroups], mergedDeleted);
+    persistLocalDeletedLineGroups(mergedDeleted);
+    persistLocalLineGroups(mergedGroups);
+    emitLineGroupsUpdated(mergedGroups);
+  }
+
+  const serverNeedsHydration =
+    !areLineGroupListsEqual(serverGroups, mergedGroups) ||
+    Object.keys(mergedDeleted).some((gid) => (serverDeleted[gid] || 0) < mergedDeleted[gid]);
+
+  if (serverNeedsHydration && (mergedGroups.length > 0 || Object.keys(mergedDeleted).length > 0)) {
+    const syncedBack = await pushGroupsToServerCache(headers, mergedGroups, mergedDeleted);
+    if (syncedBack && syncedBack.length > 0) {
+      mergedGroups = syncedBack;
+      if (currentUser && currentUser.emailVerified) {
+        const finalSync = await syncLineGroupsWithRtdb(currentUser, syncedBack, mergedDeleted);
+        mergedGroups = finalSync.groups;
+      } else {
+        persistLocalLineGroups(syncedBack);
+        emitLineGroupsUpdated(syncedBack);
+      }
+    }
+  }
+
+  return mergedGroups;
+}
+
+export async function lookupLineOaGroup(
+  groupId: string,
+  customAlias?: string
+): Promise<LineOaGroupRecord> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/line/groups/lookup', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      groupId: groupId.trim(),
+      ...(customAlias?.trim() ? { customAlias: customAlias.trim() } : {}),
+    }),
+  });
+  const data = (await res.json()) as {
+    ok?: boolean;
+    group?: LineOaGroupRecord;
+    error?: string;
+  };
+  if (!res.ok || !data.ok || !data.group) {
+    throw new Error(data?.error || 'ไม่พบข้อมูลกลุ่ม LINE นี้');
+  }
+
+  const currentUser = auth.currentUser;
+  if (currentUser && currentUser.emailVerified) {
+    await syncLineGroupsWithRtdb(currentUser, [data.group]);
+  } else {
+    const merged = mergeLineGroupLists(
+      [getLocalLineGroups(), [data.group]],
+      getLocalDeletedLineGroups()
+    );
+    persistLocalLineGroups(merged);
+    emitLineGroupsUpdated(merged);
+  }
+
+  return data.group;
+}
+
+export async function updateLineOaGroupAlias(
+  groupId: string,
+  customAlias: string
+): Promise<{ group: LineOaGroupRecord; groups: LineOaGroupRecord[] }> {
+  const cleanId = groupId.trim();
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/line/groups/${encodeURIComponent(cleanId)}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ customAlias: customAlias.trim() }),
+  });
+  const data = (await res.json()) as {
+    ok?: boolean;
+    group?: LineOaGroupRecord;
+    groups?: LineOaGroupRecord[];
+    error?: string;
+  };
+  if (!res.ok || !data.ok || !data.group) {
+    throw new Error(data?.error || 'ไม่สามารถแก้ไขชื่อเล่นกลุ่มงานได้');
+  }
+
+  const serverGroups = Array.isArray(data.groups) ? data.groups : [data.group];
+  const currentUser = auth.currentUser;
+  if (currentUser && currentUser.emailVerified) {
+    const synced = await syncLineGroupsWithRtdb(currentUser, serverGroups, undefined, {
+      authoritative: true,
+    });
+    return { group: data.group, groups: synced.groups };
+  }
+
+  const persisted = persistLocalLineGroups(serverGroups);
+  emitLineGroupsUpdated(persisted);
+  return { group: data.group, groups: persisted };
+}
+
+export async function refreshLineOaGroupSummary(
+  groupId: string
+): Promise<{ group: LineOaGroupRecord; groups: LineOaGroupRecord[] }> {
+  const cleanId = groupId.trim();
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/line/groups/${encodeURIComponent(cleanId)}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ refreshSummary: true }),
+  });
+  const data = (await res.json()) as {
+    ok?: boolean;
+    group?: LineOaGroupRecord;
+    groups?: LineOaGroupRecord[];
+    error?: string;
+  };
+  if (!res.ok || !data.ok || !data.group) {
+    throw new Error(data?.error || 'ไม่สามารถอัปเดตข้อมูลกลุ่มงานได้');
+  }
+
+  const serverGroups = Array.isArray(data.groups) ? data.groups : [data.group];
+  const currentUser = auth.currentUser;
+  if (currentUser && currentUser.emailVerified) {
+    const synced = await syncLineGroupsWithRtdb(currentUser, serverGroups, undefined, {
+      authoritative: true,
+    });
+    return { group: data.group, groups: synced.groups };
+  }
+
+  const persisted = persistLocalLineGroups(serverGroups);
+  emitLineGroupsUpdated(persisted);
+  return { group: data.group, groups: persisted };
+}
+
+export async function deleteLineOaGroup(groupId: string): Promise<LineOaGroupRecord[]> {
+  const cleanId = groupId.trim();
+  const nextDeleted = markLocalLineGroupDeleted(cleanId, Date.now());
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/line/groups/${encodeURIComponent(cleanId)}`, {
+    method: 'DELETE',
+    headers,
+  });
+  const data = (await res.json()) as {
+    ok?: boolean;
+    groups?: LineOaGroupRecord[];
+    error?: string;
+  };
+  if (!res.ok || !data.ok) {
+    throw new Error(data?.error || 'ไม่สามารถลบกลุ่มงาน LINE ได้');
+  }
+
+  const serverGroups = Array.isArray(data.groups) ? data.groups : [];
+  const currentUser = auth.currentUser;
+  if (currentUser && currentUser.emailVerified) {
+    const synced = await syncLineGroupsWithRtdb(currentUser, serverGroups, nextDeleted, {
+      authoritative: true,
+    });
+    return synced.groups;
+  }
+
+  const merged = mergeLineGroupLists([getLocalLineGroups(), serverGroups], nextDeleted);
+  persistLocalLineGroups(merged);
+  emitLineGroupsUpdated(merged);
+  return merged;
+}
+
 export async function sendLineOaMessage(params: {
-  lineUserId: string;
+  targetId?: string;
+  lineUserId?: string;
   messageType: LineNotifyType;
   customText?: string;
   sendAsFlex?: boolean;
   details?: LineNotifyDetails;
 }): Promise<{ ok: boolean; error?: string }> {
+  const effectiveTarget = (params.targetId || params.lineUserId || '').trim();
   const headers = await getAuthHeaders();
   const res = await fetch('/api/line/send', {
     method: 'POST',
     headers,
     body: JSON.stringify({
-      lineUserId: params.lineUserId.trim(),
+      targetId: effectiveTarget,
+      lineUserId: effectiveTarget,
       messageType: params.messageType,
       customText: params.customText,
       sendAsFlex: params.sendAsFlex,
@@ -677,6 +1027,7 @@ export async function sendLineOaMessage(params: {
 
 export interface LineBatchSendItem {
   caseId: string;
+  targetId?: string;
   lineUserId: string;
   messageType: LineNotifyType;
   customText?: string;
@@ -895,7 +1246,8 @@ export function buildDefaultDocumentNoteText(
 }
 
 export async function sendLineOaDocumentImage(params: {
-  lineUserId: string;
+  targetId?: string;
+  lineUserId?: string;
   docType: LineDocumentType;
   imageBlob?: Blob | null;
   customText?: string;
@@ -903,6 +1255,7 @@ export async function sendLineOaDocumentImage(params: {
   sendSummaryOnly?: boolean;
   details?: LineNotifyDetails;
 }): Promise<{ ok: boolean; error?: string }> {
+  const effectiveTarget = (params.targetId || params.lineUserId || '').trim();
   const headers = await getAuthHeaders();
 
   let imageBase64: string | undefined;
@@ -921,7 +1274,8 @@ export async function sendLineOaDocumentImage(params: {
     method: 'POST',
     headers,
     body: JSON.stringify({
-      lineUserId: params.lineUserId.trim(),
+      targetId: effectiveTarget,
+      lineUserId: effectiveTarget,
       docType: params.docType,
       imageBase64,
       previewBase64,

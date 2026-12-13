@@ -459,5 +459,13 @@ service cloud.firestore {
     match /line_oa_deleted/{lineUserId} {
       allow read, write: if false;
     }
+
+    match /line_oa_groups/{groupId} {
+      allow read, write: if false;
+    }
+
+    match /line_oa_deleted_groups/{groupId} {
+      allow read, write: if false;
+    }
   }
 }

@@ -13,7 +13,7 @@
    - Every string length, number range, enum value, and nested map size is bounded to prevent shadow fields, type poisoning, and 1MB payload exhaustion.
    - `approvalDoc` stores metadata only (`name`, `size`, `uploadedAt`, optional `type`); base64 binary `dataUrl` blobs are never allowed in Firestore.
 5. **Server-Managed LINE OA Collections (Admin SDK Only)**:
-   - `/line_oa_contacts/{lineUserId}` and `/line_oa_deleted/{lineUserId}` are written and read strictly from the Express server using the Firebase Admin SDK after HMAC-SHA256 webhook verification or verified admin Firebase ID token checks. All client SDK reads/writes are denied (`allow read, write: if false;`).
+   - `/line_oa_contacts/{lineUserId}`, `/line_oa_deleted/{lineUserId}`, `/line_oa_groups/{groupId}`, and `/line_oa_deleted_groups/{groupId}` are written and read strictly from the Express server using the Firebase Admin SDK after HMAC-SHA256 webhook verification or verified admin Firebase ID token checks. All client SDK reads/writes are denied (`allow read, write: if false;`).
 
 ## 2. Dirty Dozen Attack Payloads (Must All Fail with PERMISSION_DENIED)
 1. **Unauthenticated Read**: Read `/users/u1/cases/case-1` with `request.auth == null`.
@@ -28,4 +28,4 @@
 10. **Forged Server Timestamp**: Create/update case with client `Date.now()` instead of `request.time` in `createdAt`/`updatedAt`.
 11. **String / Map Exhaustion (Value Poisoning)**: Inject 5,000-char `googleMapsLocation` or oversized `snapshot` map.
 12. **Type Poisoning**: Set `vehiclePrice: "free"` or invalid `proposalKey: "hacked"`.
-13. **Direct Client Access to Server LINE OA Collections**: Any client read/write to `/line_oa_contacts/{id}` or `/line_oa_deleted/{id}` is denied.
+13. **Direct Client Access to Server LINE OA Collections**: Any client read/write to `/line_oa_contacts/{id}`, `/line_oa_deleted/{id}`, `/line_oa_groups/{id}`, or `/line_oa_deleted_groups/{id}` is denied.

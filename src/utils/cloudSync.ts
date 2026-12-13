@@ -44,19 +44,29 @@ import {
   sanitizeDvRequestId,
 } from './dvCasesStorage';
 import { sanitizeCustomerPhotoDataUrl } from './thaiIdUtils';
-import type { LineOaContactRecord } from './lineOaClient';
+import type { LineOaContactRecord, LineOaGroupRecord } from './lineOaClient';
 import {
   areLineContactListsEqual,
+  areLineGroupListsEqual,
   emitLineContactsUpdated,
+  emitLineGroupsUpdated,
   getLocalDeletedLineContacts,
+  getLocalDeletedLineGroups,
   getLocalLineContacts,
+  getLocalLineGroups,
   LineDeletedMap,
+  mergeDeletedGroupMaps,
   mergeDeletedMaps,
   mergeLineContactLists,
+  mergeLineGroupLists,
   persistLocalDeletedLineContacts,
+  persistLocalDeletedLineGroups,
   persistLocalLineContacts,
+  persistLocalLineGroups,
   sanitizeLineContactRecord,
   sanitizeLineDeletedMap,
+  sanitizeLineGroupDeletedMap,
+  sanitizeLineGroupRecord,
 } from './lineContactsStorage';
 
 import {
@@ -213,10 +223,15 @@ interface RtdbCaseEntry {
 }
 
 function isLineContactCacheNode(val: unknown, nodeKey?: string): boolean {
-  if (nodeKey === 'LINE_CONTACTS_CACHE') return true;
+  if (nodeKey === 'LINE_CONTACTS_CACHE' || nodeKey === 'LINE_GROUPS_CACHE') return true;
   if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
   const obj = val as Record<string, unknown>;
-  return obj.recordType === 'line_contact_cache' || obj.id === 'line-contacts-cache';
+  return (
+    obj.recordType === 'line_contact_cache' ||
+    obj.id === 'line-contacts-cache' ||
+    obj.recordType === 'line_group_cache' ||
+    obj.id === 'line-groups-cache'
+  );
 }
 
 function isDvRequestNode(val: unknown, nodeKey?: string): boolean {
@@ -2374,5 +2389,177 @@ export function subscribeUserLineContacts(
     }
   );
 }
+
+// =========================================================================
+// LINE OA Captured Work Groups Backup (Firebase Realtime Database Sync)
+// Stored at `users/${userKey}/cases/2026/01/LINE_GROUPS_CACHE`
+// =========================================================================
+
+const LINE_GROUPS_RTDB_REL_PATH = '2026/01/LINE_GROUPS_CACHE';
+
+function parseCloudLineGroupsCacheNode(rawVal: unknown): {
+  groups: LineOaGroupRecord[];
+  deletedMap: LineDeletedMap;
+} {
+  if (!rawVal || typeof rawVal !== 'object' || Array.isArray(rawVal)) {
+    return { groups: [], deletedMap: {} };
+  }
+  const obj = rawVal as Record<string, unknown>;
+  const rawGroupsMap =
+    obj.groupsMap && typeof obj.groupsMap === 'object' && !Array.isArray(obj.groupsMap)
+      ? Object.values(obj.groupsMap as Record<string, unknown>)
+      : [];
+  const groups = rawGroupsMap
+    .map(sanitizeLineGroupRecord)
+    .filter((g): g is LineOaGroupRecord => g !== null)
+    .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt);
+
+  const deletedMap = sanitizeLineGroupDeletedMap(obj.deletedMap);
+  return { groups, deletedMap };
+}
+
+function buildLineGroupsCacheRtdbPayload(
+  uid: string,
+  groups: LineOaGroupRecord[],
+  deletedMap: LineDeletedMap
+): Record<string, unknown> {
+  const groupsMap: Record<string, unknown> = {};
+  for (const g of groups.slice(0, 250)) {
+    const clean = sanitizeLineGroupRecord(g);
+    if (!clean) continue;
+    groupsMap[clean.groupId] = stripUndefinedDeep({
+      groupId: clean.groupId,
+      sourceType: clean.sourceType,
+      groupName: clean.groupName,
+      ...(clean.customAlias ? { customAlias: clean.customAlias } : {}),
+      ...(clean.pictureUrl ? { pictureUrl: clean.pictureUrl } : {}),
+      lastEventType: clean.lastEventType,
+      ...(clean.lastMessageText ? { lastMessageText: clean.lastMessageText } : {}),
+      lastInteractionAt: clean.lastInteractionAt,
+      isJoined: clean.isJoined,
+      ...(clean.memberCount !== undefined ? { memberCount: clean.memberCount } : {}),
+      ...(clean.summarySyncedAt !== undefined ? { summarySyncedAt: clean.summarySyncedAt } : {}),
+    });
+  }
+
+  const nowMs = Date.now();
+  return stripUndefinedDeep({
+    ownerUid: uid,
+    id: 'line-groups-cache',
+    recordType: 'line_group_cache',
+    caseTitle: 'LINE OA Work Groups Cache',
+    proposalKey: 'small_bike',
+    vehiclePrice: 0,
+    term: 1,
+    snapshot: {
+      monthlyInstallment: 0,
+      financeAmount: 0,
+    },
+    recordCreatedAt: 1,
+    recordUpdatedAt: nowMs,
+    groupsMap,
+    deletedMap: sanitizeLineGroupDeletedMap(deletedMap),
+  });
+}
+
+export async function syncLineGroupsWithRtdb(
+  userOrUid: CloudUserIdentity | string,
+  incomingGroups?: LineOaGroupRecord[],
+  incomingDeletedMap?: LineDeletedMap,
+  options?: { authoritative?: boolean }
+): Promise<{ groups: LineOaGroupRecord[]; deletedMap: LineDeletedMap }> {
+  const uid = typeof userOrUid === 'string' ? userOrUid : userOrUid.uid;
+  const userKey = getRtdbUserKey(userOrUid);
+  const cachePath = `users/${userKey}/cases/${LINE_GROUPS_RTDB_REL_PATH}`;
+  const cacheRef = ref(rtdb, cachePath);
+
+  const localGroups = getLocalLineGroups();
+  const localDeleted = getLocalDeletedLineGroups();
+
+  let cloudGroups: LineOaGroupRecord[] = [];
+  let cloudDeleted: LineDeletedMap = {};
+  let cloudExists = false;
+
+  try {
+    const snap = await get(cacheRef);
+    if (snap.exists()) {
+      cloudExists = true;
+      const parsed = parseCloudLineGroupsCacheNode(snap.val());
+      cloudGroups = parsed.groups;
+      cloudDeleted = parsed.deletedMap;
+    }
+  } catch {
+    // Non-fatal: continue with local merge
+  }
+
+  const mergedDeleted = mergeDeletedGroupMaps(localDeleted, cloudDeleted, incomingDeletedMap);
+  const mergedGroups =
+    options?.authoritative && Array.isArray(incomingGroups)
+      ? mergeLineGroupLists([incomingGroups], mergedDeleted)
+      : mergeLineGroupLists([localGroups, cloudGroups, incomingGroups], mergedDeleted);
+
+  const activeIdSet = new Set(mergedGroups.map((g) => g.groupId));
+  const cleanedDeleted: LineDeletedMap = {};
+  for (const [gid, ts] of Object.entries(mergedDeleted)) {
+    const active = activeIdSet.has(gid)
+      ? mergedGroups.find((g) => g.groupId === gid)
+      : undefined;
+    if (!active || active.lastInteractionAt <= ts) {
+      cleanedDeleted[gid] = ts;
+    }
+  }
+
+  persistLocalDeletedLineGroups(cleanedDeleted);
+  persistLocalLineGroups(mergedGroups);
+
+  const cloudChanged =
+    !cloudExists ||
+    !areLineGroupListsEqual(cloudGroups, mergedGroups) ||
+    !areDeletedMapsEqual(cloudDeleted, cleanedDeleted);
+
+  if (cloudChanged) {
+    try {
+      const payload = buildLineGroupsCacheRtdbPayload(uid, mergedGroups, cleanedDeleted);
+      await set(cacheRef, payload);
+    } catch {
+      // Non-fatal if offline or transient error
+    }
+  }
+
+  emitLineGroupsUpdated(mergedGroups);
+  return { groups: mergedGroups, deletedMap: cleanedDeleted };
+}
+
+export function subscribeUserLineGroups(
+  userOrUid: CloudUserIdentity | string,
+  onSynced: (groups: LineOaGroupRecord[]) => void
+): Unsubscribe {
+  const userKey = getRtdbUserKey(userOrUid);
+  const cachePath = `users/${userKey}/cases/${LINE_GROUPS_RTDB_REL_PATH}`;
+  const cacheRef = ref(rtdb, cachePath);
+
+  return onValue(
+    cacheRef,
+    (snapshot) => {
+      const localGroups = getLocalLineGroups();
+      const localDeleted = getLocalDeletedLineGroups();
+      const parsed = snapshot.exists()
+        ? parseCloudLineGroupsCacheNode(snapshot.val())
+        : { groups: [], deletedMap: {} };
+
+      const mergedDeleted = mergeDeletedGroupMaps(localDeleted, parsed.deletedMap);
+      const mergedGroups = mergeLineGroupLists([localGroups, parsed.groups], mergedDeleted);
+
+      persistLocalDeletedLineGroups(mergedDeleted);
+      persistLocalLineGroups(mergedGroups);
+      emitLineGroupsUpdated(mergedGroups);
+      onSynced(mergedGroups);
+    },
+    () => {
+      // ignore passive listener errors
+    }
+  );
+}
+
 
 

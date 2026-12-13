@@ -15,6 +15,8 @@ import {
   Sparkles,
   Loader2,
   Link2,
+  Users,
+  Shield,
 } from 'lucide-react';
 import { SavedCaseRecord } from '../types';
 import { useModalTransition } from '../hooks/useModalTransition';
@@ -29,18 +31,24 @@ import {
   updateCaseLineNotified,
 } from '../utils/savedCasesStorage';
 import {
+  areLineGroupListsEqual,
   getLocalLineContacts,
+  getLocalLineGroups,
   LINE_CONTACTS_UPDATED_EVENT,
+  LINE_GROUPS_UPDATED_EVENT,
 } from '../utils/lineContactsStorage';
 import {
   buildDefaultDocumentNoteText,
   fetchLineOaContacts,
+  fetchLineOaGroups,
   fetchLineOaStatus,
   filterUnlinkedLineContacts,
   LineDocumentType,
   LineNotifyDetails,
   LineOaContactRecord,
+  LineOaGroupRecord,
   LineOaStatus,
+  lookupLineOaGroup,
   lookupLineOaProfile,
   sendLineOaDocumentImage,
 } from '../utils/lineOaClient';
@@ -97,11 +105,20 @@ export const LineSendDocumentModal: React.FC<Props> = ({
   const { user, isSigningIn, signInWithGoogle, signOut } = useFirebase();
 
   const [status, setStatus] = useState<LineOaStatus | null>(null);
+  const [targetMode, setTargetMode] = useState<'user' | 'group'>('user');
   const [contacts, setContacts] = useState<LineOaContactRecord[]>(() => getLocalLineContacts());
   const [isLoadingContacts, setIsLoadingContacts] = useState(false);
   const [contactsError, setContactsError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [casesRevision, setCasesRevision] = useState(0);
+
+  const [groups, setGroups] = useState<LineOaGroupRecord[]>(() => getLocalLineGroups());
+  const [isLoadingGroups, setIsLoadingGroups] = useState(false);
+  const [groupsError, setGroupsError] = useState('');
+  const [groupSearchQuery, setGroupSearchQuery] = useState('');
+  const [selectedGroup, setSelectedGroup] = useState<LineOaGroupRecord | null>(null);
+  const [manualGroupId, setManualGroupId] = useState('');
+  const [hideCustomerPhone, setHideCustomerPhone] = useState<boolean>(true);
 
   const [showPicker, setShowPicker] = useState(false);
   const [selectedContact, setSelectedContact] = useState<LineOaContactRecord | null>(null);
@@ -119,11 +136,24 @@ export const LineSendDocumentModal: React.FC<Props> = ({
   const [previewUrl, setPreviewUrl] = useState<string>('');
 
   const isAdminBlocked = Boolean(user && status?.authChecked && status.isAdmin === false);
-  const effectiveRecipientId = selectedContact?.userId || caseRecord?.lineUserId || '';
+  const activeGroupRecord = useMemo(() => {
+    if (!selectedGroup) return null;
+    return groups.find((g) => g.groupId === selectedGroup.groupId) || selectedGroup;
+  }, [groups, selectedGroup]);
+
+  const effectiveRecipientId =
+    targetMode === 'group'
+      ? activeGroupRecord?.groupId || ''
+      : selectedContact?.userId || caseRecord?.lineUserId || '';
   const effectiveDisplayName =
-    selectedContact?.displayName || caseRecord?.lineDisplayName || 'ลูกค้า LINE OA';
-  const effectivePictureUrl = selectedContact?.pictureUrl || caseRecord?.linePictureUrl;
-  const isUsingCaseLinked = Boolean(caseRecord?.lineUserId && !selectedContact);
+    targetMode === 'group'
+      ? activeGroupRecord?.customAlias?.trim() || activeGroupRecord?.groupName || 'กลุ่มงาน LINE OA'
+      : selectedContact?.displayName || caseRecord?.lineDisplayName || 'ลูกค้า LINE OA';
+  const effectivePictureUrl =
+    targetMode === 'group'
+      ? activeGroupRecord?.pictureUrl
+      : selectedContact?.pictureUrl || caseRecord?.linePictureUrl;
+  const isUsingCaseLinked = Boolean(targetMode === 'user' && caseRecord?.lineUserId && !selectedContact);
 
   // Build object URL for image thumbnail preview cleanly
   useEffect(() => {
@@ -141,12 +171,18 @@ export const LineSendDocumentModal: React.FC<Props> = ({
   // Reset modal state on open
   useEffect(() => {
     if (!isOpen) return;
+    setTargetMode('user');
     setSelectedContact(null);
+    setSelectedGroup(null);
     setShowPicker(!caseRecord?.lineUserId);
     setShowManualLookup(false);
     setManualUserId('');
+    setManualGroupId('');
     setSearchQuery('');
+    setGroupSearchQuery('');
     setContactsError('');
+    setGroupsError('');
+    setHideCustomerPhone(true);
     setCasesRevision((v) => v + 1);
     setLinkToCase(true);
     setSendMode(initialMode);
@@ -168,11 +204,19 @@ export const LineSendDocumentModal: React.FC<Props> = ({
         setCasesRevision((v) => v + 1);
       }
     };
+    const handleGroupsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<LineOaGroupRecord[]>).detail;
+      if (Array.isArray(detail)) {
+        setGroups((prev) => (areLineGroupListsEqual(prev, detail) ? prev : detail));
+      }
+    };
     window.addEventListener('ncap-cases-synced', handleSynced);
     window.addEventListener(LINE_CONTACTS_UPDATED_EVENT, handleContactsUpdated);
+    window.addEventListener(LINE_GROUPS_UPDATED_EVENT, handleGroupsUpdated);
     return () => {
       window.removeEventListener('ncap-cases-synced', handleSynced);
       window.removeEventListener(LINE_CONTACTS_UPDATED_EVENT, handleContactsUpdated);
+      window.removeEventListener(LINE_GROUPS_UPDATED_EVENT, handleGroupsUpdated);
     };
   }, [isOpen]);
 
@@ -218,15 +262,42 @@ export const LineSendDocumentModal: React.FC<Props> = ({
     }
   };
 
+  const loadGroups = async () => {
+    if (!user || status?.isAdmin === false) return;
+    setIsLoadingGroups(true);
+    setGroupsError('');
+    try {
+      const list = await fetchLineOaGroups();
+      setGroups((prev) => (areLineGroupListsEqual(prev, list) ? prev : list));
+    } catch (err) {
+      const cached = getLocalLineGroups();
+      if (cached.length > 0) {
+        setGroups(cached);
+      } else {
+        setGroups([]);
+      }
+      setGroupsError(
+        err instanceof Error ? err.message : 'ไม่สามารถโหลดรายชื่อกลุ่มงาน LINE OA ได้'
+      );
+    } finally {
+      setIsLoadingGroups(false);
+    }
+  };
+
   useEffect(() => {
     if (!isOpen || !user) return;
     if (status?.isAdmin === false) {
       setContacts([]);
+      setGroups([]);
       setContactsError('');
+      setGroupsError('');
       return;
     }
-    if (status?.authChecked && (showPicker || !caseRecord?.lineUserId)) {
-      void loadContacts();
+    if (status?.authChecked) {
+      if (showPicker || !caseRecord?.lineUserId) {
+        void loadContacts();
+      }
+      void loadGroups();
     }
   }, [isOpen, user, status?.authChecked, status?.isAdmin, showPicker, caseRecord?.lineUserId]);
 
@@ -255,6 +326,20 @@ export const LineSendDocumentModal: React.FC<Props> = ({
         (c.lastMessageText || '').toLowerCase().includes(q)
     );
   }, [unlinkedContacts, searchQuery]);
+
+  const joinedGroups = useMemo(() => groups.filter((g) => g.isJoined), [groups]);
+
+  const filteredGroups = useMemo(() => {
+    const q = groupSearchQuery.trim().toLowerCase();
+    if (!q) return groups;
+    return groups.filter(
+      (g) =>
+        (g.customAlias || '').toLowerCase().includes(q) ||
+        g.groupName.toLowerCase().includes(q) ||
+        g.groupId.toLowerCase().includes(q) ||
+        (g.lastMessageText || '').toLowerCase().includes(q)
+    );
+  }, [groups, groupSearchQuery]);
 
   if (!shouldRender) return null;
 
@@ -293,14 +378,45 @@ export const LineSendDocumentModal: React.FC<Props> = ({
     }
   };
 
+  const handleManualGroupLookup = async () => {
+    const gid = manualGroupId.trim();
+    if (!gid) {
+      setGroupsError('กรุณากรอก Group ID ของกลุ่มไลน์ (เช่น C...)');
+      return;
+    }
+    setIsLookingUpManual(true);
+    setGroupsError('');
+    try {
+      const group = await lookupLineOaGroup(gid);
+      setGroups((prev) => [group, ...prev.filter((g) => g.groupId !== group.groupId)]);
+      setSelectedGroup(group);
+      setShowPicker(false);
+      setShowManualLookup(false);
+      setManualGroupId('');
+      triggerHaptic('success');
+    } catch (err) {
+      setGroupsError(err instanceof Error ? err.message : 'ไม่พบข้อมูลกลุ่ม LINE นี้');
+    } finally {
+      setIsLookingUpManual(false);
+    }
+  };
+
   const executeSend = async (sendSummaryOnly = false) => {
     if (!user) {
       setSendError('กรุณาเข้าสู่ระบบ Google ก่อนส่งเอกสารเข้า LINE OA');
       return;
     }
     if (!effectiveRecipientId) {
-      setSendError('กรุณาเลือกลูกค้า LINE OA ที่ต้องการรับเอกสาร');
+      setSendError(
+        targetMode === 'group'
+          ? 'กรุณาเลือกกลุ่มงาน LINE OA ปลายทางที่ต้องการรับเอกสาร'
+          : 'กรุณาเลือกลูกค้า LINE OA ที่ต้องการรับเอกสาร'
+      );
       setShowPicker(true);
+      return;
+    }
+    if (targetMode === 'group' && activeGroupRecord && !activeGroupRecord.isJoined) {
+      setSendError('บอท LINE OA ไม่อยู่ในกลุ่มนี้แล้ว กรุณาเชิญบอทกลับเข้ากลุ่มก่อนส่งเอกสาร');
       return;
     }
     if (!sendSummaryOnly && (!imageBlob || isPreparingImage)) {
@@ -308,7 +424,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
       return;
     }
 
-    if (caseRecord && selectedContact && linkToCase) {
+    if (targetMode === 'user' && caseRecord && selectedContact && linkToCase) {
       const conflictCase = findCaseLinkedToLineUserId(selectedContact.userId, caseRecord.id);
       if (conflictCase) {
         triggerHaptic('warning');
@@ -329,9 +445,11 @@ export const LineSendDocumentModal: React.FC<Props> = ({
       const mergedDetails: LineNotifyDetails = {
         ...details,
         ...(docNumber ? { docNumber } : {}),
+        hideCustomerPhone: targetMode === 'group' ? hideCustomerPhone : false,
       };
 
       const res = await sendLineOaDocumentImage({
+        targetId: effectiveRecipientId,
         lineUserId: effectiveRecipientId,
         docType,
         imageBlob: sendSummaryOnly ? null : imageBlob,
@@ -347,8 +465,9 @@ export const LineSendDocumentModal: React.FC<Props> = ({
         return;
       }
 
-      let latestList: SavedCaseRecord[] | undefined;
-      if (caseRecord) {
+      // Strictly preserve customer case LINE bindings & notification state when sending to work groups
+      if (targetMode === 'user' && caseRecord) {
+        let latestList: SavedCaseRecord[] | undefined;
         if (selectedContact && linkToCase) {
           latestList = updateCaseLineLink(caseRecord.id, {
             lineUserId: selectedContact.userId,
@@ -374,7 +493,11 @@ export const LineSendDocumentModal: React.FC<Props> = ({
 
       triggerHaptic('success');
       onSentSuccess?.(
-        sendSummaryOnly
+        targetMode === 'group'
+          ? sendSummaryOnly
+            ? `✓ ส่งการ์ดสรุป${docTitle}เข้ากลุ่ม "${effectiveDisplayName}" ทาง LINE OA แล้ว`
+            : `✓ ส่งรูป${docTitle}เข้ากลุ่ม "${effectiveDisplayName}" ทาง LINE OA แล้ว`
+          : sendSummaryOnly
           ? `✓ ส่งการ์ดสรุป${docTitle}ให้คุณ ${effectiveDisplayName} ทาง LINE OA แล้ว`
           : `✓ ส่งรูป${docTitle}ให้คุณ ${effectiveDisplayName} ทาง LINE OA แล้ว`
       );
@@ -541,7 +664,10 @@ export const LineSendDocumentModal: React.FC<Props> = ({
             docType === 'quotation' ? (
               (() => {
                 const customerNameVal = details.customerName?.trim() || 'คุณลูกค้า';
-                const customerPhoneVal = details.customerPhone?.trim() || '';
+                const customerPhoneVal =
+                  targetMode === 'group' && hideCustomerPhone
+                    ? ''
+                    : details.customerPhone?.trim() || '';
                 const bikeModelVal = details.bikeModel?.trim() || 'รถจักรยานยนต์';
                 const bikeModelCodeVal = details.bikeModelCode?.trim() || '';
                 const bikeColorVal = details.bikeColor?.trim() || '';
@@ -891,10 +1017,61 @@ export const LineSendDocumentModal: React.FC<Props> = ({
 
           {/* Recipient Section */}
           <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-2xs space-y-3">
+            {/* Audience Switcher: 1:1 Customer vs Work Group */}
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setTargetMode('user');
+                  setSendError('');
+                  setShowPicker(!caseRecord?.lineUserId && !selectedContact);
+                }}
+                className={`min-h-[44px] py-1.5 px-2.5 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  targetMode === 'user'
+                    ? 'bg-white text-emerald-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>ส่งให้ลูกค้า 1:1</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setTargetMode('group');
+                  setSendError('');
+                  if (!selectedGroup && joinedGroups.length === 1) {
+                    setSelectedGroup(joinedGroups[0]);
+                    setShowPicker(false);
+                  } else {
+                    setShowPicker(!selectedGroup);
+                  }
+                }}
+                className={`min-h-[44px] py-1.5 px-2.5 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer tabular-nums ${
+                  targetMode === 'group'
+                    ? 'bg-white text-sky-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5 shrink-0" />
+                <span>ส่งเข้ากลุ่มงาน ({joinedGroups.length})</span>
+              </button>
+            </div>
+
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <Link2 className="w-4 h-4 text-emerald-600" />
-                <span>ผู้รับเอกสาร (บัญชี LINE OA ลูกค้า)</span>
+                {targetMode === 'group' ? (
+                  <Users className="w-4 h-4 text-sky-600" />
+                ) : (
+                  <Link2 className="w-4 h-4 text-emerald-600" />
+                )}
+                <span>
+                  {targetMode === 'group'
+                    ? 'กลุ่มงานปลายทาง (กลุ่ม LINE OA)'
+                    : 'ผู้รับเอกสาร (บัญชี LINE OA ลูกค้า)'}
+                </span>
               </span>
 
               {effectiveRecipientId && (
@@ -903,63 +1080,263 @@ export const LineSendDocumentModal: React.FC<Props> = ({
                   onClick={() => setShowPicker((v) => !v)}
                   className="text-[11px] font-bold text-sky-700 hover:text-sky-900 cursor-pointer"
                 >
-                  {showPicker ? 'ซ่อนรายชื่อ' : 'เปลี่ยนผู้รับ'}
+                  {showPicker
+                    ? 'ซ่อนรายชื่อ'
+                    : targetMode === 'group'
+                    ? 'เปลี่ยนกลุ่ม'
+                    : 'เปลี่ยนผู้รับ'}
                 </button>
               )}
             </div>
 
             {effectiveRecipientId ? (
-              <div className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
+              <div
+                className={`flex items-center justify-between gap-3 p-2.5 rounded-xl border ${
+                  targetMode === 'group'
+                    ? 'bg-sky-50/70 border-sky-200'
+                    : 'bg-emerald-50/70 border-emerald-200'
+                }`}
+              >
                 <div className="flex items-center gap-2.5 min-w-0">
                   {effectivePictureUrl ? (
                     <img
                       src={effectivePictureUrl}
                       alt={effectiveDisplayName}
-                      className="w-9 h-9 rounded-full object-cover border border-emerald-300 shrink-0"
+                      className={`w-9 h-9 rounded-full object-cover border shrink-0 ${
+                        targetMode === 'group' ? 'border-sky-300' : 'border-emerald-300'
+                      }`}
                     />
                   ) : (
-                    <div className="w-9 h-9 rounded-full bg-emerald-600 text-white font-black text-xs flex items-center justify-center shrink-0">
-                      LINE
+                    <div
+                      className={`w-9 h-9 rounded-full text-white font-black text-xs flex items-center justify-center shrink-0 ${
+                        targetMode === 'group' ? 'bg-sky-600' : 'bg-emerald-600'
+                      }`}
+                    >
+                      {targetMode === 'group' ? <Users className="w-4 h-4" /> : 'LINE'}
                     </div>
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-black text-slate-900 flex items-center gap-1.5 min-w-0">
-                      <MarqueeText fitContent className="min-w-0 flex-1">{effectiveDisplayName}</MarqueeText>
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0">
-                        {isUsingCaseLinked ? 'ผูกกับเคสแล้ว' : 'เลือกผู้รับแล้ว'}
+                      <MarqueeText fitContent className="min-w-0 flex-1">
+                        {effectiveDisplayName}
+                      </MarqueeText>
+                      <span
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border shrink-0 ${
+                          targetMode === 'group'
+                            ? 'bg-sky-100 text-sky-800 border-sky-300'
+                            : 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                        }`}
+                      >
+                        {targetMode === 'group'
+                          ? 'กลุ่มงาน'
+                          : isUsingCaseLinked
+                          ? 'ผูกกับเคสแล้ว'
+                          : 'เลือกผู้รับแล้ว'}
                       </span>
                     </div>
-                    <div className="text-[10.5px] font-mono text-slate-500">
-                      <MarqueeText>ID: {maskLineUserId(effectiveRecipientId)}</MarqueeText>
+                    <div className="text-[10.5px] text-slate-500 truncate">
+                      {targetMode === 'group' && activeGroupRecord ? (
+                        <>
+                          {activeGroupRecord.customAlias?.trim()
+                            ? `${activeGroupRecord.groupName} · `
+                            : ''}
+                          {activeGroupRecord.isJoined ? 'อยู่ในกลุ่ม' : 'บอทไม่อยู่ในกลุ่ม'}
+                          {activeGroupRecord.memberCount !== undefined
+                            ? ` · ${activeGroupRecord.memberCount} คน`
+                            : ''}
+                        </>
+                      ) : (
+                        <MarqueeText>
+                          <span className="font-mono">ID: {maskLineUserId(effectiveRecipientId)}</span>
+                        </MarqueeText>
+                      )}
                     </div>
                   </div>
                 </div>
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                <CheckCircle2
+                  className={`w-5 h-5 shrink-0 ${
+                    targetMode === 'group' ? 'text-sky-600' : 'text-emerald-600'
+                  }`}
+                />
               </div>
             ) : (
               <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 text-[11.5px] text-amber-900">
-                {caseRecord
+                {targetMode === 'group'
+                  ? 'กรุณาเลือกกลุ่มงาน LINE OA จากรายชื่อด้านล่าง (เชิญบอทเข้ากลุ่มก่อนแล้วกดรีเฟรช)'
+                  : caseRecord
                   ? 'เคสนี้ยังไม่ได้ผูกบัญชี LINE OA — กรุณาเลือกลูกค้าจากรายชื่อด้านล่างเพื่อส่งเอกสาร'
                   : 'กรุณาเลือกลูกค้า LINE OA ที่ต้องการส่งเอกสารให้'}
               </div>
             )}
 
-            {/* Checkbox to save LINE link back to saved case when picking new contact */}
-            {caseRecord && selectedContact && selectedContact.userId !== caseRecord.lineUserId && (
+            {/* PDPA phone masking toggle when sending to work groups */}
+            {targetMode === 'group' && (
               <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
                 <input
                   type="checkbox"
-                  checked={linkToCase}
-                  onChange={(e) => setLinkToCase(e.target.checked)}
-                  className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  checked={hideCustomerPhone}
+                  onChange={(e) => setHideCustomerPhone(e.target.checked)}
+                  className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
                 />
-                <span>บันทึกผูกบัญชี LINE นี้ไว้ในเคสลูกค้าด้วย (ครั้งหน้าส่งได้ทันที)</span>
+                <Shield className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                <span>ซ่อนเบอร์โทรลูกค้าก่อนส่งเข้ากลุ่ม (PDPA)</span>
               </label>
             )}
 
-            {/* Contact Picker */}
+            {/* Checkbox to save LINE link back to saved case ONLY when picking a 1:1 customer */}
+            {targetMode === 'user' &&
+              caseRecord &&
+              selectedContact &&
+              selectedContact.userId !== caseRecord.lineUserId && (
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={linkToCase}
+                    onChange={(e) => setLinkToCase(e.target.checked)}
+                    className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>บันทึกผูกบัญชี LINE นี้ไว้ในเคสลูกค้าด้วย (ครั้งหน้าส่งได้ทันที)</span>
+                </label>
+              )}
+
+            {/* Picker (1:1 Contacts OR Work Groups) */}
             {showPicker && user && (
               <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                {targetMode === 'group' ? (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={groupSearchQuery}
+                          onChange={(e) => setGroupSearchQuery(e.target.value)}
+                          placeholder="ค้นหาชื่อกลุ่มงาน / ชื่อเล่น..."
+                          className="w-full min-h-[38px] pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-sky-500 focus:bg-white"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void loadGroups()}
+                        disabled={isLoadingGroups}
+                        className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 cursor-pointer disabled:opacity-50"
+                        title="รีเฟรชรายชื่อกลุ่ม"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${isLoadingGroups ? 'animate-spin' : ''}`}
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowManualLookup((v) => !v)}
+                        className="px-2.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-bold text-slate-700 flex items-center gap-1 cursor-pointer"
+                        title="เพิ่มด้วย Group ID"
+                      >
+                        <Users className="w-3.5 h-3.5" />
+                        <span className="hidden xs:inline">ใส่ Group ID</span>
+                      </button>
+                    </div>
+
+                    {showManualLookup && (
+                      <div className="flex items-center gap-1.5 p-2 rounded-xl bg-slate-50 border border-slate-200">
+                        <input
+                          type="text"
+                          value={manualGroupId}
+                          onChange={(e) => setManualGroupId(e.target.value)}
+                          placeholder="กรอก Group ID (เช่น C1234abcd...)"
+                          className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-sky-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleManualGroupLookup()}
+                          disabled={isLookingUpManual}
+                          className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          {isLookingUpManual ? 'กำลังค้น...' : 'ดึงข้อมูล'}
+                        </button>
+                      </div>
+                    )}
+
+                    {groupsError && (
+                      <div className="text-[11px] text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-2.5 py-1.5">
+                        {groupsError}
+                      </div>
+                    )}
+
+                    <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+                      {isLoadingGroups && groups.length === 0 ? (
+                        <div className="py-5 text-center text-xs text-slate-500">
+                          กำลังโหลดรายชื่อกลุ่มงาน LINE OA...
+                        </div>
+                      ) : filteredGroups.length === 0 ? (
+                        <div className="py-5 text-center text-xs text-slate-500 px-3">
+                          {groups.length === 0
+                            ? 'ยังไม่มีรายชื่อกลุ่มงาน — เปิดสิทธิ์ "อนุญาตให้บัญชีเข้าร่วมกลุ่มได้" ใน LINE OA Manager แล้วเชิญบอทเข้ากลุ่มและพิมพ์ทัก 1 ครั้งครับ'
+                            : 'ไม่พบกลุ่มงานที่ตรงกับคำค้นหา'}
+                        </div>
+                      ) : (
+                        filteredGroups.map((g) => {
+                          const isChosen = effectiveRecipientId === g.groupId;
+                          const displayTitle = g.customAlias?.trim() || g.groupName;
+                          return (
+                            <button
+                              key={g.groupId}
+                              type="button"
+                              disabled={!g.isJoined}
+                              onClick={() => {
+                                setGroupsError('');
+                                setSelectedGroup(g);
+                                setShowPicker(false);
+                                triggerHaptic('light');
+                              }}
+                              className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer disabled:opacity-50 ${
+                                isChosen ? 'bg-sky-50' : 'hover:bg-slate-50'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                {g.pictureUrl ? (
+                                  <img
+                                    src={g.pictureUrl}
+                                    alt={displayTitle}
+                                    loading="lazy"
+                                    decoding="async"
+                                    className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-8 h-8 rounded-full bg-sky-100 text-sky-700 font-bold text-xs flex items-center justify-center shrink-0">
+                                    <Users className="w-4 h-4" />
+                                  </div>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-xs font-bold text-slate-900 truncate">
+                                    {displayTitle}
+                                  </div>
+                                  <div className="text-[10.5px] text-slate-500 truncate tabular-nums">
+                                    {[
+                                      g.customAlias?.trim() ? g.groupName : '',
+                                      g.isJoined ? 'อยู่ในกลุ่ม' : 'บอทไม่อยู่ในกลุ่ม',
+                                      g.memberCount !== undefined ? `${g.memberCount} คน` : '',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </div>
+                                </div>
+                              </div>
+                              {isChosen ? (
+                                <Check className="w-4 h-4 text-sky-600 shrink-0" />
+                              ) : (
+                                <span className="text-[10.5px] font-bold text-sky-700 px-2 py-0.5 rounded-lg bg-sky-50 border border-sky-200 shrink-0">
+                                  เลือก
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <>
                 <div className="flex items-center gap-2">
                   <div className="relative flex-1">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -1106,6 +1483,8 @@ export const LineSendDocumentModal: React.FC<Props> = ({
                     })
                   )}
                 </div>
+                  </>
+                )}
               </div>
             )}
           </div>

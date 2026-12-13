@@ -24,6 +24,8 @@ import { getSavedCases } from '../utils/savedCasesStorage';
 import { triggerHaptic } from '../utils/haptics';
 import { CardModalOverlay } from './CardModalOverlay';
 import { MarqueeText } from './MarqueeText';
+import { LineReportGroupPushModal } from './LineReportGroupPushModal';
+import { LineNotifyDetails } from '../utils/lineOaClient';
 
 type HalfPeriodType = 'first_half' | 'second_half' | 'full_month';
 
@@ -116,6 +118,8 @@ export const PeriodClosingReportCard: React.FC<Props> = ({
   const [savedCases, setSavedCases] = useState<SavedCaseRecord[]>([]);
   const [copied, setCopied] = useState(false);
   const [lineSentFeedback, setLineSentFeedback] = useState(false);
+  const [showGroupPushModal, setShowGroupPushModal] = useState(false);
+  const [groupPushSuccessMsg, setGroupPushSuccessMsg] = useState('');
 
   // Selected month YYYY-MM
   const [selectedYM, setSelectedYM] = useState<string>(() => {
@@ -328,6 +332,26 @@ export const PeriodClosingReportCard: React.FC<Props> = ({
     effectivePendingCount,
     effectivePendingNames,
   ]);
+
+  const closingFlexDetails = useMemo<LineNotifyDetails>(
+    () => ({
+      officerName: activeOfficerTag,
+      closingPeriodLabel: periodShortLabel,
+      closingOfficerTag: activeOfficerTag,
+      closingApproveCount: effectiveApproveCount,
+      closingDeliveredCount: effectiveDeliveredCount,
+      closingPendingCount: effectivePendingCount,
+      closingPendingNames: effectivePendingNames,
+    }),
+    [
+      activeOfficerTag,
+      periodShortLabel,
+      effectiveApproveCount,
+      effectiveDeliveredCount,
+      effectivePendingCount,
+      effectivePendingNames,
+    ]
+  );
 
   const handleCopyReport = async () => {
     triggerHaptic('success');
@@ -875,12 +899,19 @@ export const PeriodClosingReportCard: React.FC<Props> = ({
             </pre>
           </div>
 
-          {/* Bottom Action Buttons: Copy & Send to LINE (matching DV Approval Card) */}
-          <div className="pt-1 flex flex-row items-center justify-center gap-3 sm:gap-4 w-full">
+          {groupPushSuccessMsg && (
+            <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-2">
+              <Check className="w-4 h-4 shrink-0" />
+              <span>{groupPushSuccessMsg}</span>
+            </div>
+          )}
+
+          {/* Bottom Action Buttons: Copy, Send to LINE & Send LINE Flex to Work Group */}
+          <div className="pt-1 grid grid-cols-1 sm:grid-cols-3 gap-2.5 w-full">
             <button
               type="button"
               onClick={handleCopyReport}
-              className="flex-1 sm:flex-initial sm:min-w-[175px] justify-center px-4 py-2.5 rounded-xl bg-sky-50 dark:bg-sky-950/70 hover:bg-sky-100/90 dark:hover:bg-sky-900/70 text-sky-900 dark:text-sky-200 border border-sky-200/90 dark:border-sky-800/70 text-xs font-bold flex items-center gap-2 shadow-2xs hover:shadow-xs transition-all active:scale-95 cursor-pointer"
+              className="w-full justify-center px-4 py-2.5 rounded-xl bg-sky-50 dark:bg-sky-950/70 hover:bg-sky-100/90 dark:hover:bg-sky-900/70 text-sky-900 dark:text-sky-200 border border-sky-200/90 dark:border-sky-800/70 text-xs font-bold flex items-center gap-2 shadow-2xs hover:shadow-xs transition-all active:scale-95 cursor-pointer"
             >
               {copied ? (
                 <>
@@ -898,7 +929,7 @@ export const PeriodClosingReportCard: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleSendLine}
-              className="flex-1 sm:flex-initial sm:min-w-[175px] justify-center px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 via-[#06c755] to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white text-xs font-extrabold flex items-center gap-2 shadow-sm shadow-emerald-500/30 transition-all active:scale-95 cursor-pointer"
+              className="w-full justify-center px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold flex items-center gap-2 shadow-sm shadow-sky-600/25 transition-all active:scale-95 cursor-pointer"
               title="คัดลอกข้อความและเปิดแอป LINE เพื่อส่งรายงานปิดยอด"
             >
               {lineSentFeedback ? (
@@ -910,13 +941,38 @@ export const PeriodClosingReportCard: React.FC<Props> = ({
                 <>
                   <Share2 className="w-4 h-4 text-white shrink-0" />
                   <span>ส่ง Line</span>
-                  <ExternalLink className="w-3 h-3 text-emerald-200 shrink-0" />
+                  <ExternalLink className="w-3 h-3 text-sky-200 shrink-0" />
                 </>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('medium');
+                setShowGroupPushModal(true);
+              }}
+              className="w-full justify-center px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 text-white text-xs font-extrabold flex items-center gap-2 shadow-sm shadow-emerald-500/30 transition-all active:scale-95 cursor-pointer"
+              title="ส่งการ์ด LINE Flex สรุปยอดปิดเข้ากลุ่มงานผ่านบอท LINE OA"
+            >
+              <Users className="w-4 h-4 text-white shrink-0" />
+              <span>ส่ง LINE Flex เข้ากลุ่ม</span>
             </button>
           </div>
         </div>
       </CardModalOverlay>
+
+      <LineReportGroupPushModal
+        isOpen={showGroupPushModal}
+        onClose={() => setShowGroupPushModal(false)}
+        reportType="period_closing"
+        details={closingFlexDetails}
+        fallbackReportText={reportText}
+        onSentSuccess={(groupLabel) => {
+          setGroupPushSuccessMsg(`✓ ส่งสรุปยอดปิดเข้ากลุ่ม "${groupLabel}" แล้ว`);
+          window.setTimeout(() => setGroupPushSuccessMsg(''), 4500);
+        }}
+      />
     </>
   );
 };

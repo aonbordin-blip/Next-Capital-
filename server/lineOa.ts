@@ -44,9 +44,12 @@ const LINE_API_BASE = 'https://api.line.me/v2/bot';
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const CONTACTS_FILE_PATH = path.resolve(DATA_DIR, 'line-contacts.json');
 const DELETED_FILE_PATH = path.resolve(DATA_DIR, 'line-deleted.json');
+const GROUPS_FILE_PATH = path.resolve(DATA_DIR, 'line-groups.json');
+const DELETED_GROUPS_FILE_PATH = path.resolve(DATA_DIR, 'line-deleted-groups.json');
 const DOCS_DIR = path.resolve(DATA_DIR, 'line-docs');
 const DOC_IMAGE_TTL_MS = 24 * 60 * 60 * 1000;
 const LINE_FOLLOWER_SYNC_CAP = 150;
+const GROUP_SUMMARY_STALE_MS = 6 * 60 * 60 * 1000;
 
 export interface LineOaContactRecord {
   userId: string;
@@ -59,6 +62,20 @@ export interface LineOaContactRecord {
   isFollowing: boolean;
 }
 
+export interface LineOaGroupRecord {
+  groupId: string;
+  sourceType: 'group' | 'room';
+  groupName: string;
+  customAlias?: string;
+  pictureUrl?: string;
+  lastEventType: 'join' | 'leave' | 'message' | 'manual';
+  lastMessageText?: string;
+  lastInteractionAt: number;
+  isJoined: boolean;
+  memberCount?: number;
+  summarySyncedAt?: number;
+}
+
 export type LineNotifyType =
   | 'payment_reminder'
   | 'overdue_notice'
@@ -66,6 +83,9 @@ export type LineNotifyType =
   | 'rejection'
   | 'delivery'
   | 'installment_quote'
+  | 'dv_request'
+  | 'daily_report'
+  | 'period_closing'
   | 'custom';
 
 export type LineDocumentType = 'approval_cert' | 'quotation' | 'insurance';
@@ -73,6 +93,7 @@ export type LineDocumentType = 'approval_cert' | 'quotation' | 'insurance';
 export interface LineNotifyDetails {
   customerName?: string;
   customerPhone?: string;
+  hideCustomerPhone?: boolean;
   bikeModel?: string;
   bikeModelCode?: string;
   bikeColor?: string;
@@ -112,6 +133,28 @@ export interface LineNotifyDetails {
   insuranceYears?: number;
   rejectionReason?: string;
   rejectionOutcome?: 'pending' | 'rejected';
+  dvTopics?: string[];
+  dvNcb?: string;
+  dvOccupation?: string;
+  dvIncome?: string;
+  dvFinancialDocs?: string;
+  dvDownPaymentText?: string;
+  dvRemark?: string;
+  dvCk?: string;
+  dvYodRate?: string;
+  dailyReportDateText?: string;
+  dailyTotalCases?: number;
+  dailyDealers?: Array<{
+    dealerName: string;
+    subtotal?: number;
+    finances: Array<{ name: string; count: string }>;
+  }>;
+  closingPeriodLabel?: string;
+  closingOfficerTag?: string;
+  closingApproveCount?: number;
+  closingDeliveredCount?: number;
+  closingPendingCount?: number;
+  closingPendingNames?: string[];
 }
 
 function resolveRejectionOutcome(details: LineNotifyDetails): 'pending' | 'rejected' {
@@ -147,6 +190,22 @@ function getLineSecrets(): { token: string; secret: string } {
 
 export function isValidLineUserId(raw?: unknown): raw is string {
   return typeof raw === 'string' && /^U[0-9a-fA-F]{32}$/.test(raw.trim());
+}
+
+export function isValidLineGroupId(raw?: unknown): raw is string {
+  return typeof raw === 'string' && /^C[0-9a-fA-F]{32}$/.test(raw.trim());
+}
+
+export function isValidLineRoomId(raw?: unknown): raw is string {
+  return typeof raw === 'string' && /^R[0-9a-fA-F]{32}$/.test(raw.trim());
+}
+
+export function isValidLineGroupOrRoomId(raw?: unknown): raw is string {
+  return isValidLineGroupId(raw) || isValidLineRoomId(raw);
+}
+
+export function isValidLineTargetId(raw?: unknown): raw is string {
+  return isValidLineUserId(raw) || isValidLineGroupOrRoomId(raw);
 }
 
 function cleanText(raw: unknown, maxLen = 300): string {
@@ -204,11 +263,17 @@ export type CloudDbStatus = 'unknown' | 'connected' | 'permission_denied' | 'err
 
 const FIRESTORE_CONTACTS_COLLECTION = 'line_oa_contacts';
 const FIRESTORE_DELETED_COLLECTION = 'line_oa_deleted';
+const FIRESTORE_GROUPS_COLLECTION = 'line_oa_groups';
+const FIRESTORE_DELETED_GROUPS_COLLECTION = 'line_oa_deleted_groups';
 
 let contactsLoaded = false;
 let contactsCache: LineOaContactRecord[] = [];
 let deletedLoaded = false;
 let deletedMapCache: Record<string, number> = {};
+let groupsLoaded = false;
+let groupsCache: LineOaGroupRecord[] = [];
+let deletedGroupsLoaded = false;
+let deletedGroupsMapCache: Record<string, number> = {};
 let followersApiSupportedCache: boolean | null = null;
 let followersAutoSyncedOnBoot = false;
 let lastWebhookReceivedAt: number | null = null;
@@ -912,6 +977,530 @@ async function deleteContactById(userId: string): Promise<LineOaContactRecord[]>
 }
 
 // ============================================================================
+// Persistent Store: Work Groups (line_oa_groups & line_oa_deleted_groups)
+// ============================================================================
+
+function isPlaceholderGroupName(name?: string): boolean {
+  if (!name) return true;
+  const trimmed = name.trim();
+  return !trimmed || trimmed === 'กลุ่มงาน LINE' || /^กลุ่ม(?:งาน|แชทหลายคน)/.test(trimmed);
+}
+
+function defaultGroupFallbackName(groupId: string, sourceType: 'group' | 'room'): string {
+  const suffix = groupId.slice(-4).toUpperCase();
+  return sourceType === 'room' ? `กลุ่มแชทหลายคน (${suffix})` : `กลุ่มงาน LINE (${suffix})`;
+}
+
+function toFirestoreGroupDoc(record: LineOaGroupRecord): Record<string, unknown> {
+  return {
+    groupId: record.groupId,
+    sourceType: record.sourceType,
+    groupName: record.groupName,
+    ...(record.customAlias ? { customAlias: record.customAlias } : {}),
+    ...(record.pictureUrl ? { pictureUrl: record.pictureUrl } : {}),
+    lastEventType: record.lastEventType,
+    ...(record.lastMessageText ? { lastMessageText: record.lastMessageText } : {}),
+    lastInteractionAt: record.lastInteractionAt,
+    isJoined: record.isJoined,
+    ...(typeof record.memberCount === 'number' && Number.isFinite(record.memberCount)
+      ? { memberCount: Math.max(0, Math.round(record.memberCount)) }
+      : {}),
+    ...(typeof record.summarySyncedAt === 'number' && Number.isFinite(record.summarySyncedAt)
+      ? { summarySyncedAt: Math.round(record.summarySyncedAt) }
+      : {}),
+    updatedAt: Date.now(),
+  };
+}
+
+function sanitizeGroupInput(raw: unknown): LineOaGroupRecord | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const item = raw as Record<string, unknown>;
+  if (!isValidLineGroupOrRoomId(item.groupId)) return null;
+  const groupId = item.groupId.trim();
+  const sourceType: 'group' | 'room' =
+    item.sourceType === 'room' || isValidLineRoomId(groupId) ? 'room' : 'group';
+  const groupName =
+    cleanSingleLine(item.groupName, 160) || defaultGroupFallbackName(groupId, sourceType);
+  const customAlias = cleanSingleLine(item.customAlias, 120) || undefined;
+  const pictureUrl = sanitizeLinePictureUrl(item.pictureUrl);
+  const lastMessageText = cleanSingleLine(item.lastMessageText, 240) || undefined;
+  const lastEventType: LineOaGroupRecord['lastEventType'] =
+    item.lastEventType === 'join' ||
+    item.lastEventType === 'leave' ||
+    item.lastEventType === 'manual'
+      ? item.lastEventType
+      : 'message';
+  const lastInteractionAt =
+    typeof item.lastInteractionAt === 'number' &&
+    Number.isFinite(item.lastInteractionAt) &&
+    item.lastInteractionAt > 0
+      ? Math.round(item.lastInteractionAt)
+      : Date.now();
+  const memberCount =
+    typeof item.memberCount === 'number' && Number.isFinite(item.memberCount) && item.memberCount >= 0
+      ? Math.round(item.memberCount)
+      : undefined;
+  const summarySyncedAt =
+    typeof item.summarySyncedAt === 'number' &&
+    Number.isFinite(item.summarySyncedAt) &&
+    item.summarySyncedAt > 0
+      ? Math.round(item.summarySyncedAt)
+      : undefined;
+
+  return {
+    groupId,
+    sourceType,
+    groupName,
+    ...(customAlias ? { customAlias } : {}),
+    ...(pictureUrl ? { pictureUrl } : {}),
+    lastEventType,
+    ...(lastMessageText ? { lastMessageText } : {}),
+    lastInteractionAt,
+    isJoined: item.isJoined !== false,
+    ...(memberCount !== undefined ? { memberCount } : {}),
+    ...(summarySyncedAt !== undefined ? { summarySyncedAt } : {}),
+  };
+}
+
+function sanitizeDeletedGroupsMapInput(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const entries = Object.entries(raw as Record<string, unknown>)
+    .filter(
+      ([gid, ts]) =>
+        isValidLineGroupOrRoomId(gid) && typeof ts === 'number' && Number.isFinite(ts) && ts > 0
+    )
+    .sort((a, b) => Number(b[1]) - Number(a[1]))
+    .slice(0, 500);
+  for (const [gid, ts] of entries) {
+    out[gid.trim()] = Math.round(Number(ts));
+  }
+  return out;
+}
+
+async function loadDeletedGroupsOnce(): Promise<Record<string, number>> {
+  if (deletedGroupsLoaded) return deletedGroupsMapCache;
+  try {
+    const safePath = ensureConfinedDataPath(DELETED_GROUPS_FILE_PATH);
+    const raw = await fs.promises.readFile(safePath, 'utf8');
+    deletedGroupsMapCache = sanitizeDeletedGroupsMapInput(JSON.parse(raw));
+  } catch {
+    deletedGroupsMapCache = {};
+  }
+  deletedGroupsLoaded = true;
+  return deletedGroupsMapCache;
+}
+
+async function saveDeletedGroupsAtomic(nextMap: Record<string, number>): Promise<void> {
+  const safePath = ensureConfinedDataPath(DELETED_GROUPS_FILE_PATH);
+  const tmpPath = ensureConfinedDataPath(
+    path.join(DATA_DIR, `line-deleted-groups.${process.pid}.tmp`)
+  );
+  await fs.promises.mkdir(DATA_DIR, { recursive: true });
+  await fs.promises.writeFile(tmpPath, JSON.stringify(nextMap, null, 2), 'utf8');
+  await fs.promises.rename(tmpPath, safePath);
+}
+
+async function loadGroupsOnce(): Promise<LineOaGroupRecord[]> {
+  if (groupsLoaded) return groupsCache;
+  try {
+    const safePath = ensureConfinedDataPath(GROUPS_FILE_PATH);
+    const raw = await fs.promises.readFile(safePath, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      groupsCache = parsed
+        .map(sanitizeGroupInput)
+        .filter((item): item is LineOaGroupRecord => item !== null)
+        .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
+        .slice(0, 300);
+    }
+  } catch {
+    groupsCache = [];
+  }
+  groupsLoaded = true;
+  return groupsCache;
+}
+
+async function saveGroupsAtomic(nextList: LineOaGroupRecord[]): Promise<void> {
+  const safePath = ensureConfinedDataPath(GROUPS_FILE_PATH);
+  const tmpPath = ensureConfinedDataPath(path.join(DATA_DIR, `line-groups.${process.pid}.tmp`));
+  await fs.promises.mkdir(DATA_DIR, { recursive: true });
+  await fs.promises.writeFile(tmpPath, JSON.stringify(nextList, null, 2), 'utf8');
+  await fs.promises.rename(tmpPath, safePath);
+}
+
+function mergeTwoGroups(a: LineOaGroupRecord, b: LineOaGroupRecord): LineOaGroupRecord {
+  const newer = a.lastInteractionAt >= b.lastInteractionAt ? a : b;
+  const older = newer === a ? b : a;
+  const groupName = !isPlaceholderGroupName(newer.groupName)
+    ? newer.groupName
+    : !isPlaceholderGroupName(older.groupName)
+    ? older.groupName
+    : newer.groupName || older.groupName;
+  const customAlias = newer.customAlias || older.customAlias;
+  const summarySyncedAt = Math.max(newer.summarySyncedAt || 0, older.summarySyncedAt || 0) || undefined;
+  const memberCount =
+    newer.memberCount !== undefined ? newer.memberCount : older.memberCount;
+
+  return {
+    groupId: newer.groupId,
+    sourceType: newer.sourceType || older.sourceType,
+    groupName,
+    ...(customAlias ? { customAlias } : {}),
+    ...(newer.pictureUrl || older.pictureUrl
+      ? { pictureUrl: newer.pictureUrl || older.pictureUrl }
+      : {}),
+    lastEventType: newer.lastEventType,
+    ...(newer.lastMessageText || older.lastMessageText
+      ? { lastMessageText: newer.lastMessageText ?? older.lastMessageText }
+      : {}),
+    lastInteractionAt: Math.max(newer.lastInteractionAt, older.lastInteractionAt),
+    isJoined: newer.isJoined,
+    ...(memberCount !== undefined ? { memberCount } : {}),
+    ...(summarySyncedAt !== undefined ? { summarySyncedAt } : {}),
+  };
+}
+
+async function saveGroupToFirestore(
+  record: LineOaGroupRecord,
+  clearDeleted = false
+): Promise<void> {
+  const db = getAdminFirestore();
+  if (!db) return;
+  try {
+    const ops: Promise<unknown>[] = [
+      db
+        .collection(FIRESTORE_GROUPS_COLLECTION)
+        .doc(record.groupId)
+        .set(toFirestoreGroupDoc(record)),
+    ];
+    if (clearDeleted) {
+      ops.push(
+        db
+          .collection(FIRESTORE_DELETED_GROUPS_COLLECTION)
+          .doc(record.groupId)
+          .delete()
+          .catch(() => {})
+      );
+    }
+    await Promise.all(ops);
+    markFirestoreSuccess();
+  } catch (err) {
+    markFirestoreFailure(err, 'saveGroupToFirestore');
+  }
+}
+
+async function readSingleGroupStateFromFirestore(
+  groupId: string
+): Promise<{ group: LineOaGroupRecord | null; deletedAt: number }> {
+  const db = getAdminFirestore();
+  if (!db) return { group: null, deletedAt: 0 };
+  try {
+    const [groupSnap, deletedSnap] = await Promise.all([
+      db.collection(FIRESTORE_GROUPS_COLLECTION).doc(groupId).get(),
+      db.collection(FIRESTORE_DELETED_GROUPS_COLLECTION).doc(groupId).get(),
+    ]);
+    markFirestoreSuccess();
+    const group = groupSnap.exists
+      ? sanitizeGroupInput({ ...(groupSnap.data() || {}), groupId })
+      : null;
+    const rawDel = deletedSnap.exists ? deletedSnap.data()?.deletedAt : 0;
+    const deletedAt =
+      typeof rawDel === 'number' && Number.isFinite(rawDel) && rawDel > 0
+        ? Math.round(rawDel)
+        : 0;
+    return { group, deletedAt };
+  } catch (err) {
+    markFirestoreFailure(err, 'readSingleGroupStateFromFirestore');
+    return { group: null, deletedAt: 0 };
+  }
+}
+
+async function syncAllGroupsFromFirestore(): Promise<boolean> {
+  const db = getAdminFirestore();
+  if (!db) return false;
+  try {
+    const [groupsSnap, deletedSnap] = await Promise.all([
+      db.collection(FIRESTORE_GROUPS_COLLECTION).limit(300).get(),
+      db.collection(FIRESTORE_DELETED_GROUPS_COLLECTION).limit(500).get(),
+    ]);
+    markFirestoreSuccess();
+
+    const localGroups = await loadGroupsOnce();
+    const localDeleted = await loadDeletedGroupsOnce();
+
+    const cloudDeleted: Record<string, number> = {};
+    for (const docSnap of deletedSnap.docs) {
+      const gid = docSnap.id;
+      const ts = docSnap.data()?.deletedAt;
+      if (isValidLineGroupOrRoomId(gid) && typeof ts === 'number' && Number.isFinite(ts) && ts > 0) {
+        cloudDeleted[gid.trim()] = Math.round(ts);
+      }
+    }
+
+    const mergedDeleted: Record<string, number> = { ...localDeleted };
+    for (const [gid, ts] of Object.entries(cloudDeleted)) {
+      mergedDeleted[gid] = Math.max(mergedDeleted[gid] || 0, ts);
+    }
+
+    const byId = new Map<string, LineOaGroupRecord>();
+    for (const g of localGroups) {
+      byId.set(g.groupId, g);
+    }
+    for (const docSnap of groupsSnap.docs) {
+      const parsed = sanitizeGroupInput({ ...(docSnap.data() || {}), groupId: docSnap.id });
+      if (!parsed) continue;
+      const prev = byId.get(parsed.groupId);
+      byId.set(parsed.groupId, prev ? mergeTwoGroups(prev, parsed) : parsed);
+    }
+
+    const nextList: LineOaGroupRecord[] = [];
+    for (const g of byId.values()) {
+      const deletedAt = mergedDeleted[g.groupId] || 0;
+      if (deletedAt > 0 && g.lastInteractionAt <= deletedAt) {
+        continue;
+      }
+      if (deletedAt > 0 && g.lastInteractionAt > deletedAt) {
+        delete mergedDeleted[g.groupId];
+      }
+      nextList.push(g);
+    }
+
+    groupsCache = nextList
+      .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
+      .slice(0, 300);
+    deletedGroupsMapCache = sanitizeDeletedGroupsMapInput(mergedDeleted);
+
+    await Promise.all([
+      saveGroupsAtomic(groupsCache).catch(() => {}),
+      saveDeletedGroupsAtomic(deletedGroupsMapCache).catch(() => {}),
+    ]);
+    return true;
+  } catch (err) {
+    markFirestoreFailure(err, 'syncAllGroupsFromFirestore');
+    return false;
+  }
+}
+
+async function persistGroupsBatchToFirestore(params: {
+  upsertGroups: LineOaGroupRecord[];
+  upsertDeleted: Array<[string, number]>;
+  deleteGroupIds: string[];
+  clearDeletedIds: string[];
+}): Promise<void> {
+  const db = getAdminFirestore();
+  if (!db) return;
+
+  type BatchOp = (batch: FirebaseFirestore.WriteBatch) => void;
+  const ops: BatchOp[] = [];
+  const now = Date.now();
+
+  for (const group of params.upsertGroups) {
+    const ref = db.collection(FIRESTORE_GROUPS_COLLECTION).doc(group.groupId);
+    ops.push((batch) => batch.set(ref, toFirestoreGroupDoc(group)));
+  }
+  for (const [gid, deletedAt] of params.upsertDeleted) {
+    const ref = db.collection(FIRESTORE_DELETED_GROUPS_COLLECTION).doc(gid);
+    ops.push((batch) => batch.set(ref, { groupId: gid, deletedAt, updatedAt: now }));
+  }
+  for (const gid of params.deleteGroupIds) {
+    const ref = db.collection(FIRESTORE_GROUPS_COLLECTION).doc(gid);
+    ops.push((batch) => batch.delete(ref));
+  }
+  for (const gid of params.clearDeletedIds) {
+    const ref = db.collection(FIRESTORE_DELETED_GROUPS_COLLECTION).doc(gid);
+    ops.push((batch) => batch.delete(ref));
+  }
+
+  if (ops.length === 0) return;
+
+  try {
+    const CHUNK = 400;
+    for (let i = 0; i < ops.length; i += CHUNK) {
+      const batch = db.batch();
+      for (const apply of ops.slice(i, i + CHUNK)) {
+        apply(batch);
+      }
+      await batch.commit();
+    }
+    markFirestoreSuccess();
+  } catch (err) {
+    markFirestoreFailure(err, 'persistGroupsBatchToFirestore');
+  }
+}
+
+async function upsertGroup(record: LineOaGroupRecord): Promise<LineOaGroupRecord[]> {
+  writeQueue = writeQueue.then(async () => {
+    const existing = await loadGroupsOnce();
+    const deletedMap = await loadDeletedGroupsOnce();
+    let prev = existing.find((g) => g.groupId === record.groupId);
+    let knownDeletedAt = deletedMap[record.groupId] || 0;
+
+    if (!prev) {
+      const cloudState = await readSingleGroupStateFromFirestore(record.groupId);
+      if (cloudState.group) {
+        prev = cloudState.group;
+      }
+      if (cloudState.deletedAt > knownDeletedAt) {
+        knownDeletedAt = cloudState.deletedAt;
+      }
+    }
+
+    const merged: LineOaGroupRecord = prev ? mergeTwoGroups(prev, record) : record;
+    let clearedDeletion = false;
+    if (knownDeletedAt > 0 && merged.lastInteractionAt > knownDeletedAt) {
+      delete deletedMap[record.groupId];
+      deletedGroupsMapCache = deletedMap;
+      clearedDeletion = true;
+      await saveDeletedGroupsAtomic(deletedGroupsMapCache).catch(() => {});
+    }
+
+    const filtered = existing.filter((g) => g.groupId !== record.groupId);
+    groupsCache = [merged, ...filtered]
+      .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
+      .slice(0, 300);
+    await saveGroupsAtomic(groupsCache).catch(() => {});
+    await saveGroupToFirestore(merged, clearedDeletion);
+  });
+  await writeQueue;
+  return groupsCache;
+}
+
+async function updateGroupRecordFields(
+  groupId: string,
+  updater: (prev: LineOaGroupRecord) => LineOaGroupRecord
+): Promise<{ group: LineOaGroupRecord | null; groups: LineOaGroupRecord[] }> {
+  let updatedGroup: LineOaGroupRecord | null = null;
+  writeQueue = writeQueue.then(async () => {
+    await syncAllGroupsFromFirestore();
+    const existing = await loadGroupsOnce();
+    const idx = existing.findIndex((g) => g.groupId === groupId);
+    if (idx === -1) return;
+    updatedGroup = updater(existing[idx]);
+    groupsCache = [
+      updatedGroup,
+      ...existing.filter((g) => g.groupId !== groupId),
+    ]
+      .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
+      .slice(0, 300);
+    await saveGroupsAtomic(groupsCache).catch(() => {});
+    await saveGroupToFirestore(updatedGroup, false);
+  });
+  await writeQueue;
+  return { group: updatedGroup, groups: groupsCache };
+}
+
+async function mergeGroupsBatch(
+  incomingGroups: LineOaGroupRecord[],
+  incomingDeleted?: Record<string, number>
+): Promise<{ groups: LineOaGroupRecord[]; deletedIds: Record<string, number> }> {
+  writeQueue = writeQueue.then(async () => {
+    await syncAllGroupsFromFirestore();
+    const existing = await loadGroupsOnce();
+    const existingDeleted = await loadDeletedGroupsOnce();
+
+    const prevById = new Map<string, LineOaGroupRecord>(existing.map((g) => [g.groupId, g]));
+    const nextDeleted: Record<string, number> = { ...existingDeleted };
+    if (incomingDeleted) {
+      for (const [gid, ts] of Object.entries(incomingDeleted)) {
+        if (
+          !isValidLineGroupOrRoomId(gid) ||
+          typeof ts !== 'number' ||
+          !Number.isFinite(ts) ||
+          ts <= 0
+        ) {
+          continue;
+        }
+        const cleanId = gid.trim();
+        nextDeleted[cleanId] = Math.max(nextDeleted[cleanId] || 0, Math.round(ts));
+      }
+    }
+
+    const byId = new Map<string, LineOaGroupRecord>();
+    for (const g of existing) {
+      byId.set(g.groupId, g);
+    }
+    for (const g of incomingGroups) {
+      const prev = byId.get(g.groupId);
+      byId.set(g.groupId, prev ? mergeTwoGroups(prev, g) : g);
+    }
+
+    const nextList: LineOaGroupRecord[] = [];
+    const upsertGroups: LineOaGroupRecord[] = [];
+    const deleteGroupIds: string[] = [];
+    const clearDeletedIds: string[] = [];
+
+    for (const g of byId.values()) {
+      const deletedAt = nextDeleted[g.groupId] || 0;
+      if (deletedAt > 0 && g.lastInteractionAt <= deletedAt) {
+        if (prevById.has(g.groupId)) {
+          deleteGroupIds.push(g.groupId);
+        }
+        continue;
+      }
+      if (deletedAt > 0 && g.lastInteractionAt > deletedAt) {
+        delete nextDeleted[g.groupId];
+        clearDeletedIds.push(g.groupId);
+      }
+      nextList.push(g);
+      const prev = prevById.get(g.groupId);
+      if (!prev || JSON.stringify(prev) !== JSON.stringify(g)) {
+        upsertGroups.push(g);
+      }
+    }
+
+    const sanitizedDeleted = sanitizeDeletedGroupsMapInput(nextDeleted);
+    const upsertDeleted: Array<[string, number]> = [];
+    for (const [gid, ts] of Object.entries(sanitizedDeleted)) {
+      if ((existingDeleted[gid] || 0) !== ts) {
+        upsertDeleted.push([gid, ts]);
+      }
+    }
+
+    groupsCache = nextList
+      .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
+      .slice(0, 300);
+    deletedGroupsMapCache = sanitizedDeleted;
+
+    await Promise.all([
+      saveGroupsAtomic(groupsCache).catch(() => {}),
+      saveDeletedGroupsAtomic(deletedGroupsMapCache).catch(() => {}),
+      persistGroupsBatchToFirestore({
+        upsertGroups,
+        upsertDeleted,
+        deleteGroupIds,
+        clearDeletedIds,
+      }),
+    ]);
+  });
+  await writeQueue;
+  return { groups: groupsCache, deletedIds: deletedGroupsMapCache };
+}
+
+async function deleteGroupById(groupId: string): Promise<LineOaGroupRecord[]> {
+  writeQueue = writeQueue.then(async () => {
+    const existing = await loadGroupsOnce();
+    const deletedMap = await loadDeletedGroupsOnce();
+    const deletedAt = Date.now();
+    deletedMap[groupId] = deletedAt;
+    deletedGroupsMapCache = sanitizeDeletedGroupsMapInput(deletedMap);
+    groupsCache = existing.filter((g) => g.groupId !== groupId);
+    await Promise.all([
+      saveGroupsAtomic(groupsCache).catch(() => {}),
+      saveDeletedGroupsAtomic(deletedGroupsMapCache).catch(() => {}),
+      persistGroupsBatchToFirestore({
+        upsertGroups: [],
+        upsertDeleted: [[groupId, deletedAt]],
+        deleteGroupIds: [groupId],
+        clearDeletedIds: [],
+      }),
+    ]);
+  });
+  await writeQueue;
+  return groupsCache;
+}
+
+// ============================================================================
 // Firebase ID Token Verification (Google Public Certs + Node Crypto RS256)
 // ============================================================================
 
@@ -1105,6 +1694,67 @@ async function fetchLineUserProfile(
   }
 }
 
+interface LineGroupSummaryResponse {
+  groupId?: string;
+  groupName?: string;
+  pictureUrl?: string;
+}
+
+async function fetchLineGroupSummary(
+  groupId: string,
+  token: string
+): Promise<LineGroupSummaryResponse | null> {
+  if (!token || !isValidLineGroupId(groupId)) return null;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4500);
+  try {
+    const res = await fetch(`${LINE_API_BASE}/group/${encodeURIComponent(groupId)}/summary`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as LineGroupSummaryResponse;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function fetchLineGroupMemberCount(
+  groupId: string,
+  token: string
+): Promise<number | undefined> {
+  if (!token || !isValidLineGroupId(groupId)) return undefined;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(
+      `${LINE_API_BASE}/group/${encodeURIComponent(groupId)}/members/count`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        signal: controller.signal,
+      }
+    );
+    if (!res.ok) return undefined;
+    const json = (await res.json()) as { count?: unknown };
+    if (typeof json.count === 'number' && Number.isFinite(json.count) && json.count >= 0) {
+      return Math.round(json.count);
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 function buildLineFlexRow(
   label: string,
   value: string,
@@ -1182,8 +1832,116 @@ function buildLineMessagesPayload(params: {
       typeof details.overdueDays === 'number' && Number.isFinite(details.overdueDays) && details.overdueDays > 0
         ? Math.round(details.overdueDays)
         : 0;
+    const dvTopicsList = Array.isArray(details.dvTopics)
+      ? details.dvTopics.map((t) => cleanSingleLine(t, 120)).filter(Boolean)
+      : [];
+    const dvTopicsBlock =
+      dvTopicsList.length <= 1
+        ? `📌 หัวข้อ : ${dvTopicsList[0] || '-'}`
+        : ['📌 หัวข้อ :', ...dvTopicsList.map((t) => `  • ${t}`)].join('\n');
+    const dvRemarkText = cleanText(details.dvRemark, 600);
+    const dvDownText =
+      cleanSingleLine(details.dvDownPaymentText, 120) ||
+      (details.downAmount !== undefined
+        ? `${formatBahtNumber(details.downAmount)} บาท`
+        : '-');
+
+    const dailyDealersList = Array.isArray(details.dailyDealers)
+      ? details.dailyDealers.slice(0, 12).map((d) => ({
+          dealerName: cleanSingleLine(d?.dealerName, 120) || 'Dealer',
+          subtotal:
+            typeof d?.subtotal === 'number' && Number.isFinite(d.subtotal)
+              ? Math.max(0, Math.round(d.subtotal))
+              : 0,
+          finances: Array.isArray(d?.finances)
+            ? d.finances.slice(0, 15).map((f) => ({
+                name: cleanSingleLine(f?.name, 60) || '-',
+                count: cleanSingleLine(f?.count, 30) || '0',
+              }))
+            : [],
+        }))
+      : [];
+
+    const dailyFallback = [
+      `📊 รายงานประจำวันยอดเคสไฟแนนซ์ (${cleanSingleLine(details.dailyReportDateText, 40) || '-'})`,
+      ...(officerName ? [`👤 ผู้รายงาน: ${officerName}`] : []),
+      '────────────────────',
+      ...dailyDealersList.flatMap((d) => [
+        `📍 ${d.dealerName} (รวม ${d.subtotal} เคส)`,
+        ...d.finances.map((f) => `• ${f.name} = ${f.count}`),
+      ]),
+      `📊 รวมทั้งหมด: ${
+        typeof details.dailyTotalCases === 'number' && Number.isFinite(details.dailyTotalCases)
+          ? Math.max(0, Math.round(details.dailyTotalCases))
+          : dailyDealersList.reduce((sum, d) => sum + d.subtotal, 0)
+      } เคส`,
+    ].join('\n');
+
+    const closingApproveNum =
+      typeof details.closingApproveCount === 'number' && Number.isFinite(details.closingApproveCount)
+        ? Math.max(0, Math.round(details.closingApproveCount))
+        : 0;
+    const closingDeliveredNum =
+      typeof details.closingDeliveredCount === 'number' && Number.isFinite(details.closingDeliveredCount)
+        ? Math.max(0, Math.round(details.closingDeliveredCount))
+        : 0;
+    const closingPendingNamesList = Array.isArray(details.closingPendingNames)
+      ? details.closingPendingNames.map((n) => cleanSingleLine(n, 120)).filter(Boolean)
+      : [];
+    const closingPendingNum =
+      typeof details.closingPendingCount === 'number' && Number.isFinite(details.closingPendingCount)
+        ? Math.max(0, Math.round(details.closingPendingCount))
+        : closingPendingNamesList.length;
+
+    const closingFallback = [
+      `📊 สรุปปิดยอด ${cleanSingleLine(details.closingPeriodLabel, 60) || '-'}`,
+      `👨‍💼 เจ้าหน้าที่: ${cleanSingleLine(details.closingOfficerTag, 80) || officerName || '-'}`,
+      `✅ Approve: ${closingApproveNum} เคส`,
+      `🏍️ รับรถแล้ว: ${closingDeliveredNum} คัน`,
+      `⏳ ยกยอด: ${closingPendingNum} คัน`,
+      ...(closingPendingNamesList.length > 0
+        ? [
+            `📋 รายชื่อยกยอด (${closingPendingNamesList.length} ราย):`,
+            ...closingPendingNamesList.slice(0, 40).map((n, idx) => `${idx + 1}. ${n}`),
+          ]
+        : ['🎉 รับรถครบแล้ว ไม่มีเคสยกยอด']),
+    ].join('\n');
+
     const defaultFallback =
-      messageType === 'overdue_notice'
+      messageType === 'daily_report'
+        ? dailyFallback
+        : messageType === 'period_closing'
+        ? closingFallback
+        : messageType === 'dv_request'
+        ? [
+            '📋 ขออนุมัติเคส DV',
+            '━━━━━━━━━━━━━━━━━━━━',
+            `👤 ชื่อลูกค้า : ${customerName}`,
+            `🛡️ NCB : ${cleanSingleLine(details.dvNcb, 60) || 'Normal'}`,
+            `🏪 Dealer : ${dealerName || '-'}`,
+            dvTopicsBlock,
+            '──────────────',
+            '🏍️ ข้อมูลรถ & เงินดาวน์',
+            `• รุ่นรถ : ${bikeModel}`,
+            `• รหัสรุ่นรถ : ${bikeModelCode || '-'}`,
+            `• สีรถ : ${bikeColor || '-'}`,
+            `• เงินดาวน์ : ${dvDownText}`,
+            '──────────────',
+            '💼 ข้อมูลอาชีพ & การเงิน',
+            `• อาชีพ : ${cleanSingleLine(details.dvOccupation, 120) || '-'}`,
+            `• รายได้ : ${cleanSingleLine(details.dvIncome, 100) || '-'}`,
+            `• เอกสารการเงิน : ${cleanSingleLine(details.dvFinancialDocs, 120) || '-'}`,
+            '──────────────',
+            dvRemarkText
+              ? dvRemarkText.includes('\n')
+                ? `📝 หมายเหตุ :\n${dvRemarkText}`
+                : `📝 หมายเหตุ : ${dvRemarkText}`
+              : '📝 หมายเหตุ : -',
+            '━━━━━━━━━━━━━━━━━━━━',
+            `👨‍💼 CK : ${cleanSingleLine(details.dvCk, 100) || officerName || '-'}`,
+            `📊 YOD1-9% : ${cleanSingleLine(details.dvYodRate, 60) || '-'}`,
+          ].join('\n')
+        : messageType === 'overdue_notice'
         ? [
             `เรียนคุณ${customerName} ขอแจ้งเตือนค่างวดรถจักรยานยนต์เกินกำหนดชำระครับ`,
             `• รุ่นรถ: ${bikeDisplay}`,
@@ -1207,6 +1965,740 @@ function buildLineMessagesPayload(params: {
       {
         type: 'text',
         text: fallbackText.slice(0, 4500),
+      },
+    ];
+  }
+
+  if (messageType === 'daily_report') {
+    const dateText = cleanSingleLine(details.dailyReportDateText, 40) || '-';
+    const rawDealers = Array.isArray(details.dailyDealers) ? details.dailyDealers : [];
+    const totalDealersCount = rawDealers.length;
+    const dealers = rawDealers.slice(0, 12).map((d, idx) => {
+      const finances = Array.isArray(d?.finances)
+        ? d.finances.slice(0, 15).map((f) => ({
+            name: cleanSingleLine(f?.name, 60) || '-',
+            count: cleanSingleLine(f?.count, 30) || '0',
+          }))
+        : [];
+      const computedSub = finances.reduce((acc, f) => {
+        const m = f.count.match(/\d+/);
+        return acc + (m ? parseInt(m[0], 10) : 0);
+      }, 0);
+      const subtotal =
+        typeof d?.subtotal === 'number' && Number.isFinite(d.subtotal)
+          ? Math.max(0, Math.round(d.subtotal))
+          : computedSub;
+      return {
+        dealerName: cleanSingleLine(d?.dealerName, 120) || `Dealer ${idx + 1}`,
+        subtotal,
+        finances,
+      };
+    });
+
+    const totalCases =
+      typeof details.dailyTotalCases === 'number' && Number.isFinite(details.dailyTotalCases)
+        ? Math.max(0, Math.round(details.dailyTotalCases))
+        : dealers.reduce((sum, d) => sum + d.subtotal, 0);
+
+    const altText = `📊 รายงานประจำวันยอดเคสไฟแนนซ์ (${dateText}) รวม ${totalCases} เคส · ${totalDealersCount} ดีลเลอร์`;
+
+    const dealerBoxes: Array<Record<string, unknown>> = dealers.map((dealer) => {
+      const financeRows: Array<Record<string, unknown>> = dealer.finances.map((f) => {
+        const isNcap = /ncap|next/i.test(f.name);
+        const isActiveCount = f.count !== '0' && f.count !== '-';
+        return buildLineFlexRow(
+          isNcap ? `★ ${f.name}` : f.name,
+          f.count,
+          isActiveCount ? (isNcap ? '#0369A1' : '#0F766E') : '#94A3B8',
+          isActiveCount || isNcap,
+          {
+            labelFlex: 7,
+            valueFlex: 3,
+            labelColor: isNcap ? '#0369A1' : isActiveCount ? '#1E293B' : '#64748B',
+          }
+        );
+      });
+
+      return {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#F8FAFC',
+        borderColor: '#E2E8F0',
+        borderWidth: '1px',
+        cornerRadius: '12px',
+        paddingAll: '12px',
+        spacing: 'xs',
+        contents: [
+          {
+            type: 'box',
+            layout: 'baseline',
+            spacing: 'sm',
+            contents: [
+              {
+                type: 'text',
+                text: `📍 ${dealer.dealerName}`,
+                size: 'xs',
+                weight: 'bold',
+                color: '#0F172A',
+                flex: 7,
+                wrap: true,
+              },
+              {
+                type: 'text',
+                text: `รวม ${dealer.subtotal} เคส`,
+                size: 'xxs',
+                weight: 'bold',
+                color: '#047857',
+                flex: 4,
+                align: 'end',
+              },
+            ],
+          },
+          { type: 'separator', color: '#E2E8F0', margin: 'xs' },
+          ...(financeRows.length > 0
+            ? financeRows
+            : [
+                {
+                  type: 'text',
+                  text: 'ยังไม่มีรายการไฟแนนซ์',
+                  size: 'xxs',
+                  color: '#94A3B8',
+                },
+              ]),
+        ],
+      };
+    });
+
+    if (totalDealersCount > 12) {
+      dealerBoxes.push({
+        type: 'text',
+        text: `...และอีก ${totalDealersCount - 12} ดีลเลอร์`,
+        size: 'xxs',
+        color: '#64748B',
+        align: 'center',
+      });
+    }
+
+    const bodyContents: Array<Record<string, unknown>> = [
+      {
+        type: 'box',
+        layout: 'horizontal',
+        backgroundColor: '#F0FDFA',
+        borderColor: '#99F6E4',
+        borderWidth: '1px',
+        cornerRadius: '12px',
+        paddingAll: '12px',
+        spacing: 'sm',
+        contents: [
+          {
+            type: 'box',
+            layout: 'vertical',
+            flex: 1,
+            contents: [
+              {
+                type: 'text',
+                text: 'จำนวนดีลเลอร์',
+                size: 'xxs',
+                weight: 'bold',
+                color: '#0F766E',
+                align: 'center',
+              },
+              {
+                type: 'text',
+                text: `${totalDealersCount} ร้าน`,
+                size: 'md',
+                weight: 'bold',
+                color: '#134E4A',
+                align: 'center',
+                margin: 'xs',
+              },
+            ],
+          },
+          {
+            type: 'box',
+            layout: 'vertical',
+            flex: 1,
+            contents: [
+              {
+                type: 'text',
+                text: 'รวมยอดเคสทั้งหมด',
+                size: 'xxs',
+                weight: 'bold',
+                color: '#047857',
+                align: 'center',
+              },
+              {
+                type: 'text',
+                text: `${totalCases} เคส`,
+                size: 'md',
+                weight: 'bold',
+                color: '#065F46',
+                align: 'center',
+                margin: 'xs',
+              },
+            ],
+          },
+        ],
+      },
+      ...dealerBoxes,
+    ];
+
+    if (customText) {
+      bodyContents.push({ type: 'separator', margin: 'sm' });
+      bodyContents.push({
+        type: 'text',
+        text: customText.slice(0, 1200),
+        size: 'xs',
+        color: '#334155',
+        wrap: true,
+        margin: 'sm',
+      });
+    }
+
+    const footerLine = officerName
+      ? `ผู้รายงาน: ${officerName}`
+      : 'บมจ. เน็กซ์ แคปปิตอล (Next Capital)';
+
+    return [
+      {
+        type: 'flex',
+        altText: altText.slice(0, 390),
+        contents: {
+          type: 'bubble',
+          size: 'mega',
+          header: {
+            type: 'box',
+            layout: 'vertical',
+            backgroundColor: '#0F766E',
+            paddingAll: '16px',
+            contents: [
+              {
+                type: 'text',
+                text: 'NEXT CAPITAL · รายงานประจำวัน',
+                color: '#CCFBF1',
+                size: 'xxs',
+                weight: 'bold',
+              },
+              {
+                type: 'text',
+                text: 'รายงานยอดเคสไฟแนนซ์ราย Dealer',
+                color: '#FFFFFF',
+                size: 'md',
+                weight: 'bold',
+                margin: 'xs',
+                wrap: true,
+              },
+              {
+                type: 'text',
+                text: `วันที่ ${dateText} · รวม ${totalCases} เคส`,
+                color: '#99F6E4',
+                size: 'xs',
+                margin: 'xs',
+                wrap: true,
+              },
+            ],
+          },
+          body: {
+            type: 'box',
+            layout: 'vertical',
+            spacing: 'sm',
+            paddingAll: '14px',
+            contents: bodyContents,
+          },
+          footer: {
+            type: 'box',
+            layout: 'vertical',
+            paddingAll: '12px',
+            backgroundColor: '#F0FDFA',
+            contents: [
+              {
+                type: 'text',
+                text: footerLine,
+                size: 'xxs',
+                weight: 'bold',
+                color: '#0F766E',
+                align: 'center',
+                wrap: true,
+              },
+            ],
+          },
+        },
+      },
+    ];
+  }
+
+  if (messageType === 'period_closing') {
+    const periodLabel = cleanSingleLine(details.closingPeriodLabel, 60) || '-';
+    const officerTag = cleanSingleLine(details.closingOfficerTag, 80) || officerName || 'เจ้าหน้าที่';
+    const approveCount =
+      typeof details.closingApproveCount === 'number' && Number.isFinite(details.closingApproveCount)
+        ? Math.max(0, Math.round(details.closingApproveCount))
+        : 0;
+    const deliveredCount =
+      typeof details.closingDeliveredCount === 'number' && Number.isFinite(details.closingDeliveredCount)
+        ? Math.max(0, Math.round(details.closingDeliveredCount))
+        : 0;
+    const rawPendingNames = Array.isArray(details.closingPendingNames)
+      ? details.closingPendingNames.map((n) => cleanSingleLine(n, 120)).filter(Boolean)
+      : [];
+    const pendingCount =
+      typeof details.closingPendingCount === 'number' && Number.isFinite(details.closingPendingCount)
+        ? Math.max(0, Math.round(details.closingPendingCount))
+        : rawPendingNames.length;
+    const shownPending = rawPendingNames.slice(0, 40);
+
+    const altText = `📊 สรุปปิดยอด ${periodLabel} (${officerTag}) · Approve ${approveCount} | รับรถแล้ว ${deliveredCount} | ยกยอด ${pendingCount}`;
+
+    const bodyContents: Array<Record<string, unknown>> = [
+      {
+        type: 'box',
+        layout: 'horizontal',
+        spacing: 'sm',
+        contents: [
+          {
+            type: 'box',
+            layout: 'vertical',
+            flex: 1,
+            backgroundColor: '#F0F9FF',
+            borderColor: '#BAE6FD',
+            borderWidth: '1px',
+            cornerRadius: '10px',
+            paddingAll: '10px',
+            contents: [
+              {
+                type: 'text',
+                text: 'Approve',
+                size: 'xxs',
+                weight: 'bold',
+                color: '#0369A1',
+                align: 'center',
+              },
+              {
+                type: 'text',
+                text: `${approveCount}`,
+                size: 'xl',
+                weight: 'bold',
+                color: '#0C4A6E',
+                align: 'center',
+                margin: 'xs',
+              },
+              {
+                type: 'text',
+                text: 'เคส',
+                size: 'xxs',
+                color: '#0284C7',
+                align: 'center',
+              },
+            ],
+          },
+          {
+            type: 'box',
+            layout: 'vertical',
+            flex: 1,
+            backgroundColor: '#ECFDF5',
+            borderColor: '#A7F3D0',
+            borderWidth: '1px',
+            cornerRadius: '10px',
+            paddingAll: '10px',
+            contents: [
+              {
+                type: 'text',
+                text: 'รับรถแล้ว',
+                size: 'xxs',
+                weight: 'bold',
+                color: '#047857',
+                align: 'center',
+              },
+              {
+                type: 'text',
+                text: `${deliveredCount}`,
+                size: 'xl',
+                weight: 'bold',
+                color: '#064E3B',
+                align: 'center',
+                margin: 'xs',
+              },
+              {
+                type: 'text',
+                text: 'คัน',
+                size: 'xxs',
+                color: '#059669',
+                align: 'center',
+              },
+            ],
+          },
+          {
+            type: 'box',
+            layout: 'vertical',
+            flex: 1,
+            backgroundColor: '#FFFBEB',
+            borderColor: '#FDE68A',
+            borderWidth: '1px',
+            cornerRadius: '10px',
+            paddingAll: '10px',
+            contents: [
+              {
+                type: 'text',
+                text: 'ยกยอด',
+                size: 'xxs',
+                weight: 'bold',
+                color: '#B45309',
+                align: 'center',
+              },
+              {
+                type: 'text',
+                text: `${pendingCount}`,
+                size: 'xl',
+                weight: 'bold',
+                color: '#78350F',
+                align: 'center',
+                margin: 'xs',
+              },
+              {
+                type: 'text',
+                text: 'คัน',
+                size: 'xxs',
+                color: '#D97706',
+                align: 'center',
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    if (shownPending.length > 0) {
+      const pendingItems: Array<Record<string, unknown>> = shownPending.map((cName, idx) => ({
+        type: 'text',
+        text: `${idx + 1}. ${cName}`,
+        size: 'xs',
+        weight: 'bold',
+        color: '#78350F',
+        wrap: true,
+      }));
+      if (rawPendingNames.length > shownPending.length) {
+        pendingItems.push({
+          type: 'text',
+          text: `...และอีก ${rawPendingNames.length - shownPending.length} ราย`,
+          size: 'xxs',
+          color: '#B45309',
+        });
+      }
+      bodyContents.push({
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#FFFBEB',
+        borderColor: '#FDE68A',
+        borderWidth: '1px',
+        cornerRadius: '12px',
+        paddingAll: '12px',
+        spacing: 'xs',
+        margin: 'sm',
+        contents: [
+          {
+            type: 'text',
+            text: `รายชื่อยกยอด / รอรับรถ (${pendingCount} ราย)`,
+            size: 'xxs',
+            weight: 'bold',
+            color: '#B45309',
+          },
+          { type: 'separator', color: '#FDE68A', margin: 'xs' },
+          ...pendingItems,
+        ],
+      });
+    } else if (pendingCount === 0) {
+      bodyContents.push({
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#ECFDF5',
+        borderColor: '#A7F3D0',
+        borderWidth: '1px',
+        cornerRadius: '12px',
+        paddingAll: '12px',
+        margin: 'sm',
+        contents: [
+          {
+            type: 'text',
+            text: '🎉 รับรถครบแล้ว ไม่มีเคสยกยอด',
+            size: 'xs',
+            weight: 'bold',
+            color: '#065F46',
+            align: 'center',
+            wrap: true,
+          },
+        ],
+      });
+    }
+
+    if (customText) {
+      bodyContents.push({ type: 'separator', margin: 'sm' });
+      bodyContents.push({
+        type: 'text',
+        text: customText.slice(0, 1200),
+        size: 'xs',
+        color: '#334155',
+        wrap: true,
+        margin: 'sm',
+      });
+    }
+
+    return [
+      {
+        type: 'flex',
+        altText: altText.slice(0, 390),
+        contents: {
+          type: 'bubble',
+          size: 'mega',
+          header: {
+            type: 'box',
+            layout: 'vertical',
+            backgroundColor: '#0369A1',
+            paddingAll: '16px',
+            contents: [
+              {
+                type: 'text',
+                text: 'NEXT CAPITAL · สรุปยอดปิด',
+                color: '#BAE6FD',
+                size: 'xxs',
+                weight: 'bold',
+              },
+              {
+                type: 'text',
+                text: `สรุปปิดยอด ${periodLabel}`,
+                color: '#FFFFFF',
+                size: 'md',
+                weight: 'bold',
+                margin: 'xs',
+                wrap: true,
+              },
+              {
+                type: 'text',
+                text: `เจ้าหน้าที่: ${officerTag}`,
+                color: '#E0F2FE',
+                size: 'xs',
+                margin: 'xs',
+                wrap: true,
+              },
+            ],
+          },
+          body: {
+            type: 'box',
+            layout: 'vertical',
+            spacing: 'sm',
+            paddingAll: '14px',
+            contents: bodyContents,
+          },
+          footer: {
+            type: 'box',
+            layout: 'vertical',
+            paddingAll: '12px',
+            backgroundColor: '#F0F9FF',
+            contents: [
+              {
+                type: 'text',
+                text: `เจ้าหน้าที่: ${officerTag} · Next Capital`,
+                size: 'xxs',
+                weight: 'bold',
+                color: '#0369A1',
+                align: 'center',
+                wrap: true,
+              },
+            ],
+          },
+        },
+      },
+    ];
+  }
+
+  if (messageType === 'dv_request') {
+    const dvTopics = Array.isArray(details.dvTopics)
+      ? details.dvTopics.map((t) => cleanSingleLine(t, 120)).filter(Boolean)
+      : [];
+    const dvNcb = cleanSingleLine(details.dvNcb, 60) || 'Normal';
+    const dvOccupation = cleanSingleLine(details.dvOccupation, 120) || '-';
+    const dvIncome = cleanSingleLine(details.dvIncome, 100) || '-';
+    const dvFinancialDocs = cleanSingleLine(details.dvFinancialDocs, 120) || '-';
+    const dvDownPaymentText =
+      cleanSingleLine(details.dvDownPaymentText, 120) ||
+      (details.downAmount !== undefined
+        ? `${formatBahtNumber(details.downAmount)} บาท`
+        : '-');
+    const dvRemark = cleanText(details.dvRemark, 600);
+    const dvCk = cleanSingleLine(details.dvCk, 100) || officerName || '-';
+    const dvYodRate = cleanSingleLine(details.dvYodRate, 60) || '-';
+    const customerPhone = details.hideCustomerPhone
+      ? ''
+      : cleanSingleLine(details.customerPhone, 40);
+
+    const altText = `📋 ขออนุมัติเคส DV: คุณ${customerName} (${bikeDisplay})${
+      dvTopics.length > 0 ? ` · ${dvTopics.join(', ')}` : ''
+    }`;
+
+    const topicTextLines =
+      dvTopics.length > 0
+        ? dvTopics.map((t, i) => ({
+            type: 'text',
+            text: `${dvTopics.length > 1 ? `${i + 1}. ` : ''}${t}`,
+            size: 'xs',
+            color: '#065F46',
+            weight: 'bold',
+            wrap: true,
+          }))
+        : [
+            {
+              type: 'text',
+              text: '-',
+              size: 'xs',
+              color: '#065F46',
+            },
+          ];
+
+    const rows: Array<Record<string, unknown>> = [
+      {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#ECFDF5',
+        borderColor: '#A7F3D0',
+        borderWidth: '1px',
+        cornerRadius: '12px',
+        paddingAll: '12px',
+        spacing: 'xs',
+        contents: [
+          {
+            type: 'text',
+            text: 'หัวข้อขออนุมัติ DV',
+            size: 'xxs',
+            weight: 'bold',
+            color: '#047857',
+          },
+          ...topicTextLines,
+        ],
+      },
+      buildLineFlexRow('ลูกค้า', `คุณ${customerName}`, '#0F172A', true),
+      ...(customerPhone ? [buildLineFlexRow('เบอร์โทร', customerPhone, '#334155')] : []),
+      buildLineFlexRow('NCB', dvNcb, '#0369A1', true),
+      ...(dealerName ? [buildLineFlexRow('Dealer', dealerName, '#334155')] : []),
+      { type: 'separator', margin: 'xs' },
+      buildLineFlexRow('รุ่นรถ', bikeModel, '#1E293B', true),
+      ...(bikeModelCode ? [buildLineFlexRow('รหัสรุ่น', bikeModelCode, '#0F172A', true)] : []),
+      ...(bikeColor ? [buildLineFlexRow('สีรถ', bikeColor, '#0F172A', true)] : []),
+      buildLineFlexRow('เงินดาวน์', dvDownPaymentText, '#047857', true),
+      { type: 'separator', margin: 'xs' },
+      buildLineFlexRow('อาชีพ', dvOccupation, '#1E293B'),
+      buildLineFlexRow('รายได้', dvIncome, '#0F172A', true),
+      buildLineFlexRow('เอกสารการเงิน', dvFinancialDocs, '#1E293B'),
+    ];
+
+    if (dvRemark) {
+      rows.push({
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#FFFBEB',
+        borderColor: '#FDE68A',
+        borderWidth: '1px',
+        cornerRadius: '10px',
+        paddingAll: '10px',
+        margin: 'sm',
+        contents: [
+          {
+            type: 'text',
+            text: 'หมายเหตุ',
+            size: 'xxs',
+            weight: 'bold',
+            color: '#B45309',
+          },
+          {
+            type: 'text',
+            text: dvRemark,
+            size: 'xs',
+            color: '#78350F',
+            wrap: true,
+            margin: 'xs',
+          },
+        ],
+      });
+    }
+
+    rows.push({ type: 'separator', margin: 'sm' });
+    rows.push(buildLineFlexRow('CK', dvCk, '#0F172A', true));
+    rows.push(buildLineFlexRow('YOD1-9%', dvYodRate, '#B45309', true));
+
+    if (customText) {
+      rows.push({ type: 'separator', margin: 'sm' });
+      rows.push({
+        type: 'text',
+        text: customText.slice(0, 1200),
+        size: 'xs',
+        color: '#334155',
+        wrap: true,
+        margin: 'sm',
+      });
+    }
+
+    return [
+      {
+        type: 'flex',
+        altText: altText.slice(0, 390),
+        contents: {
+          type: 'bubble',
+          size: 'mega',
+          header: {
+            type: 'box',
+            layout: 'vertical',
+            backgroundColor: '#047857',
+            paddingAll: '16px',
+            contents: [
+              {
+                type: 'text',
+                text: 'NEXT CAPITAL · ขออนุมัติเคส DV',
+                color: '#D1FAE5',
+                size: 'xxs',
+                weight: 'bold',
+              },
+              {
+                type: 'text',
+                text: `คุณ${customerName}`,
+                color: '#FFFFFF',
+                size: 'md',
+                weight: 'bold',
+                margin: 'xs',
+                wrap: true,
+              },
+              {
+                type: 'text',
+                text: bikeDisplay,
+                color: '#A7F3D0',
+                size: 'xs',
+                margin: 'xs',
+                wrap: true,
+              },
+            ],
+          },
+          body: {
+            type: 'box',
+            layout: 'vertical',
+            spacing: 'sm',
+            paddingAll: '16px',
+            contents: rows,
+          },
+          footer: {
+            type: 'box',
+            layout: 'vertical',
+            paddingAll: '12px',
+            backgroundColor: '#ECFDF5',
+            contents: [
+              {
+                type: 'text',
+                text: `ผู้ตรวจสอบ (CK): ${dvCk}`,
+                size: 'xxs',
+                weight: 'bold',
+                color: '#065F46',
+                align: 'center',
+                wrap: true,
+              },
+            ],
+          },
+        },
       },
     ];
   }
@@ -2096,7 +3588,9 @@ function buildDocumentFlexMessage(params: {
         ? `${years} ปี`
         : `${totalTerms} เดือน`;
 
-    const customerPhone = cleanSingleLine(details.customerPhone, 40);
+    const customerPhone = details.hideCustomerPhone
+      ? ''
+      : cleanSingleLine(details.customerPhone, 40);
     const docDateText = cleanSingleLine(details.docDateText, 80);
     const proposalCode = cleanSingleLine(details.proposalCode, 40);
     const rateDisplayText = cleanSingleLine(details.rateDisplayText, 80);
@@ -2648,64 +4142,185 @@ export function registerLineWebhookRoute(app: Express): void {
           const ev = rawEvent as {
             type?: unknown;
             timestamp?: unknown;
-            source?: { type?: unknown; userId?: unknown };
+            source?: { type?: unknown; userId?: unknown; groupId?: unknown; roomId?: unknown };
             message?: { type?: unknown; text?: unknown };
           };
-
-          const userId = ev.source?.userId;
-          if (ev.source?.type !== 'user' || !isValidLineUserId(userId)) continue;
 
           const eventTimestamp =
             typeof ev.timestamp === 'number' && Number.isFinite(ev.timestamp)
               ? ev.timestamp
               : Date.now();
 
-          if (ev.type === 'unfollow') {
-            await upsertContact({
-              userId,
-              displayName: 'ลูกค้า LINE OA',
-              lastEventType: 'unfollow',
-              lastMessageText: 'ยกเลิกการติดตาม / บล็อกแชท',
-              lastInteractionAt: eventTimestamp,
-              isFollowing: false,
-            });
-            processed += 1;
+          const sourceType = ev.source?.type;
+
+          // Handle 1:1 customer events
+          if (sourceType === 'user') {
+            const userId = ev.source?.userId;
+            if (!isValidLineUserId(userId)) continue;
+
+            if (ev.type === 'unfollow') {
+              await upsertContact({
+                userId,
+                displayName: 'ลูกค้า LINE OA',
+                lastEventType: 'unfollow',
+                lastMessageText: 'ยกเลิกการติดตาม / บล็อกแชท',
+                lastInteractionAt: eventTimestamp,
+                isFollowing: false,
+              });
+              processed += 1;
+              continue;
+            }
+
+            if (ev.type === 'follow' || ev.type === 'message' || ev.type === 'postback') {
+              const profile = await fetchLineUserProfile(userId, token);
+              let msgSummary = 'เพิ่มเพื่อน LINE OA';
+              if (ev.type === 'postback') {
+                msgSummary = '[กดเมนู / ปุ่มโต้ตอบ LINE OA]';
+              } else if (ev.type === 'message') {
+                const mType = typeof ev.message?.type === 'string' ? ev.message.type : 'message';
+                if (mType === 'text') {
+                  msgSummary = cleanSingleLine(ev.message?.text, 240) || '[ข้อความ]';
+                } else if (mType === 'image') {
+                  msgSummary = '[ส่งรูปภาพ]';
+                } else if (mType === 'sticker') {
+                  msgSummary = '[ส่งสติกเกอร์]';
+                } else if (mType === 'file') {
+                  msgSummary = '[ส่งไฟล์]';
+                } else if (mType === 'location') {
+                  msgSummary = '[ส่งตำแหน่งที่ตั้ง]';
+                } else {
+                  msgSummary = `[ส่ง ${mType}]`;
+                }
+              }
+
+              await upsertContact({
+                userId,
+                displayName: cleanSingleLine(profile?.displayName, 120) || 'ลูกค้า LINE OA',
+                pictureUrl: sanitizeLinePictureUrl(profile?.pictureUrl),
+                statusMessage: cleanSingleLine(profile?.statusMessage, 200) || undefined,
+                lastEventType: ev.type === 'follow' ? 'follow' : 'message',
+                lastMessageText: msgSummary,
+                lastInteractionAt: eventTimestamp,
+                isFollowing: true,
+              });
+              processed += 1;
+            }
             continue;
           }
 
-          if (ev.type === 'follow' || ev.type === 'message' || ev.type === 'postback') {
-            const profile = await fetchLineUserProfile(userId, token);
-            let msgSummary = 'เพิ่มเพื่อน LINE OA';
-            if (ev.type === 'postback') {
-              msgSummary = '[กดเมนู / ปุ่มโต้ตอบ LINE OA]';
-            } else if (ev.type === 'message') {
-              const mType = typeof ev.message?.type === 'string' ? ev.message.type : 'message';
-              if (mType === 'text') {
-                msgSummary = cleanSingleLine(ev.message?.text, 240) || '[ข้อความ]';
-              } else if (mType === 'image') {
-                msgSummary = '[ส่งรูปภาพ]';
-              } else if (mType === 'sticker') {
-                msgSummary = '[ส่งสติกเกอร์]';
-              } else if (mType === 'file') {
-                msgSummary = '[ส่งไฟล์]';
-              } else if (mType === 'location') {
-                msgSummary = '[ส่งตำแหน่งที่ตั้ง]';
-              } else {
-                msgSummary = `[ส่ง ${mType}]`;
-              }
+          // Handle Group & Room events (Work groups)
+          if (sourceType === 'group' || sourceType === 'room') {
+            const groupId = sourceType === 'group' ? ev.source?.groupId : ev.source?.roomId;
+            if (!isValidLineGroupOrRoomId(groupId)) continue;
+            const cleanGroupId = groupId.trim();
+
+            if (ev.type === 'leave') {
+              const existingGroups = await loadGroupsOnce();
+              const prevGroup = existingGroups.find((g) => g.groupId === cleanGroupId);
+              await upsertGroup({
+                groupId: cleanGroupId,
+                sourceType,
+                groupName:
+                  prevGroup?.groupName || defaultGroupFallbackName(cleanGroupId, sourceType),
+                ...(prevGroup?.customAlias ? { customAlias: prevGroup.customAlias } : {}),
+                ...(prevGroup?.pictureUrl ? { pictureUrl: prevGroup.pictureUrl } : {}),
+                lastEventType: 'leave',
+                lastMessageText: 'บอทถูกนำออกจากกลุ่มแล้ว',
+                lastInteractionAt: eventTimestamp,
+                isJoined: false,
+                ...(prevGroup?.memberCount !== undefined
+                  ? { memberCount: prevGroup.memberCount }
+                  : {}),
+                ...(prevGroup?.summarySyncedAt !== undefined
+                  ? { summarySyncedAt: prevGroup.summarySyncedAt }
+                  : {}),
+              });
+              processed += 1;
+              continue;
             }
 
-            await upsertContact({
-              userId,
-              displayName: cleanSingleLine(profile?.displayName, 120) || 'ลูกค้า LINE OA',
-              pictureUrl: sanitizeLinePictureUrl(profile?.pictureUrl),
-              statusMessage: cleanSingleLine(profile?.statusMessage, 200) || undefined,
-              lastEventType: ev.type === 'follow' ? 'follow' : 'message',
-              lastMessageText: msgSummary,
-              lastInteractionAt: eventTimestamp,
-              isFollowing: true,
-            });
-            processed += 1;
+            if (
+              ev.type === 'join' ||
+              ev.type === 'memberJoined' ||
+              ev.type === 'message' ||
+              ev.type === 'postback'
+            ) {
+              const existingGroups = await loadGroupsOnce();
+              const prevGroup = existingGroups.find((g) => g.groupId === cleanGroupId);
+              const needsSummaryRefresh =
+                sourceType === 'group' &&
+                token &&
+                (ev.type === 'join' ||
+                  !prevGroup ||
+                  isPlaceholderGroupName(prevGroup.groupName) ||
+                  !prevGroup.summarySyncedAt ||
+                  Date.now() - prevGroup.summarySyncedAt > GROUP_SUMMARY_STALE_MS);
+
+              let groupName =
+                prevGroup?.groupName || defaultGroupFallbackName(cleanGroupId, sourceType);
+              let pictureUrl = prevGroup?.pictureUrl;
+              let memberCount = prevGroup?.memberCount;
+              let summarySyncedAt = prevGroup?.summarySyncedAt;
+
+              if (needsSummaryRefresh) {
+                const [summary, count] = await Promise.all([
+                  fetchLineGroupSummary(cleanGroupId, token),
+                  fetchLineGroupMemberCount(cleanGroupId, token),
+                ]);
+                if (summary?.groupName) {
+                  groupName = cleanSingleLine(summary.groupName, 160) || groupName;
+                }
+                const sanitizedPic = sanitizeLinePictureUrl(summary?.pictureUrl);
+                if (sanitizedPic) {
+                  pictureUrl = sanitizedPic;
+                }
+                if (count !== undefined) {
+                  memberCount = count;
+                }
+                summarySyncedAt = Date.now();
+              }
+
+              let msgSummary = 'เชิญบอทเข้ากลุ่มแล้ว';
+              let lastEventType: LineOaGroupRecord['lastEventType'] = 'join';
+              if (ev.type === 'memberJoined') {
+                msgSummary = 'มีสมาชิกเข้าร่วมกลุ่ม';
+                lastEventType = 'join';
+              } else if (ev.type === 'postback') {
+                msgSummary = '[กดปุ่มโต้ตอบในกลุ่ม]';
+                lastEventType = 'message';
+              } else if (ev.type === 'message') {
+                lastEventType = 'message';
+                const mType = typeof ev.message?.type === 'string' ? ev.message.type : 'message';
+                if (mType === 'text') {
+                  msgSummary = cleanSingleLine(ev.message?.text, 240) || '[ข้อความในกลุ่ม]';
+                } else if (mType === 'image') {
+                  msgSummary = '[ส่งรูปภาพในกลุ่ม]';
+                } else if (mType === 'sticker') {
+                  msgSummary = '[ส่งสติกเกอร์ในกลุ่ม]';
+                } else if (mType === 'file') {
+                  msgSummary = '[ส่งไฟล์ในกลุ่ม]';
+                } else if (mType === 'location') {
+                  msgSummary = '[ส่งตำแหน่งที่ตั้งในกลุ่ม]';
+                } else {
+                  msgSummary = `[ส่ง ${mType} ในกลุ่ม]`;
+                }
+              }
+
+              await upsertGroup({
+                groupId: cleanGroupId,
+                sourceType,
+                groupName,
+                ...(prevGroup?.customAlias ? { customAlias: prevGroup.customAlias } : {}),
+                ...(pictureUrl ? { pictureUrl } : {}),
+                lastEventType,
+                lastMessageText: msgSummary,
+                lastInteractionAt: eventTimestamp,
+                isJoined: true,
+                ...(memberCount !== undefined ? { memberCount } : {}),
+                ...(summarySyncedAt !== undefined ? { summarySyncedAt } : {}),
+              });
+              processed += 1;
+            }
           }
         }
 
@@ -3050,6 +4665,193 @@ export function registerLineApiRoutes(app: Express): void {
     }
   });
 
+  // Protected: List work groups captured by Webhook
+  app.get('/api/line/groups', lineAdminRateLimit, requireVerifiedFirebaseUser, async (_req, res) => {
+    try {
+      await (writeQueue = writeQueue.then(async () => {
+        await syncAllGroupsFromFirestore();
+      }));
+      const groups = await loadGroupsOnce();
+      const deletedIds = await loadDeletedGroupsOnce();
+
+      res.json({
+        ok: true,
+        groups: [...groups].sort((a, b) => b.lastInteractionAt - a.lastInteractionAt),
+        deletedIds,
+        cloudDbStatus,
+      });
+    } catch (err) {
+      console.error('[line-groups] Read error:', err instanceof Error ? err.message : err);
+      res.status(500).json({ ok: false, error: 'ไม่สามารถโหลดรายชื่อกลุ่มงาน LINE OA ได้' });
+    }
+  });
+
+  // Protected: Merge groups & deletions synced from authenticated Firebase/local backup back onto server
+  app.post('/api/line/groups/sync', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
+    try {
+      const body = (req.body || {}) as { groups?: unknown; deletedIds?: unknown };
+      const rawList = Array.isArray(body.groups) ? body.groups.slice(0, 300) : [];
+      const sanitizedGroups = rawList
+        .map(sanitizeGroupInput)
+        .filter((item): item is LineOaGroupRecord => item !== null);
+      const sanitizedDeleted = sanitizeDeletedGroupsMapInput(body.deletedIds);
+
+      const merged = await mergeGroupsBatch(sanitizedGroups, sanitizedDeleted);
+      res.json({
+        ok: true,
+        groups: merged.groups,
+        deletedIds: merged.deletedIds,
+      });
+    } catch (err) {
+      console.error('[line-groups-sync] Error:', err instanceof Error ? err.message : err);
+      res.status(500).json({ ok: false, error: 'ไม่สามารถซิงค์รายชื่อกลุ่มงาน LINE OA ได้' });
+    }
+  });
+
+  // Protected: Lookup & add a LINE work group manually by Group ID (C... or R...)
+  app.post('/api/line/groups/lookup', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
+    try {
+      const { token } = getLineSecrets();
+      if (!token) {
+        res.status(503).json({
+          ok: false,
+          error: 'ยังไม่ได้ตั้งค่าระบบเชื่อมต่อ LINE OA ในเซิร์ฟเวอร์',
+        });
+        return;
+      }
+
+      const body = (req.body || {}) as { groupId?: unknown; customAlias?: unknown };
+      if (!isValidLineGroupOrRoomId(body.groupId)) {
+        res.status(400).json({
+          ok: false,
+          error: 'รูปแบบ Group ID ไม่ถูกต้อง (ต้องขึ้นต้นด้วย C หรือ R และตามด้วยตัวอักษร/ตัวเลข 32 หลัก)',
+        });
+        return;
+      }
+
+      const groupId = body.groupId.trim();
+      const sourceType: 'group' | 'room' = isValidLineRoomId(groupId) ? 'room' : 'group';
+      const customAlias = cleanSingleLine(body.customAlias, 120) || undefined;
+
+      let groupName = defaultGroupFallbackName(groupId, sourceType);
+      let pictureUrl: string | undefined;
+      let memberCount: number | undefined;
+
+      if (sourceType === 'group') {
+        const [summary, count] = await Promise.all([
+          fetchLineGroupSummary(groupId, token),
+          fetchLineGroupMemberCount(groupId, token),
+        ]);
+        if (!summary) {
+          res.status(404).json({
+            ok: false,
+            error: 'ไม่พบกลุ่มไลน์นี้ หรือบอท LINE OA ยังไม่ได้อยู่ในกลุ่มดังกล่าว (กรุณาเชิญบอทเข้ากลุ่มก่อน)',
+          });
+          return;
+        }
+        groupName = cleanSingleLine(summary.groupName, 160) || groupName;
+        pictureUrl = sanitizeLinePictureUrl(summary.pictureUrl);
+        memberCount = count;
+      }
+
+      const groupRecord: LineOaGroupRecord = {
+        groupId,
+        sourceType,
+        groupName,
+        ...(customAlias ? { customAlias } : {}),
+        ...(pictureUrl ? { pictureUrl } : {}),
+        lastEventType: 'manual',
+        lastMessageText: 'ดึงข้อมูลกลุ่มด้วย Group ID',
+        lastInteractionAt: Date.now(),
+        isJoined: true,
+        ...(memberCount !== undefined ? { memberCount } : {}),
+        summarySyncedAt: Date.now(),
+      };
+
+      await upsertGroup(groupRecord);
+      res.json({ ok: true, group: groupRecord });
+    } catch (err) {
+      console.error('[line-groups-lookup] Error:', err instanceof Error ? err.message : err);
+      res.status(500).json({ ok: false, error: 'ไม่สามารถดึงข้อมูลกลุ่ม LINE ได้' });
+    }
+  });
+
+  // Protected: Update customAlias or refresh group summary for a captured group
+  app.patch('/api/line/groups/:groupId', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
+    const rawGroupId = req.params.groupId;
+    if (!isValidLineGroupOrRoomId(rawGroupId)) {
+      res.status(400).json({ ok: false, error: 'รูปแบบ Group ID ไม่ถูกต้อง' });
+      return;
+    }
+
+    const groupId = rawGroupId.trim();
+    const body = (req.body || {}) as { customAlias?: unknown; refreshSummary?: unknown };
+    const hasAliasField = Object.prototype.hasOwnProperty.call(body, 'customAlias');
+    const cleanedAlias = cleanSingleLine(body.customAlias, 120);
+    const shouldRefreshSummary = body.refreshSummary === true && isValidLineGroupId(groupId);
+
+    try {
+      let summary: LineGroupSummaryResponse | null = null;
+      let memberCount: number | undefined;
+      if (shouldRefreshSummary) {
+        const { token } = getLineSecrets();
+        if (token) {
+          [summary, memberCount] = await Promise.all([
+            fetchLineGroupSummary(groupId, token),
+            fetchLineGroupMemberCount(groupId, token),
+          ]);
+        }
+      }
+
+      const result = await updateGroupRecordFields(groupId, (prev) => {
+        const next: LineOaGroupRecord = {
+          ...prev,
+          ...(summary?.groupName
+            ? { groupName: cleanSingleLine(summary.groupName, 160) || prev.groupName }
+            : {}),
+          ...(sanitizeLinePictureUrl(summary?.pictureUrl)
+            ? { pictureUrl: sanitizeLinePictureUrl(summary?.pictureUrl) }
+            : {}),
+          ...(memberCount !== undefined ? { memberCount } : {}),
+          ...(summary ? { summarySyncedAt: Date.now() } : {}),
+        };
+        if (hasAliasField) {
+          if (cleanedAlias) {
+            next.customAlias = cleanedAlias;
+          } else {
+            delete next.customAlias;
+          }
+        }
+        return next;
+      });
+
+      if (!result.group) {
+        res.status(404).json({ ok: false, error: 'ไม่พบกลุ่มงานนี้ในระบบ' });
+        return;
+      }
+
+      res.json({ ok: true, group: result.group, groups: result.groups });
+    } catch (err) {
+      console.error('[line-groups-patch] Error:', err instanceof Error ? err.message : err);
+      res.status(500).json({ ok: false, error: 'ไม่สามารถอัปเดตข้อมูลกลุ่มงานได้' });
+    }
+  });
+
+  // Protected: Delete a work group from stored list
+  app.delete('/api/line/groups/:groupId', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
+    const groupId = req.params.groupId;
+    if (!isValidLineGroupOrRoomId(groupId)) {
+      res.status(400).json({ ok: false, error: 'รูปแบบ Group ID ไม่ถูกต้อง' });
+      return;
+    }
+    try {
+      const groups = await deleteGroupById(groupId.trim());
+      res.json({ ok: true, groups });
+    } catch {
+      res.status(500).json({ ok: false, error: 'ไม่สามารถลบกลุ่มงานได้' });
+    }
+  });
+
   // Protected: Delete a contact from the stored webhook list
   app.delete('/api/line/contacts/:userId', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
     const userId = req.params.userId;
@@ -3065,11 +4867,12 @@ export function registerLineApiRoutes(app: Express): void {
     }
   });
 
-async function pushLineMessagesToUser(
+async function pushLineMessagesToTarget(
   token: string,
-  userId: string,
+  targetId: string,
   messages: Array<Record<string, unknown>>
 ): Promise<{ ok: true } | { ok: false; status: number; error: string; abortBatch?: boolean }> {
+  const isGroupTarget = isValidLineGroupOrRoomId(targetId);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   let lineRes: globalThis.Response;
@@ -3081,7 +4884,7 @@ async function pushLineMessagesToUser(
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
-        to: userId,
+        to: targetId,
         messages,
       }),
       signal: controller.signal,
@@ -3115,8 +4918,9 @@ async function pushLineMessagesToUser(
         'การเชื่อมต่อ LINE Channel Token ไม่ถูกต้องหรือหมดอายุ กรุณาตรวจสอบการตั้งค่าเซิร์ฟเวอร์';
       abortBatch = true;
     } else if (lineRes.status === 403) {
-      readableThai =
-        'ไม่สามารถส่งถึงลูกค้ารายนี้ได้ (ลูกค้าอาจบล็อก LINE OA หรือแพ็กเกจไม่รองรับ Push API)';
+      readableThai = isGroupTarget
+        ? 'ไม่สามารถส่งข้อความเข้ากลุ่มนี้ได้ (บอทอาจถูกนำออกจากกลุ่มแล้ว หรือยังไม่ได้เปิดสิทธิ์เข้าร่วมกลุ่มใน LINE OA)'
+        : 'ไม่สามารถส่งถึงลูกค้ารายนี้ได้ (ลูกค้าอาจบล็อก LINE OA หรือแพ็กเกจไม่รองรับ Push API)';
     } else if (lineRes.status === 429) {
       readableThai =
         'จำนวนข้อความฟรีรายเดือนของ LINE OA เต็มโควต้าแล้ว (Monthly Limit)';
@@ -3137,7 +4941,7 @@ async function pushLineMessagesToUser(
   return { ok: true };
 }
 
-  // Protected: Send LINE Push Message to linked customer
+  // Protected: Send LINE Push Message to linked customer OR work group
   app.post('/api/line/send', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
     try {
       const { token } = getLineSecrets();
@@ -3150,6 +4954,7 @@ async function pushLineMessagesToUser(
       }
 
       const body = (req.body || {}) as {
+        targetId?: unknown;
         lineUserId?: unknown;
         messageType?: unknown;
         customText?: unknown;
@@ -3157,22 +4962,30 @@ async function pushLineMessagesToUser(
         details?: LineNotifyDetails;
       };
 
-      if (!isValidLineUserId(body.lineUserId)) {
+      const rawTarget =
+        typeof body.targetId === 'string' && body.targetId.trim()
+          ? body.targetId
+          : body.lineUserId;
+
+      if (!isValidLineTargetId(rawTarget)) {
         res.status(400).json({
           ok: false,
-          error: 'ยังไม่ได้ผูก LINE User ID ของลูกค้ารายนี้ หรือรหัสไม่ถูกต้อง',
+          error: 'ยังไม่ได้เลือกผู้รับหรือกลุ่ม LINE OA ปลายทาง หรือรหัสไม่ถูกต้อง',
         });
         return;
       }
 
-      const userId = body.lineUserId.trim();
+      const targetId = rawTarget.trim();
       const messageType: LineNotifyType =
         body.messageType === 'payment_reminder' ||
         body.messageType === 'overdue_notice' ||
         body.messageType === 'approval' ||
         body.messageType === 'rejection' ||
         body.messageType === 'delivery' ||
-        body.messageType === 'installment_quote'
+        body.messageType === 'installment_quote' ||
+        body.messageType === 'dv_request' ||
+        body.messageType === 'daily_report' ||
+        body.messageType === 'period_closing'
           ? body.messageType
           : 'custom';
 
@@ -3198,7 +5011,7 @@ async function pushLineMessagesToUser(
         details,
       });
 
-      const pushResult = await pushLineMessagesToUser(token, userId, messages);
+      const pushResult = await pushLineMessagesToTarget(token, targetId, messages);
       if (!pushResult.ok) {
         res.status(pushResult.status).json({
           ok: false,
@@ -3207,7 +5020,7 @@ async function pushLineMessagesToUser(
         return;
       }
 
-      console.log(`[line-send] Sent ${messageType} push message to ${userId.slice(0, 6)}...`);
+      console.log(`[line-send] Sent ${messageType} push message to ${targetId.slice(0, 6)}...`);
       res.json({ ok: true });
     } catch (err) {
       console.error('[line-send] Error:', err instanceof Error ? err.message : err);
@@ -3283,12 +5096,12 @@ async function pushLineMessagesToUser(
           continue;
         }
 
-        if (!isValidLineUserId(rawUid)) {
+        if (!isValidLineTargetId(rawUid)) {
           results.push({
             caseId,
             lineUserId: rawUid,
             ok: false,
-            error: 'LINE User ID ไม่ถูกต้อง',
+            error: 'LINE Target ID ไม่ถูกต้อง',
           });
           continue;
         }
@@ -3299,7 +5112,10 @@ async function pushLineMessagesToUser(
           item.messageType === 'approval' ||
           item.messageType === 'rejection' ||
           item.messageType === 'delivery' ||
-          item.messageType === 'installment_quote'
+          item.messageType === 'installment_quote' ||
+          item.messageType === 'dv_request' ||
+          item.messageType === 'daily_report' ||
+          item.messageType === 'period_closing'
             ? item.messageType
             : 'custom';
 
@@ -3327,7 +5143,7 @@ async function pushLineMessagesToUser(
           details,
         });
 
-        const pushRes = await pushLineMessagesToUser(token, rawUid, messages);
+        const pushRes = await pushLineMessagesToTarget(token, rawUid, messages);
         if (pushRes.ok) {
           results.push({ caseId, lineUserId: rawUid, ok: true });
         } else {
@@ -3397,7 +5213,7 @@ async function pushLineMessagesToUser(
     }
   });
 
-  // Protected: Upload generated document image & push image (+ optional Flex summary) to LINE OA
+  // Protected: Upload generated document image & push image (+ optional Flex summary) to LINE OA (1:1 or Work Group)
   app.post('/api/line/send-document', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
     try {
       const { token } = getLineSecrets();
@@ -3410,6 +5226,7 @@ async function pushLineMessagesToUser(
       }
 
       const body = (req.body || {}) as {
+        targetId?: unknown;
         lineUserId?: unknown;
         docType?: unknown;
         imageBase64?: unknown;
@@ -3420,10 +5237,15 @@ async function pushLineMessagesToUser(
         details?: LineNotifyDetails;
       };
 
-      if (!isValidLineUserId(body.lineUserId)) {
+      const rawTarget =
+        typeof body.targetId === 'string' && body.targetId.trim()
+          ? body.targetId
+          : body.lineUserId;
+
+      if (!isValidLineTargetId(rawTarget)) {
         res.status(400).json({
           ok: false,
-          error: 'ยังไม่ได้ผูก LINE User ID ของลูกค้ารายนี้ หรือรหัสไม่ถูกต้อง',
+          error: 'ยังไม่ได้เลือกผู้รับหรือกลุ่ม LINE OA ปลายทาง หรือรหัสไม่ถูกต้อง',
         });
         return;
       }
@@ -3443,7 +5265,7 @@ async function pushLineMessagesToUser(
         return;
       }
 
-      const userId = body.lineUserId.trim();
+      const targetId = rawTarget.trim();
       const customText = cleanText(body.customText, 1200);
       const attachSummaryCard = body.attachSummaryCard !== false;
       const sendSummaryOnly = body.sendSummaryOnly === true;
@@ -3458,7 +5280,7 @@ async function pushLineMessagesToUser(
           customText,
           details,
         });
-        const pushResult = await pushLineMessagesToUser(token, userId, [flexMsg]);
+        const pushResult = await pushLineMessagesToTarget(token, targetId, [flexMsg]);
         if (!pushResult.ok) {
           res.status(pushResult.status).json({
             ok: false,
@@ -3466,7 +5288,7 @@ async function pushLineMessagesToUser(
           });
           return;
         }
-        console.log(`[line-send-document] Sent ${docType} Flex summary to ${userId.slice(0, 6)}...`);
+        console.log(`[line-send-document] Sent ${docType} Flex summary to ${targetId.slice(0, 6)}...`);
         res.json({ ok: true });
         return;
       }
@@ -3544,7 +5366,7 @@ async function pushLineMessagesToUser(
         });
       }
 
-      const pushResult = await pushLineMessagesToUser(token, userId, messages);
+      const pushResult = await pushLineMessagesToTarget(token, targetId, messages);
       if (!pushResult.ok) {
         await fs.promises.unlink(mainPath).catch(() => {});
         if (previewPath) {
@@ -3563,7 +5385,7 @@ async function pushLineMessagesToUser(
       }
 
       console.log(
-        `[line-send-document] Sent ${docType} image (${Math.round(decodedMain.buffer.length / 1024)}KB) to ${userId.slice(0, 6)}...`
+        `[line-send-document] Sent ${docType} image (${Math.round(decodedMain.buffer.length / 1024)}KB) to ${targetId.slice(0, 6)}...`
       );
       res.json({ ok: true });
     } catch (err) {

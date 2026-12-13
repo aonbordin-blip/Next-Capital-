@@ -38,6 +38,10 @@ import {
   AlertCircle,
   Cloud,
   Palette,
+  Users,
+  Send,
+  LogIn,
+  Loader2,
 } from 'lucide-react';
 import { triggerHaptic } from '../utils/haptics';
 import { CardModalOverlay } from './CardModalOverlay';
@@ -53,6 +57,37 @@ import {
 import { useFirebase } from '../contexts/FirebaseContext';
 import { sanitizeDvRequestId } from '../utils/dvCasesStorage';
 import { BIKE_COLOR_PRESETS } from '../utils/savedCasesStorage';
+import {
+  areLineGroupListsEqual,
+  getLocalLineGroups,
+  LINE_GROUPS_UPDATED_EVENT,
+} from '../utils/lineContactsStorage';
+import {
+  fetchLineOaGroups,
+  fetchLineOaStatus,
+  LineNotifyDetails,
+  LineOaGroupRecord,
+  LineOaStatus,
+  sendLineOaMessage,
+} from '../utils/lineOaClient';
+
+interface DvGroupPushTarget {
+  customerName: string;
+  ncb: string;
+  dealer: string;
+  topics: string[];
+  bikeModel: string;
+  bikeCode: string;
+  bikeColor?: string;
+  downPayment: string;
+  occupation: string;
+  income: string;
+  financialDocs: string;
+  remark: string;
+  ck: string;
+  yodRate: string;
+  dvMessage: string;
+}
 
 export interface DvTopicItem {
   code: string;
@@ -297,6 +332,26 @@ export function DvApprovalCard({
   const [savedStatusFilter, setSavedStatusFilter] = useState<'all' | DvRequestStatus>('all');
   const [confirmDeleteDvId, setConfirmDeleteDvId] = useState<string | null>(null);
   const [copiedSavedDvId, setCopiedSavedDvId] = useState<string | null>(null);
+
+  // Direct LINE OA Work Group Push Modal state
+  const [dvGroupPushTarget, setDvGroupPushTarget] = useState<DvGroupPushTarget | null>(null);
+  const {
+    shouldRender: shouldRenderGroupPushModal,
+    isClosing: isClosingGroupPushModal,
+    backdropAnimClass: groupPushBackdropClass,
+    sheetAnimClass: groupPushSheetClass,
+  } = useModalTransition(Boolean(dvGroupPushTarget), () => setDvGroupPushTarget(null));
+  const [lineGroups, setLineGroups] = useState<LineOaGroupRecord[]>(() => getLocalLineGroups());
+  const [lineStatus, setLineStatus] = useState<LineOaStatus | null>(null);
+  const [isLoadingLineGroups, setIsLoadingLineGroups] = useState(false);
+  const [lineGroupsError, setLineGroupsError] = useState('');
+  const [groupSearch, setGroupSearch] = useState('');
+  const [selectedGroupId, setSelectedGroupId] = useState<string>('');
+  const [dvSendAsFlex, setDvSendAsFlex] = useState<boolean>(true);
+  const [dvGroupNote, setDvGroupNote] = useState<string>('');
+  const [isSendingToGroup, setIsSendingToGroup] = useState<boolean>(false);
+  const [groupSendError, setGroupSendError] = useState<string>('');
+  const [groupSendSuccessMsg, setGroupSendSuccessMsg] = useState<string>('');
 
   // Sync with main app customer name when changed externally
   useEffect(() => {
@@ -594,6 +649,209 @@ export function DvApprovalCard({
 
     const lineUrl = `https://line.me/R/msg/text/?${encodeURIComponent(text)}`;
     window.open(lineUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const refreshDvLineGroups = async () => {
+    if (!firebaseUser) return;
+    setIsLoadingLineGroups(true);
+    setLineGroupsError('');
+    try {
+      const [statusRes, groupsRes] = await Promise.allSettled([
+        fetchLineOaStatus(),
+        fetchLineOaGroups(),
+      ]);
+      if (statusRes.status === 'fulfilled') {
+        setLineStatus(statusRes.value);
+      }
+      if (groupsRes.status === 'fulfilled') {
+        const list = groupsRes.value;
+        setLineGroups((prev) => (areLineGroupListsEqual(prev, list) ? prev : list));
+        const joined = list.filter((g) => g.isJoined);
+        if (joined.length === 1 && !selectedGroupId) {
+          setSelectedGroupId(joined[0].groupId);
+        }
+      } else {
+        const cached = getLocalLineGroups();
+        if (cached.length > 0) setLineGroups(cached);
+        setLineGroupsError(
+          groupsRes.reason instanceof Error
+            ? groupsRes.reason.message
+            : 'ไม่สามารถโหลดรายชื่อกลุ่มงาน LINE OA ได้'
+        );
+      }
+    } finally {
+      setIsLoadingLineGroups(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!dvGroupPushTarget) return;
+    const cached = getLocalLineGroups();
+    if (cached.length > 0) {
+      setLineGroups((prev) => (areLineGroupListsEqual(prev, cached) ? prev : cached));
+      const joined = cached.filter((g) => g.isJoined);
+      if (joined.length === 1 && !selectedGroupId) {
+        setSelectedGroupId(joined[0].groupId);
+      }
+    }
+    if (firebaseUser) {
+      void refreshDvLineGroups();
+    }
+    const handleGroupsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<LineOaGroupRecord[]>).detail;
+      if (Array.isArray(detail)) {
+        setLineGroups((prev) => (areLineGroupListsEqual(prev, detail) ? prev : detail));
+      }
+    };
+    window.addEventListener(LINE_GROUPS_UPDATED_EVENT, handleGroupsUpdated);
+    return () => {
+      window.removeEventListener(LINE_GROUPS_UPDATED_EVENT, handleGroupsUpdated);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(dvGroupPushTarget), firebaseUser?.uid]);
+
+  const openDvGroupPushFromForm = () => {
+    triggerHaptic('light');
+    setGroupSendError('');
+    setGroupSearch('');
+    setDvSendAsFlex(true);
+    setDvGroupNote('');
+    setDvGroupPushTarget({
+      customerName: dvCustomerName.trim() || 'คุณลูกค้า',
+      ncb: ncb || 'Normal',
+      dealer: dealer.trim(),
+      topics: topics.map((t) => t.trim()).filter(Boolean),
+      bikeModel: bikeModel.trim() || 'รถจักรยานยนต์',
+      bikeCode: bikeCode.trim(),
+      bikeColor: dvBikeColor.trim() || undefined,
+      downPayment: downPayment.trim() || '-',
+      occupation: occupation.trim() || '-',
+      income: income.trim() || '-',
+      financialDocs: financialDocs || '-',
+      remark: remark.trim(),
+      ck: ck.trim() || '-',
+      yodRate: yodRate.trim() || '-',
+      dvMessage: generateDvText(),
+    });
+  };
+
+  const openDvGroupPushFromSaved = (item: SavedDvRequestRecord) => {
+    triggerHaptic('light');
+    setGroupSendError('');
+    setGroupSearch('');
+    setDvSendAsFlex(true);
+    setDvGroupNote('');
+    const fallbackText =
+      item.dvMessage ||
+      [
+        '📋 ขออนุมัติเคส DV',
+        '━━━━━━━━━━━━━━━━━━━━',
+        `👤 ชื่อลูกค้า : ${item.customerName || '-'}`,
+        `🛡️ NCB : ${item.ncb || 'Normal'}`,
+        `🏪 Dealer : ${item.dealer || '-'}`,
+        `📌 หัวข้อ : ${item.topics?.join(', ') || '-'}`,
+        '──────────────',
+        `• รุ่นรถ : ${item.bikeModel || '-'}`,
+        `• รหัสรุ่นรถ : ${item.bikeCode || '-'}`,
+        `• สีรถ : ${item.bikeColor || '-'}`,
+        `• เงินดาวน์ : ${item.downPayment || '-'}`,
+        '──────────────',
+        `• อาชีพ : ${item.occupation || '-'}`,
+        `• รายได้ : ${item.income || '-'}`,
+        `• เอกสารการเงิน : ${item.financialDocs || '-'}`,
+        `📝 หมายเหตุ : ${item.remark || '-'}`,
+        '━━━━━━━━━━━━━━━━━━━━',
+        `👨‍💼 CK : ${item.ck || '-'}`,
+        `📊 YOD1-9% : ${item.yodRate || '-'}`,
+      ].join('\n');
+    setDvGroupPushTarget({
+      customerName: item.customerName?.trim() || 'คุณลูกค้า',
+      ncb: item.ncb || 'Normal',
+      dealer: item.dealer || '',
+      topics: Array.isArray(item.topics) ? item.topics : [],
+      bikeModel: item.bikeModel || 'รถจักรยานยนต์',
+      bikeCode: item.bikeCode || '',
+      bikeColor: item.bikeColor || undefined,
+      downPayment: item.downPayment || '-',
+      occupation: item.occupation || '-',
+      income: item.income || '-',
+      financialDocs: item.financialDocs || '-',
+      remark: item.remark || '',
+      ck: item.ck || '-',
+      yodRate: item.yodRate || '-',
+      dvMessage: fallbackText,
+    });
+  };
+
+  const handleConfirmSendDvToGroup = async () => {
+    if (!dvGroupPushTarget || isSendingToGroup) return;
+    if (!firebaseUser) {
+      setGroupSendError('กรุณาเข้าสู่ระบบ Google ก่อนส่งเข้ากลุ่ม LINE OA');
+      return;
+    }
+    const targetGroup = lineGroups.find((g) => g.groupId === selectedGroupId);
+    if (!targetGroup) {
+      setGroupSendError('กรุณาเลือกกลุ่มงาน LINE OA ปลายทาง');
+      return;
+    }
+    if (!targetGroup.isJoined) {
+      setGroupSendError('บอท LINE OA ไม่อยู่ในกลุ่มนี้แล้ว กรุณาเชิญบอทกลับเข้ากลุ่มก่อนส่ง');
+      return;
+    }
+
+    setIsSendingToGroup(true);
+    setGroupSendError('');
+    triggerHaptic('medium');
+    try {
+      const details: LineNotifyDetails = {
+        customerName: dvGroupPushTarget.customerName,
+        bikeModel: dvGroupPushTarget.bikeModel,
+        bikeModelCode: dvGroupPushTarget.bikeCode || undefined,
+        bikeColor: dvGroupPushTarget.bikeColor || undefined,
+        dealerName: dvGroupPushTarget.dealer || undefined,
+        dvTopics: dvGroupPushTarget.topics,
+        dvNcb: dvGroupPushTarget.ncb,
+        dvOccupation: dvGroupPushTarget.occupation,
+        dvIncome: dvGroupPushTarget.income,
+        dvFinancialDocs: dvGroupPushTarget.financialDocs,
+        dvDownPaymentText: dvGroupPushTarget.downPayment,
+        dvRemark: dvGroupPushTarget.remark || undefined,
+        dvCk: dvGroupPushTarget.ck,
+        dvYodRate: dvGroupPushTarget.yodRate,
+        hideCustomerPhone: true,
+      };
+      const textPayload = dvSendAsFlex
+        ? dvGroupNote.trim() || undefined
+        : dvGroupNote.trim() || dvGroupPushTarget.dvMessage;
+
+      const res = await sendLineOaMessage({
+        targetId: targetGroup.groupId,
+        lineUserId: targetGroup.groupId,
+        messageType: 'dv_request',
+        sendAsFlex: dvSendAsFlex,
+        customText: textPayload,
+        details,
+      });
+
+      if (!res.ok) {
+        triggerHaptic('warning');
+        setGroupSendError(res.error || 'ไม่สามารถส่งเคส DV เข้ากลุ่ม LINE OA ได้');
+        return;
+      }
+
+      const groupLabel = targetGroup.customAlias?.trim() || targetGroup.groupName;
+      triggerHaptic('success');
+      setDvGroupPushTarget(null);
+      setGroupSendSuccessMsg(`✓ ส่งเคส DV คุณ${dvGroupPushTarget.customerName} เข้ากลุ่ม "${groupLabel}" แล้ว`);
+      window.setTimeout(() => setGroupSendSuccessMsg(''), 4500);
+    } catch (err) {
+      triggerHaptic('warning');
+      setGroupSendError(
+        err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการส่งเข้ากลุ่ม LINE OA'
+      );
+    } finally {
+      setIsSendingToGroup(false);
+    }
   };
 
   const handleSaveDvToDatabase = async () => {
@@ -1225,6 +1483,15 @@ export function DvApprovalCard({
                             >
                               <Share2 className="w-3 h-3" />
                               <span>LINE</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openDvGroupPushFromSaved(item)}
+                              className="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                              title="ส่งเข้ากลุ่มงาน LINE OA อัตโนมัติ"
+                            >
+                              <Users className="w-3 h-3" />
+                              <span>ส่งเข้ากลุ่ม LINE OA</span>
                             </button>
                           </div>
 
@@ -2007,13 +2274,20 @@ export function DvApprovalCard({
                 )}
               </div>
 
-              {/* Action Buttons: ปุ่มคัดลอกข้อความและส่ง Line */}
-              <div className="pt-1 flex flex-row items-center justify-center gap-3 sm:gap-4 w-full">
+              {groupSendSuccessMsg && (
+                <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>{groupSendSuccessMsg}</span>
+                </div>
+              )}
+
+              {/* Action Buttons: ปุ่มคัดลอกข้อความ ส่ง Line และส่งเข้ากลุ่ม LINE OA */}
+              <div className="pt-1 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 w-full">
                 {/* Copy Text Button */}
                 <button
                   type="button"
                   onClick={handleCopyText}
-                  className="flex-1 sm:flex-initial sm:min-w-[175px] justify-center px-4 py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100/90 text-sky-900 border border-sky-200/90 dark:bg-sky-950/70 dark:hover:bg-sky-900/80 dark:text-sky-200 dark:border-sky-800/70 text-xs font-bold flex items-center gap-2 shadow-2xs hover:shadow-xs transition-all active:scale-95 cursor-pointer"
+                  className="min-h-[44px] flex-1 sm:flex-initial sm:min-w-[145px] justify-center px-3.5 py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100/90 text-sky-900 border border-sky-200/90 dark:bg-sky-950/70 dark:hover:bg-sky-900/80 dark:text-sky-200 dark:border-sky-800/70 text-xs font-bold flex items-center gap-1.5 shadow-2xs hover:shadow-xs transition-all active:scale-95 cursor-pointer"
                 >
                   {isCopied ? (
                     <>
@@ -2028,16 +2302,16 @@ export function DvApprovalCard({
                   )}
                 </button>
 
-                {/* Send to LINE Button */}
+                {/* Send to LINE (Personal Share URL) Button */}
                 <button
                   type="button"
                   onClick={handleSendLine}
-                  className="flex-1 sm:flex-initial sm:min-w-[175px] justify-center px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 via-[#06c755] to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white text-xs font-extrabold flex items-center gap-2 shadow-sm shadow-emerald-500/30 transition-all active:scale-95 cursor-pointer"
+                  className="min-h-[44px] flex-1 sm:flex-initial sm:min-w-[130px] justify-center px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 via-[#06c755] to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm shadow-emerald-500/30 transition-all active:scale-95 cursor-pointer"
                 >
                   {lineSentFeedback ? (
                     <>
                       <Check className="w-4 h-4 text-white" />
-                      <span>คัดลอก & กำลังส่ง LINE!</span>
+                      <span>กำลังเปิด LINE!</span>
                     </>
                   ) : (
                     <>
@@ -2046,6 +2320,16 @@ export function DvApprovalCard({
                       <ExternalLink className="w-3 h-3 text-emerald-200" />
                     </>
                   )}
+                </button>
+
+                {/* Send directly into LINE OA Work Group */}
+                <button
+                  type="button"
+                  onClick={openDvGroupPushFromForm}
+                  className="min-h-[44px] w-full sm:w-auto sm:min-w-[175px] justify-center px-4 py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm shadow-sky-600/25 transition-all active:scale-95 cursor-pointer"
+                >
+                  <Users className="w-4 h-4 text-white" />
+                  <span>ส่งเข้ากลุ่ม LINE OA</span>
                 </button>
               </div>
             </>
@@ -2178,6 +2462,381 @@ export function DvApprovalCard({
                   className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 text-xs font-bold transition-colors cursor-pointer"
                 >
                   ปิดหน้าต่าง
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal: Push DV Case Directly Into LINE OA Work Group */}
+      {shouldRenderGroupPushModal &&
+        dvGroupPushTarget &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            data-modal-portal="true"
+            className={`fixed inset-0 z-[85] bg-slate-950/75 flex items-center justify-center p-2.5 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] overflow-hidden overscroll-contain ${groupPushBackdropClass}`}
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !isClosingGroupPushModal && !isSendingToGroup) {
+                setDvGroupPushTarget(null);
+              }
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`bg-white dark:bg-slate-900 rounded-3xl w-full max-w-xl max-h-[calc(100dvh-1.25rem)] min-h-0 flex flex-col shadow-2xl border border-sky-200/80 dark:border-sky-800/60 overflow-hidden my-auto ${groupPushSheetClass}`}
+            >
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 bg-gradient-to-r from-sky-600 via-indigo-600 to-emerald-600 text-white flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center shrink-0">
+                    <Users className="w-5 h-5 text-white" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-sm sm:text-base font-black truncate">
+                      ส่งเคส DV เข้ากลุ่ม LINE OA
+                    </h3>
+                    <p className="text-[11px] text-sky-100 truncate">
+                      คุณ{dvGroupPushTarget.customerName} · {dvGroupPushTarget.bikeModel}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={isSendingToGroup}
+                  onClick={() => setDvGroupPushTarget(null)}
+                  className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
+                  aria-label="ปิดหน้าต่าง"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-3.5 bg-slate-50/70 dark:bg-slate-900">
+                {!firebaseUser ? (
+                  <div className="p-4 rounded-2xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="text-xs text-sky-900 dark:text-sky-100 space-y-0.5">
+                      <p className="font-extrabold">กรุณาเข้าสู่ระบบ Google ก่อนส่งเข้ากลุ่ม LINE OA</p>
+                      <p className="text-[11px] text-sky-700 dark:text-sky-300">
+                        ระบบใช้สิทธิ์แอดมินเพื่อดึงรายชื่อกลุ่มงานและสั่งส่งข้อความผ่านบอท OA
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isSigningIn}
+                      onClick={() => void signInWithGoogle()}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
+                    >
+                      <LogIn className="w-3.5 h-3.5" />
+                      <span>{isSigningIn ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ Google'}</span>
+                    </button>
+                  </div>
+                ) : lineStatus?.authChecked && lineStatus.isAdmin === false ? (
+                  <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>บัญชีนี้ไม่มีสิทธิ์ใช้งาน LINE OA ของร้าน กรุณาสลับไปใช้บัญชีแอดมิน</span>
+                  </div>
+                ) : (
+                  <>
+                    {/* Format Toggle: Flex Card vs Standard DV Text */}
+                    <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-200/70 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          setDvSendAsFlex(true);
+                          setDvGroupNote('');
+                        }}
+                        className={`min-h-[44px] py-2 px-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                          dvSendAsFlex
+                            ? 'bg-gradient-to-r from-[#06C755] to-emerald-600 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                        }`}
+                      >
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <span>การ์ด LINE Flex ขออนุมัติ DV</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          setDvSendAsFlex(false);
+                          setDvGroupNote(dvGroupPushTarget.dvMessage);
+                        }}
+                        className={`min-h-[44px] py-2 px-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                          !dvSendAsFlex
+                            ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                        }`}
+                      >
+                        <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
+                        <span>ข้อความมาตรฐาน DV</span>
+                      </button>
+                    </div>
+
+                    {/* Work Group Picker */}
+                    <div className="bg-white dark:bg-slate-800/70 rounded-2xl border border-slate-200 dark:border-slate-700 p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                          <Users className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                          <span>เลือกกลุ่มงานปลายทาง</span>
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isLoadingLineGroups}
+                          onClick={() => void refreshDvLineGroups()}
+                          className="min-h-[34px] px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-sky-50 dark:bg-slate-900 dark:hover:bg-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <RefreshCw className={`w-3 h-3 ${isLoadingLineGroups ? 'animate-spin' : ''}`} />
+                          <span>รีเฟรช</span>
+                        </button>
+                      </div>
+
+                      {lineGroups.length > 0 && (
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={groupSearch}
+                            onChange={(e) => setGroupSearch(e.target.value)}
+                            placeholder="ค้นหาชื่อกลุ่มงาน..."
+                            className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white outline-none focus:border-sky-500"
+                          />
+                        </div>
+                      )}
+
+                      {lineGroupsError && (
+                        <div className="text-[11px] text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-2.5 py-1.5">
+                          {lineGroupsError}
+                        </div>
+                      )}
+
+                      {(() => {
+                        const q = groupSearch.trim().toLowerCase();
+                        const filtered = q
+                          ? lineGroups.filter(
+                              (g) =>
+                                (g.customAlias || '').toLowerCase().includes(q) ||
+                                g.groupName.toLowerCase().includes(q) ||
+                                g.groupId.toLowerCase().includes(q)
+                            )
+                          : lineGroups;
+
+                        if (isLoadingLineGroups && lineGroups.length === 0) {
+                          return (
+                            <div className="py-5 text-center text-xs text-slate-500">
+                              กำลังโหลดรายชื่อกลุ่มงาน LINE OA...
+                            </div>
+                          );
+                        }
+                        if (lineGroups.length === 0) {
+                          return (
+                            <div className="p-3 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/60 text-[11px] text-slate-700 dark:text-slate-200 space-y-1.5">
+                              <p className="font-extrabold text-slate-900 dark:text-white">
+                                ยังไม่พบกลุ่มงาน LINE OA ในระบบ
+                              </p>
+                              <ol className="list-decimal list-inside space-y-1 leading-relaxed">
+                                <li>เปิดสิทธิ์ &ldquo;อนุญาตให้บัญชีเข้าร่วมกลุ่มได้&rdquo; ใน LINE OA Manager</li>
+                                <li>เชิญบอทเข้ากลุ่มทีมงาน DV แล้วพิมพ์ทักในกลุ่ม 1 ข้อความ</li>
+                                <li>กดปุ่ม &ldquo;รีเฟรช&rdquo; ด้านบนเพื่อให้กลุ่มขึ้นให้เลือกทันที</li>
+                              </ol>
+                            </div>
+                          );
+                        }
+                        if (filtered.length === 0) {
+                          return (
+                            <div className="py-4 text-center text-xs text-slate-500">
+                              ไม่พบกลุ่มงานที่ตรงกับคำค้นหา
+                            </div>
+                          );
+                        }
+                        return (
+                          <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700/70 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+                            {filtered.map((g) => {
+                              const isPicked = selectedGroupId === g.groupId;
+                              const title = g.customAlias?.trim() || g.groupName;
+                              const meta = [
+                                g.customAlias?.trim() ? g.groupName : '',
+                                g.isJoined ? 'อยู่ในกลุ่ม' : 'บอทไม่อยู่ในกลุ่ม',
+                                g.memberCount !== undefined ? `${g.memberCount} คน` : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' · ');
+                              return (
+                                <button
+                                  key={g.groupId}
+                                  type="button"
+                                  disabled={!g.isJoined}
+                                  onClick={() => {
+                                    triggerHaptic('light');
+                                    setSelectedGroupId(g.groupId);
+                                    setGroupSendError('');
+                                  }}
+                                  className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer disabled:opacity-50 ${
+                                    isPicked
+                                      ? 'bg-sky-50 dark:bg-sky-950/50'
+                                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    {g.pictureUrl ? (
+                                      <img
+                                        src={g.pictureUrl}
+                                        alt={title}
+                                        className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
+                                      />
+                                    ) : (
+                                      <div className="w-8 h-8 rounded-full bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                                        <Users className="w-4 h-4" />
+                                      </div>
+                                    )}
+                                    <div className="min-w-0 flex-1">
+                                      <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                        {title}
+                                      </div>
+                                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                                        {meta}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  {isPicked ? (
+                                    <Check className="w-4 h-4 text-sky-600 shrink-0" />
+                                  ) : (
+                                    <span className="text-[10.5px] font-bold text-sky-700 px-2 py-0.5 rounded-lg bg-sky-50 border border-sky-200 shrink-0">
+                                      เลือก
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
+                    </div>
+
+                    {/* Preview */}
+                    {dvSendAsFlex ? (
+                      <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-sm bg-white text-xs">
+                        <div className="p-3.5 bg-[#047857] text-white">
+                          <div className="text-[10px] font-bold text-[#D1FAE5]">
+                            NEXT CAPITAL · ขออนุมัติเคส DV
+                          </div>
+                          <div className="text-[14px] font-bold mt-0.5">
+                            คุณ{dvGroupPushTarget.customerName}
+                          </div>
+                          <div className="text-[11px] text-[#A7F3D0]">
+                            {dvGroupPushTarget.bikeModel}
+                            {dvGroupPushTarget.bikeColor ? ` สี${dvGroupPushTarget.bikeColor}` : ''}
+                            {dvGroupPushTarget.bikeCode ? ` (${dvGroupPushTarget.bikeCode})` : ''}
+                          </div>
+                        </div>
+                        <div className="p-3.5 bg-white space-y-2 text-xs tabular-nums">
+                          <div className="rounded-xl p-2 bg-[#ECFDF5] border border-[#A7F3D0]">
+                            <span className="text-[10px] font-bold text-[#047857] block">
+                              หัวข้อขออนุมัติ DV
+                            </span>
+                            <div className="text-xs font-bold text-[#065F46]">
+                              {dvGroupPushTarget.topics.length > 0
+                                ? dvGroupPushTarget.topics.join(', ')
+                                : '-'}
+                            </div>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-[#64748B]">NCB / Dealer</span>
+                            <span className="font-bold text-[#0F172A] text-right">
+                              {dvGroupPushTarget.ncb} · {dvGroupPushTarget.dealer || '-'}
+                            </span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-[#64748B]">เงินดาวน์</span>
+                            <span className="font-bold text-[#047857] text-right">
+                              {dvGroupPushTarget.downPayment}
+                            </span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-[#64748B]">อาชีพ / รายได้</span>
+                            <span className="text-[#1E293B] text-right">
+                              {dvGroupPushTarget.occupation} · {dvGroupPushTarget.income}
+                            </span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-[#64748B]">CK / YOD1-9%</span>
+                            <span className="font-bold text-[#0F172A] text-right">
+                              {dvGroupPushTarget.ck} · {dvGroupPushTarget.yodRate}
+                            </span>
+                          </div>
+                          {dvGroupNote.trim() && (
+                            <div className="pt-2 border-t border-slate-200 text-xs text-[#334155] whitespace-pre-wrap">
+                              {dvGroupNote.trim()}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {/* Note / Message Editor */}
+                    <div className="space-y-1">
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                        {dvSendAsFlex
+                          ? 'หมายเหตุเพิ่มเติมท้ายการ์ด (เว้นว่างได้):'
+                          : 'ข้อความขออนุมัติเคส DV (แก้ไขก่อนส่งได้):'}
+                      </label>
+                      <textarea
+                        rows={dvSendAsFlex ? 2 : 7}
+                        value={dvGroupNote}
+                        onChange={(e) => setDvGroupNote(e.target.value)}
+                        placeholder={
+                          dvSendAsFlex
+                            ? 'พิมพ์หมายเหตุสั้นๆ ถึงทีมงาน (ถ้ามี)...'
+                            : 'ข้อความขออนุมัติเคส DV...'
+                        }
+                        className="w-full p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white outline-none focus:border-sky-500 font-medium leading-relaxed"
+                      />
+                    </div>
+
+                    {groupSendError && (
+                      <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{groupSendError}</span>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+
+              <div className="shrink-0 px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-2.5">
+                <button
+                  type="button"
+                  disabled={isSendingToGroup}
+                  onClick={() => setDvGroupPushTarget(null)}
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    isSendingToGroup ||
+                    !firebaseUser ||
+                    lineStatus?.isAdmin === false ||
+                    !selectedGroupId
+                  }
+                  onClick={() => void handleConfirmSendDvToGroup()}
+                  className="min-h-[44px] flex-1 sm:flex-initial px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#06C755] via-emerald-600 to-teal-600 hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md shadow-emerald-600/25 cursor-pointer disabled:opacity-50 transition-all active:scale-95"
+                >
+                  {isSendingToGroup ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>กำลังส่งเข้ากลุ่ม...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className="w-4 h-4" />
+                      <span>ส่งเข้ากลุ่ม LINE OA ทันที</span>
+                    </>
+                  )}
                 </button>
               </div>
             </div>

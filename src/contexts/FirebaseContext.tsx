@@ -15,12 +15,13 @@ import {
   subscribeUserCases,
   subscribeUserDvRequests,
   subscribeUserLineContacts,
+  subscribeUserLineGroups,
   updateUserProfilePrefs,
   upsertCloudCases,
   upsertCloudDvRequest,
   UserProfilePrefs,
 } from '../utils/cloudSync';
-import { fetchLineOaContacts, fetchLineOaStatus } from '../utils/lineOaClient';
+import { fetchLineOaContacts, fetchLineOaGroups, fetchLineOaStatus } from '../utils/lineOaClient';
 import {
   registerCloudSyncBridge,
   resetCloudSyncTracking,
@@ -129,6 +130,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const unsubscribeCasesRef = useRef<(() => void) | null>(null);
   const unsubscribeDvRequestsRef = useRef<(() => void) | null>(null);
   const unsubscribeLineContactsRef = useRef<(() => void) | null>(null);
+  const unsubscribeLineGroupsRef = useRef<(() => void) | null>(null);
 
   const attachBridgeAndSubscription = useCallback(
     async (targetUser: User, forceTokenRefresh = false) => {
@@ -229,6 +231,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         unsubscribeLineContactsRef.current();
         unsubscribeLineContactsRef.current = null;
       }
+      if (unsubscribeLineGroupsRef.current) {
+        unsubscribeLineGroupsRef.current();
+        unsubscribeLineGroupsRef.current = null;
+      }
 
       // Attach real-time RTDB listener (only when auth is ready & authenticated)
       unsubscribeCasesRef.current = subscribeUserCases(
@@ -265,6 +271,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
 
       unsubscribeLineContactsRef.current = subscribeUserLineContacts(targetUser, () => {});
+      unsubscribeLineGroupsRef.current = subscribeUserLineGroups(targetUser, () => {});
 
       if (pushErr) {
         throw pushErr;
@@ -288,6 +295,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (unsubscribeLineContactsRef.current) {
         unsubscribeLineContactsRef.current();
         unsubscribeLineContactsRef.current = null;
+      }
+      if (unsubscribeLineGroupsRef.current) {
+        unsubscribeLineGroupsRef.current();
+        unsubscribeLineGroupsRef.current = null;
       }
       cloudCreatedAtMapRef.current.clear();
       cloudRecordCreatedAtMapRef.current.clear();
@@ -345,6 +356,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         unsubscribeLineContactsRef.current();
         unsubscribeLineContactsRef.current = null;
       }
+      if (unsubscribeLineGroupsRef.current) {
+        unsubscribeLineGroupsRef.current();
+        unsubscribeLineGroupsRef.current = null;
+      }
       registerCloudSyncBridge(null);
     };
   }, [attachBridgeAndSubscription]);
@@ -379,7 +394,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       lastSyncedAtMs = Date.now();
       try {
-        await fetchLineOaContacts();
+        await Promise.all([fetchLineOaContacts(), fetchLineOaGroups()]);
       } catch {
         // non-fatal background sync
       }
