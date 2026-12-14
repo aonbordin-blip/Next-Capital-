@@ -1221,10 +1221,10 @@ export async function prepareDocumentImagePayloads(blob: Blob): Promise<{
     imageBase64 = await renderBlobToScaledJpegDataUrl(blob, 1560, 0.92);
   }
 
-  // LINE Push API requires previewImageUrl <= 1MB
+  // LINE Push API requires previewImageUrl <= 1MB; always produce a lightweight JPEG preview for PNGs or >300KB images
   let previewBase64: string | undefined;
   const approxMainBytes = Math.floor((imageBase64.length * 3) / 4);
-  if (approxMainBytes > 900 * 1024) {
+  if (blob.type !== 'image/jpeg' || approxMainBytes > 300 * 1024) {
     previewBase64 = await renderBlobToScaledJpegDataUrl(blob, 960, 0.84);
   }
 
@@ -1259,7 +1259,7 @@ export async function sendLineOaDocumentImage(params: {
   attachSummaryCard?: boolean;
   sendSummaryOnly?: boolean;
   details?: LineNotifyDetails;
-}): Promise<{ ok: boolean; error?: string }> {
+}): Promise<{ ok: boolean; error?: string; code?: string }> {
   const effectiveTarget = (params.targetId || params.lineUserId || '').trim();
   const headers = await getAuthHeaders();
 
@@ -1291,11 +1291,12 @@ export async function sendLineOaDocumentImage(params: {
     }),
   });
 
-  const data = (await res.json()) as { ok?: boolean; error?: string };
+  const data = (await res.json()) as { ok?: boolean; error?: string; code?: string };
   if (!res.ok || !data.ok) {
     return {
       ok: false,
       error: data?.error || 'ส่งเอกสารเข้า LINE OA ไม่สำเร็จ',
+      code: data?.code,
     };
   }
   return { ok: true };

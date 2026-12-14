@@ -17,6 +17,7 @@ import {
   Link2,
   Users,
   Shield,
+  Download,
 } from 'lucide-react';
 import { SavedCaseRecord } from '../types';
 import { useModalTransition } from '../hooks/useModalTransition';
@@ -134,6 +135,21 @@ export const LineSendDocumentModal: React.FC<Props> = ({
   const [isSending, setIsSending] = useState(false);
   const [sendError, setSendError] = useState('');
   const [previewUrl, setPreviewUrl] = useState<string>('');
+  const isDevPreviewHost =
+    typeof window !== 'undefined' && window.location.hostname.startsWith('ais-dev-');
+
+  const handleDownloadDocumentImage = () => {
+    if (!imageBlob) return;
+    const url = URL.createObjectURL(imageBlob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${docNumber || docType || 'document'}.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    triggerHaptic('success');
+  };
 
   const isAdminBlocked = Boolean(user && status?.authChecked && status.isAdmin === false);
   const activeGroupRecord = useMemo(() => {
@@ -1532,20 +1548,40 @@ export const LineSendDocumentModal: React.FC<Props> = ({
             </div>
           </div>
 
+          {sendMode === 'image_and_flex' && isDevPreviewHost && !sendError && (
+            <div className="p-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <span className="leading-relaxed">
+                ขณะนี้ใช้งานผ่านลิงก์ Preview (ais-dev) ซึ่งปิดกั้นไม่ให้เซิร์ฟเวอร์ LINE ดึงรูปภาพจากภายนอก หากต้องการส่งให้ลูกค้าเห็นในแชทแนะนำให้ใช้ <strong>"ส่งการ์ด LINE Flex"</strong> หรือเปิดใช้งานผ่านลิงก์สาธารณะหลัง Publish
+              </span>
+            </div>
+          )}
+
           {/* Error Box + Fallback Action */}
           {sendError && (
-            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs space-y-2">
+            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs space-y-2.5">
               <div className="flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                <span>{sendError}</span>
+                <span className="leading-relaxed">{sendError}</span>
               </div>
               {effectiveRecipientId && sendMode === 'image_and_flex' && (
-                <div className="flex justify-end">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {imageBlob && (
+                    <button
+                      type="button"
+                      onClick={handleDownloadDocumentImage}
+                      disabled={isSending}
+                      className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>บันทึกรูป PNG ลงเครื่อง</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void executeSend(true)}
                     disabled={isSending}
-                    className="px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
                   >
                     ส่งเฉพาะการ์ดสรุป (LINE Flex) แทน
                   </button>

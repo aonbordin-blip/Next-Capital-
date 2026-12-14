@@ -461,7 +461,7 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
                       </span>
                     </div>
                     <div className="text-[15px] font-bold text-[#0F172A] leading-snug">
-                      รายงานยอดเคสไฟแนนซ์ราย Dealer
+                      รายงานยอดประจำวัน
                     </div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#99F6E4] text-[#0F766E] text-[10px] font-bold">

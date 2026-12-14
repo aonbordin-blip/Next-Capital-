@@ -2313,7 +2313,7 @@ function buildLineMessagesPayload(params: {
               },
               {
                 type: 'text',
-                text: 'รายงานยอดเคสไฟแนนซ์ราย Dealer',
+                text: 'รายงานยอดประจำวัน',
                 color: '#0F172A',
                 size: 'lg',
                 weight: 'bold',
@@ -5559,12 +5559,124 @@ async function pushLineMessagesToTarget(
     }
   });
 
+  const docImageMemoryCache = new Map<
+    string,
+    { buffer: Buffer; ext: 'png' | 'jpg'; createdAt: number }
+  >();
+
+  const rememberDocImageInMemory = (
+    fileName: string,
+    buffer: Buffer,
+    ext: 'png' | 'jpg'
+  ): void => {
+    const now = Date.now();
+    for (const [k, entry] of docImageMemoryCache.entries()) {
+      if (now - entry.createdAt > DOC_IMAGE_TTL_MS) {
+        docImageMemoryCache.delete(k);
+      }
+    }
+    while (docImageMemoryCache.size >= 40) {
+      const oldestKey = docImageMemoryCache.keys().next().value;
+      if (!oldestKey) break;
+      docImageMemoryCache.delete(oldestKey);
+    }
+    docImageMemoryCache.set(fileName, { buffer, ext, createdAt: now });
+  };
+
+  const probePublicImageUrl = async (
+    url: string
+  ): Promise<{ status: 'ok' } | { status: 'blocked'; detail: string } | { status: 'network_error'; detail: string }> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+    try {
+      const probeRes = await fetch(url, {
+        method: 'GET',
+        redirect: 'manual',
+        headers: {
+          'User-Agent': 'LINE-ImageProxy/1.0',
+          Accept: 'image/png,image/jpeg,image/*;q=0.8',
+        },
+        signal: controller.signal,
+      });
+      const contentType = (probeRes.headers.get('content-type') || '').toLowerCase();
+      // Consume/cancel body cleanly to avoid open socket leaks
+      await probeRes.body?.cancel().catch(() => {});
+      if (probeRes.status === 200 && contentType.startsWith('image/')) {
+        return { status: 'ok' };
+      }
+      return {
+        status: 'blocked',
+        detail: `HTTP ${probeRes.status}${contentType ? ` (${contentType.split(';')[0]})` : ''}`,
+      };
+    } catch (err) {
+      return {
+        status: 'network_error',
+        detail: err instanceof Error ? err.message : String(err),
+      };
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
+  const uploadImageToImgbb = async (
+    buffer: Buffer,
+    apiKey: string
+  ): Promise<string | null> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const form = new URLSearchParams();
+      form.set('image', buffer.toString('base64'));
+      const res = await fetch(
+        `https://api.imgbb.com/1/upload?expiration=86400&key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: form.toString(),
+          signal: controller.signal,
+        }
+      );
+      if (!res.ok) return null;
+      const json = (await res.json()) as {
+        success?: boolean;
+        data?: { url?: string; display_url?: string };
+      };
+      const uploadedUrl = json?.data?.url || json?.data?.display_url;
+      if (json?.success && typeof uploadedUrl === 'string' && uploadedUrl.startsWith('https://')) {
+        return uploadedUrl;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
   // Public HTTPS Asset Route: Serve rendered document images for LINE Messaging API fetcher
   app.get('/api/line/doc/:filename', lineAssetRateLimit, async (req, res) => {
     const rawName = String(req.params.filename || '').trim();
     if (!/^[a-f0-9]{32}(?:_preview)?\.(png|jpg)$/.test(rawName)) {
       res.status(400).json({ ok: false, error: 'Invalid document image identifier' });
       return;
+    }
+
+    const sendImageBuffer = (buf: Buffer, ext: 'png' | 'jpg') => {
+      res.setHeader('Content-Type', ext === 'jpg' ? 'image/jpeg' : 'image/png');
+      res.setHeader('Content-Length', String(buf.length));
+      res.setHeader('Content-Disposition', `inline; filename="${rawName}"`);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.send(buf);
+    };
+
+    const cached = docImageMemoryCache.get(rawName);
+    if (cached) {
+      if (Date.now() - cached.createdAt <= DOC_IMAGE_TTL_MS) {
+        sendImageBuffer(cached.buffer, cached.ext);
+        return;
+      }
+      docImageMemoryCache.delete(rawName);
     }
 
     try {
@@ -5576,12 +5688,9 @@ async function pushLineMessagesToTarget(
         return;
       }
       const fileBuf = await fs.promises.readFile(safePath);
-      const ext = rawName.endsWith('.jpg') ? 'image/jpeg' : 'image/png';
-      res.setHeader('Content-Type', ext);
-      res.setHeader('Content-Length', String(fileBuf.length));
-      res.setHeader('Cache-Control', 'private, no-store, max-age=0');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.send(fileBuf);
+      const ext: 'png' | 'jpg' = rawName.endsWith('.jpg') ? 'jpg' : 'png';
+      rememberDocImageInMemory(rawName, fileBuf, ext);
+      sendImageBuffer(fileBuf, ext);
     } catch {
       res.status(404).json({ ok: false, error: 'Document image not found or expired' });
     }
@@ -5689,33 +5798,103 @@ async function pushLineMessagesToTarget(
       }
 
       const publicOrigin = resolvePublicHttpsOrigin(req);
-      if (!publicOrigin) {
+      const imgbbApiKey = (process.env.IMGBB_API_KEY || '').trim();
+      if (!publicOrigin && !imgbbApiKey) {
         res.status(400).json({
           ok: false,
+          code: 'PUBLIC_IMAGE_HOST_UNREACHABLE',
           error:
             'การส่งรูปเอกสารเข้า LINE OA ต้องใช้งานผ่านลิงก์ HTTPS สาธารณะ (ไม่สามารถส่งจาก localhost ได้)',
         });
         return;
       }
 
-      await fs.promises.mkdir(DOCS_DIR, { recursive: true });
       const fileToken = crypto.randomBytes(16).toString('hex');
       const mainFileName = `${fileToken}.${decodedMain.ext}`;
       const mainPath = ensureConfinedDocPath(path.join(DOCS_DIR, mainFileName));
-      await fs.promises.writeFile(mainPath, decodedMain.buffer);
-
       let previewFileName = mainFileName;
       let previewPath: string | null = null;
       if (decodedPreview) {
         previewFileName = `${fileToken}_preview.${decodedPreview.ext}`;
         previewPath = ensureConfinedDocPath(path.join(DOCS_DIR, previewFileName));
-        await fs.promises.writeFile(previewPath, decodedPreview.buffer);
       }
 
-      void cleanupExpiredDocImages();
+      let originalContentUrl = publicOrigin ? `${publicOrigin}/api/line/doc/${mainFileName}` : '';
+      let previewImageUrl = publicOrigin ? `${publicOrigin}/api/line/doc/${previewFileName}` : '';
 
-      const originalContentUrl = `${publicOrigin}/api/line/doc/${mainFileName}`;
-      const previewImageUrl = `${publicOrigin}/api/line/doc/${previewFileName}`;
+      const cleanupLocalTempDoc = async () => {
+        docImageMemoryCache.delete(mainFileName);
+        if (previewFileName !== mainFileName) {
+          docImageMemoryCache.delete(previewFileName);
+        }
+        await fs.promises.unlink(mainPath).catch(() => {});
+        if (previewPath) {
+          await fs.promises.unlink(previewPath).catch(() => {});
+        }
+      };
+
+      if (publicOrigin) {
+        await fs.promises.mkdir(DOCS_DIR, { recursive: true });
+        await fs.promises.writeFile(mainPath, decodedMain.buffer);
+        rememberDocImageInMemory(mainFileName, decodedMain.buffer, decodedMain.ext);
+
+        if (decodedPreview && previewPath) {
+          await fs.promises.writeFile(previewPath, decodedPreview.buffer);
+          rememberDocImageInMemory(previewFileName, decodedPreview.buffer, decodedPreview.ext);
+        }
+        void cleanupExpiredDocImages();
+
+        // Verify that LINE's external image proxy can actually download the image without hitting an auth/cookie wall
+        const probe = await probePublicImageUrl(originalContentUrl);
+        const isDevPreviewUrl = publicOrigin.includes('ais-dev-');
+        if (probe.status === 'blocked' || (probe.status === 'network_error' && isDevPreviewUrl)) {
+          console.warn(
+            `[line-send-document] Public image probe failed (${probe.status}: ${probe.detail}) on ${publicOrigin}`
+          );
+          if (imgbbApiKey) {
+            const uploadedMain = await uploadImageToImgbb(decodedMain.buffer, imgbbApiKey);
+            const uploadedPreview = decodedPreview
+              ? await uploadImageToImgbb(decodedPreview.buffer, imgbbApiKey)
+              : uploadedMain;
+            await cleanupLocalTempDoc();
+            if (!uploadedMain) {
+              res.status(502).json({
+                ok: false,
+                code: 'PUBLIC_IMAGE_HOST_UNREACHABLE',
+                error: 'ไม่สามารถอัปโหลดรูปภาพไปยังเซิร์ฟเวอร์สำรองได้ กรุณาลองใหม่หรือส่งเป็นการ์ด LINE Flex แทน',
+              });
+              return;
+            }
+            originalContentUrl = uploadedMain;
+            previewImageUrl = uploadedPreview || uploadedMain;
+          } else {
+            await cleanupLocalTempDoc();
+            res.status(422).json({
+              ok: false,
+              code: 'PUBLIC_IMAGE_HOST_UNREACHABLE',
+              error: isDevPreviewUrl
+                ? 'ลิงก์โหมด Preview (ais-dev) ติดหน้ายืนยันตัวตน ทำให้เซิร์ฟเวอร์ LINE ไม่สามารถดึงไฟล์รูปภาพได้ (หากฝืนส่งรูปจะไม่แสดงในแชท) กรุณากด "ส่งเฉพาะการ์ดสรุป (LINE Flex) แทน" หรือใช้งานผ่านลิงก์สาธารณะหลัง Publish'
+                : `เซิร์ฟเวอร์ LINE ไม่สามารถดึงรูปภาพจากลิงก์นี้ได้ (${probe.detail}) กรุณากด "ส่งเฉพาะการ์ดสรุป (LINE Flex) แทน" หรือตรวจสอบการเปิดสิทธิ์สาธารณะของแอป`,
+            });
+            return;
+          }
+        }
+      } else if (imgbbApiKey) {
+        const uploadedMain = await uploadImageToImgbb(decodedMain.buffer, imgbbApiKey);
+        const uploadedPreview = decodedPreview
+          ? await uploadImageToImgbb(decodedPreview.buffer, imgbbApiKey)
+          : uploadedMain;
+        if (!uploadedMain) {
+          res.status(502).json({
+            ok: false,
+            code: 'PUBLIC_IMAGE_HOST_UNREACHABLE',
+            error: 'ไม่สามารถอัปโหลดรูปภาพสำหรับส่งเข้า LINE OA ได้ กรุณาลองส่งเป็นการ์ด LINE Flex แทน',
+          });
+          return;
+        }
+        originalContentUrl = uploadedMain;
+        previewImageUrl = uploadedPreview || uploadedMain;
+      }
 
       const messages: Array<Record<string, unknown>> = [
         {
@@ -5742,18 +5921,10 @@ async function pushLineMessagesToTarget(
 
       const pushResult = await pushLineMessagesToTarget(token, targetId, messages);
       if (!pushResult.ok) {
-        await fs.promises.unlink(mainPath).catch(() => {});
-        if (previewPath) {
-          await fs.promises.unlink(previewPath).catch(() => {});
-        }
-        const isDevPreviewUrl = publicOrigin.includes('ais-dev-');
-        const extraHint =
-          isDevPreviewUrl && pushResult.status === 400
-            ? ' (หมายเหตุ: โหมด Preview อาจปิดกั้นไม่ให้เซิร์ฟเวอร์ LINE ดึงรูปภาพภายนอกได้ ต้องใช้งานบนลิงก์หลัง Publish หรือกดส่งเป็นการ์ดสรุปแทน)'
-            : '';
+        await cleanupLocalTempDoc();
         res.status(pushResult.status).json({
           ok: false,
-          error: `${pushResult.error}${extraHint}`,
+          error: pushResult.error,
         });
         return;
       }
