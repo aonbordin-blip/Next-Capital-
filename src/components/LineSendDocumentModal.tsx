@@ -103,7 +103,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
     isOpen,
     onClose
   );
-  const { user, isSigningIn, signInWithGoogle, signOut } = useFirebase();
+  const { user, isSigningIn, signInWithGoogle } = useFirebase();
 
   const [status, setStatus] = useState<LineOaStatus | null>(null);
   const [targetMode, setTargetMode] = useState<'user' | 'group'>('user');
@@ -151,7 +151,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
     triggerHaptic('success');
   };
 
-  const isAdminBlocked = Boolean(user && status?.authChecked && status.isAdmin === false);
+  const isLineConfigured = Boolean(status?.configured);
   const activeGroupRecord = useMemo(() => {
     if (!selectedGroup) return null;
     return groups.find((g) => g.groupId === selectedGroup.groupId) || selectedGroup;
@@ -256,7 +256,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
   }, [isOpen, user?.uid]);
 
   const loadContacts = async () => {
-    if (!user || status?.isAdmin === false) return;
+    if (!user || !status?.configured) return;
     setIsLoadingContacts(true);
     setContactsError('');
     try {
@@ -279,7 +279,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
   };
 
   const loadGroups = async () => {
-    if (!user || status?.isAdmin === false) return;
+    if (!user || !status?.configured) return;
     setIsLoadingGroups(true);
     setGroupsError('');
     try {
@@ -302,20 +302,20 @@ export const LineSendDocumentModal: React.FC<Props> = ({
 
   useEffect(() => {
     if (!isOpen || !user) return;
-    if (status?.isAdmin === false) {
+    if (status?.authChecked && !status.configured) {
       setContacts([]);
       setGroups([]);
       setContactsError('');
       setGroupsError('');
       return;
     }
-    if (status?.authChecked) {
+    if (status?.authChecked && status.configured) {
       if (showPicker || !caseRecord?.lineUserId) {
         void loadContacts();
       }
       void loadGroups();
     }
-  }, [isOpen, user, status?.authChecked, status?.isAdmin, showPicker, caseRecord?.lineUserId]);
+  }, [isOpen, user, status?.authChecked, status?.configured, showPicker, caseRecord?.lineUserId]);
 
   const linkedLineCaseMap = useMemo(
     () => getLinkedLineCaseMap(),
@@ -574,46 +574,14 @@ export const LineSendDocumentModal: React.FC<Props> = ({
 
         {/* Scrollable Content */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4 bg-slate-50/70">
-          {isAdminBlocked ? (
-            <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 space-y-3">
-              <div className="flex items-start gap-2.5">
-                <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-                <div className="text-xs space-y-1 min-w-0">
-                  <p className="font-extrabold">สงวนสิทธิ์การส่งเอกสารผ่าน LINE OA เฉพาะแอดมินเท่านั้น</p>
-                  <p className="text-[11px] text-rose-800 leading-relaxed break-words">
-                    บัญชี <strong className="font-bold">{user?.email}</strong> ไม่มีสิทธิ์ใช้งาน LINE OA ของร้าน กรุณาสลับไปใช้บัญชีแอดมินที่ได้รับอนุญาต
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => void signOut()}
-                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold cursor-pointer"
-                >
-                  ออกจากระบบ
-                </button>
-                <button
-                  type="button"
-                  onClick={signInWithGoogle}
-                  disabled={isSigningIn}
-                  className="px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <LogIn className="w-3.5 h-3.5" />
-                  <span>{isSigningIn ? 'กำลังเข้าสู่ระบบ...' : 'สลับไปใช้บัญชีแอดมิน'}</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
           {/* Configuration / Auth Warning */}
-          {status && !status.configured && (
+          {user && status?.authChecked && !status.configured && (
             <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
               <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <div>
-                <p className="font-bold">ยังไม่ได้ตั้งค่าคีย์ LINE OA บนเซิร์ฟเวอร์</p>
-                <p className="text-[11px] text-amber-800 mt-0.5">
-                  กรุณาเพิ่ม LINE_CHANNEL_ACCESS_TOKEN และ LINE_CHANNEL_SECRET ใน Settings &gt; Secrets
+                <p className="font-bold">ยังไม่ได้เชื่อมต่อ LINE OA ในบัญชีนี้</p>
+                <p className="text-[11px] text-amber-800 mt-0.5 leading-relaxed">
+                  กรุณากดปุ่ม <strong>LINE OA</strong> บนแถบเมนูเพื่อกรอก Channel Access Token และ Channel Secret ของ LINE OA คุณก่อนส่งเอกสาร
                 </p>
               </div>
             </div>
@@ -1589,8 +1557,6 @@ export const LineSendDocumentModal: React.FC<Props> = ({
               )}
             </div>
           )}
-            </>
-          )}
         </div>
 
         {/* Footer */}
@@ -1609,7 +1575,7 @@ export const LineSendDocumentModal: React.FC<Props> = ({
             onClick={() => void executeSend(sendMode === 'flex_only')}
             disabled={
               isSending ||
-              isAdminBlocked ||
+              !isLineConfigured ||
               (sendMode === 'image_and_flex' && (isPreparingImage || !imageBlob)) ||
               !user ||
               !effectiveRecipientId

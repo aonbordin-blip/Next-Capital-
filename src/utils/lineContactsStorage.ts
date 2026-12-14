@@ -4,6 +4,7 @@ const CONTACTS_STORAGE_KEY = 'ncap_line_oa_contacts_v1';
 const DELETED_STORAGE_KEY = 'ncap_line_oa_deleted_v1';
 const GROUPS_STORAGE_KEY = 'ncap_line_oa_groups_v1';
 const DELETED_GROUPS_STORAGE_KEY = 'ncap_line_oa_deleted_groups_v1';
+const OWNER_UID_STORAGE_KEY = 'ncap_line_oa_owner_uid_v1';
 const MAX_STORED_CONTACTS = 400;
 const MAX_STORED_GROUPS = 250;
 
@@ -521,6 +522,37 @@ export function areLineGroupListsEqual(a: LineOaGroupRecord[], b: LineOaGroupRec
 export function emitLineGroupsUpdated(groups: LineOaGroupRecord[]): void {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(LINE_GROUPS_UPDATED_EVENT, { detail: groups }));
+  }
+}
+
+export function clearLocalLineCaches(): void {
+  try {
+    localStorage.removeItem(CONTACTS_STORAGE_KEY);
+    localStorage.removeItem(DELETED_STORAGE_KEY);
+    localStorage.removeItem(GROUPS_STORAGE_KEY);
+    localStorage.removeItem(DELETED_GROUPS_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+  emitLineContactsUpdated([]);
+  emitLineGroupsUpdated([]);
+}
+
+export function syncLocalLineCacheOwner(uid: string | null): void {
+  try {
+    if (!uid) {
+      localStorage.removeItem(OWNER_UID_STORAGE_KEY);
+      clearLocalLineCaches();
+      return;
+    }
+    const cleanUid = uid.trim();
+    const prevOwner = localStorage.getItem(OWNER_UID_STORAGE_KEY);
+    if (prevOwner && prevOwner !== cleanUid) {
+      clearLocalLineCaches();
+    }
+    localStorage.setItem(OWNER_UID_STORAGE_KEY, cleanUid);
+  } catch {
+    // ignore storage errors
   }
 }
 

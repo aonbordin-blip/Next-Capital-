@@ -10,6 +10,7 @@ import {
 import {
   areLineContactListsEqual,
   areLineGroupListsEqual,
+  clearLocalLineCaches,
   emitLineGroupsUpdated,
   getLocalDeletedLineContacts,
   getLocalDeletedLineGroups,
@@ -29,7 +30,11 @@ import {
   persistLocalLineContacts,
   persistLocalLineGroups,
 } from './lineContactsStorage';
-import { syncLineContactsWithRtdb, syncLineGroupsWithRtdb } from './cloudSync';
+import {
+  clearRtdbLineCaches,
+  syncLineContactsWithRtdb,
+  syncLineGroupsWithRtdb,
+} from './cloudSync';
 
 export { isValidLineGroupOrRoomId, isValidLineTargetId };
 
@@ -47,6 +52,14 @@ export type LineNotifyType =
 
 export type LineDocumentType = 'approval_cert' | 'quotation' | 'insurance';
 
+export const LINE_OA_CONFIG_CHANGED_EVENT = 'ncap-line-oa-config-changed';
+
+export function emitLineOaConfigChanged(status?: LineOaStatus): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(LINE_OA_CONFIG_CHANGED_EVENT, { detail: status }));
+  }
+}
+
 export interface LineOaStatus {
   ok: boolean;
   hasToken: boolean;
@@ -55,6 +68,13 @@ export interface LineOaStatus {
   webhookPath: string;
   authChecked?: boolean;
   isAdmin?: boolean;
+  mode?: 'personal' | 'server_default' | 'unconfigured';
+  hasPersonalConfig?: boolean;
+  canUseServerDefault?: boolean;
+  tokenHint?: string;
+  botName?: string;
+  botBasicId?: string;
+  botPictureUrl?: string;
   lastWebhookReceivedAt?: number | null;
   webhookReceivedCount?: number;
   lastWebhookError?: string | null;
@@ -566,6 +586,75 @@ export async function fetchLineOaStatus(): Promise<LineOaStatus> {
   return data;
 }
 
+export async function savePersonalLineOaConfig(params: {
+  channelAccessToken: string;
+  channelSecret: string;
+  previousStatus?: LineOaStatus | null;
+}): Promise<LineOaStatus> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/line/my-oa', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      channelAccessToken: params.channelAccessToken.trim(),
+      channelSecret: params.channelSecret.trim(),
+    }),
+  });
+  const data = (await res.json()) as LineOaStatus & { error?: string };
+  if (!res.ok || !data.ok) {
+    throw new Error(data?.error || 'ไม่สามารถบันทึกการตั้งค่า LINE OA ส่วนตัวได้');
+  }
+
+  const prev = params.previousStatus;
+  const botOrModeChanged =
+    !prev ||
+    prev.mode !== data.mode ||
+    (prev.botBasicId && data.botBasicId && prev.botBasicId !== data.botBasicId) ||
+    (prev.botName && data.botName && prev.botName !== data.botName) ||
+    (prev.webhookPath && data.webhookPath && prev.webhookPath !== data.webhookPath);
+
+  if (botOrModeChanged) {
+    clearLocalLineCaches();
+    if (auth.currentUser && auth.currentUser.emailVerified) {
+      await clearRtdbLineCaches(auth.currentUser);
+    }
+  }
+  emitLineOaConfigChanged(data);
+  return data;
+}
+
+export async function rotatePersonalLineOaWebhook(): Promise<LineOaStatus> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/line/my-oa/rotate-webhook', {
+    method: 'POST',
+    headers,
+  });
+  const data = (await res.json()) as LineOaStatus & { error?: string };
+  if (!res.ok || !data.ok) {
+    throw new Error(data?.error || 'ไม่สามารถรีเซ็ตลิงก์ Webhook ได้');
+  }
+  emitLineOaConfigChanged(data);
+  return data;
+}
+
+export async function deletePersonalLineOaConfig(): Promise<LineOaStatus> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/line/my-oa', {
+    method: 'DELETE',
+    headers,
+  });
+  const data = (await res.json()) as LineOaStatus & { error?: string };
+  if (!res.ok || !data.ok) {
+    throw new Error(data?.error || 'ไม่สามารถยกเลิกการเชื่อมต่อ LINE OA ส่วนตัวได้');
+  }
+  clearLocalLineCaches();
+  if (auth.currentUser && auth.currentUser.emailVerified) {
+    await clearRtdbLineCaches(auth.currentUser);
+  }
+  emitLineOaConfigChanged(data);
+  return data;
+}
+
 export function filterUnlinkedLineContacts(
   serverContacts: LineOaContactRecord[],
   linkedCaseMap: Map<string, SavedCaseRecord>
@@ -773,7 +862,9 @@ export async function deleteLineOaContact(lineUserId: string): Promise<LineOaCon
   const serverContacts = Array.isArray(data.contacts) ? data.contacts : [];
   const currentUser = auth.currentUser;
   if (currentUser && currentUser.emailVerified) {
-    const synced = await syncLineContactsWithRtdb(currentUser, serverContacts, nextDeleted);
+    const synced = await syncLineContactsWithRtdb(currentUser, serverContacts, nextDeleted, {
+      authoritative: true,
+    });
     return synced.contacts;
   }
 

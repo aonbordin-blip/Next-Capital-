@@ -656,29 +656,26 @@ export function DvApprovalCard({
     setIsLoadingLineGroups(true);
     setLineGroupsError('');
     try {
-      const [statusRes, groupsRes] = await Promise.allSettled([
-        fetchLineOaStatus(),
-        fetchLineOaGroups(),
-      ]);
-      if (statusRes.status === 'fulfilled') {
-        setLineStatus(statusRes.value);
+      const status = await fetchLineOaStatus();
+      setLineStatus(status);
+      if (status.authChecked && !status.configured) {
+        setLineGroups([]);
+        return;
       }
-      if (groupsRes.status === 'fulfilled') {
-        const list = groupsRes.value;
-        setLineGroups((prev) => (areLineGroupListsEqual(prev, list) ? prev : list));
-        const joined = list.filter((g) => g.isJoined);
-        if (joined.length === 1 && !selectedGroupId) {
-          setSelectedGroupId(joined[0].groupId);
-        }
-      } else {
-        const cached = getLocalLineGroups();
-        if (cached.length > 0) setLineGroups(cached);
-        setLineGroupsError(
-          groupsRes.reason instanceof Error
-            ? groupsRes.reason.message
-            : 'ไม่สามารถโหลดรายชื่อกลุ่มงาน LINE OA ได้'
-        );
+      const list = await fetchLineOaGroups();
+      setLineGroups((prev) => (areLineGroupListsEqual(prev, list) ? prev : list));
+      const joined = list.filter((g) => g.isJoined);
+      if (joined.length === 1 && !selectedGroupId) {
+        setSelectedGroupId(joined[0].groupId);
       }
+    } catch (err) {
+      const cached = getLocalLineGroups();
+      if (cached.length > 0) setLineGroups(cached);
+      setLineGroupsError(
+        err instanceof Error
+          ? err.message
+          : 'ไม่สามารถโหลดรายชื่อกลุ่มงาน LINE OA ได้'
+      );
     } finally {
       setIsLoadingLineGroups(false);
     }
@@ -2520,7 +2517,7 @@ export function DvApprovalCard({
                     <div className="text-xs text-sky-900 dark:text-sky-100 space-y-0.5">
                       <p className="font-extrabold">กรุณาเข้าสู่ระบบ Google ก่อนส่งเข้ากลุ่ม LINE OA</p>
                       <p className="text-[11px] text-sky-700 dark:text-sky-300">
-                        ระบบใช้สิทธิ์แอดมินเพื่อดึงรายชื่อกลุ่มงานและสั่งส่งข้อความผ่านบอท OA
+                        ระบบจะใช้ LINE OA ที่เชื่อมต่อไว้ในบัญชีของคุณเพื่อดึงรายชื่อกลุ่มงานและสั่งส่งข้อความ
                       </p>
                     </div>
                     <button
@@ -2533,10 +2530,15 @@ export function DvApprovalCard({
                       <span>{isSigningIn ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ Google'}</span>
                     </button>
                   </div>
-                ) : lineStatus?.authChecked && lineStatus.isAdmin === false ? (
-                  <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>บัญชีนี้ไม่มีสิทธิ์ใช้งาน LINE OA ของร้าน กรุณาสลับไปใช้บัญชีแอดมิน</span>
+                ) : lineStatus?.authChecked && !lineStatus.configured ? (
+                  <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-900 dark:text-amber-200 text-xs font-bold flex items-start gap-2.5">
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <p className="font-extrabold">ยังไม่ได้เชื่อมต่อ LINE OA ในบัญชีนี้</p>
+                      <p className="text-[11px] font-medium leading-relaxed">
+                        กรุณากดปุ่ม <strong>LINE OA</strong> ที่หน้าหลักเพื่อกรอก Channel Access Token และ Channel Secret ของ LINE OA คุณก่อนส่งเคส DV เข้ากลุ่ม
+                      </p>
+                    </div>
                   </div>
                 ) : (
                   <>
@@ -2908,7 +2910,7 @@ export function DvApprovalCard({
                   disabled={
                     isSendingToGroup ||
                     !firebaseUser ||
-                    lineStatus?.isAdmin === false ||
+                    !lineStatus?.configured ||
                     !selectedGroupId
                   }
                   onClick={() => void handleConfirmSendDvToGroup()}

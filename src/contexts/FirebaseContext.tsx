@@ -21,7 +21,13 @@ import {
   upsertCloudDvRequest,
   UserProfilePrefs,
 } from '../utils/cloudSync';
-import { fetchLineOaContacts, fetchLineOaGroups, fetchLineOaStatus } from '../utils/lineOaClient';
+import {
+  fetchLineOaContacts,
+  fetchLineOaGroups,
+  fetchLineOaStatus,
+  LINE_OA_CONFIG_CHANGED_EVENT,
+} from '../utils/lineOaClient';
+import { syncLocalLineCacheOwner } from '../utils/lineContactsStorage';
 import {
   registerCloudSyncBridge,
   resetCloudSyncTracking,
@@ -305,6 +311,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       if (!nextUser || !nextUser.email || !nextUser.emailVerified) {
         activeUserRef.current = null;
+        syncLocalLineCacheOwner(null);
         resetCloudSyncTracking();
         resetDvCloudTracking();
         setUser(null);
@@ -330,6 +337,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setApprovalDocSkippedCount(0);
       }
 
+      syncLocalLineCacheOwner(nextUser.uid);
       activeUserRef.current = nextUser;
       setUser(nextUser);
       setAuthReady(true);
@@ -364,11 +372,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, [attachBridgeAndSubscription]);
 
-  // Background capture & server re-hydration for LINE OA contacts while admin has app open
+  // Background capture & server re-hydration for LINE OA contacts while user has a configured LINE OA
   useEffect(() => {
     if (!user || !user.emailVerified) return;
     let cancelled = false;
-    let isEligibleAdmin: boolean | null = null;
+    let isLineConfigured: boolean | null = null;
     let lastSyncedAtMs = 0;
 
     const runLineBackgroundSync = async (force = false) => {
@@ -377,12 +385,12 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const now = Date.now();
       if (!force && now - lastSyncedAtMs < 15000) return;
 
-      if (isEligibleAdmin === null) {
+      if (isLineConfigured === null) {
         try {
           const st = await fetchLineOaStatus();
           if (cancelled) return;
           if (st.authChecked) {
-            isEligibleAdmin = Boolean(st.configured && st.isAdmin);
+            isLineConfigured = Boolean(st.configured);
           } else {
             return;
           }
@@ -390,7 +398,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           return;
         }
       }
-      if (!isEligibleAdmin) return;
+      if (!isLineConfigured) return;
 
       lastSyncedAtMs = Date.now();
       try {
@@ -411,14 +419,21 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         void runLineBackgroundSync(false);
       }
     };
+    const handleLineConfigChanged = () => {
+      isLineConfigured = null;
+      lastSyncedAtMs = 0;
+      void runLineBackgroundSync(true);
+    };
     window.addEventListener('focus', handleVisibilityOrFocus);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener(LINE_OA_CONFIG_CHANGED_EVENT, handleLineConfigChanged);
 
     return () => {
       cancelled = true;
       window.clearInterval(intervalId);
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener(LINE_OA_CONFIG_CHANGED_EVENT, handleLineConfigChanged);
     };
   }, [user?.uid, user?.emailVerified]);
 

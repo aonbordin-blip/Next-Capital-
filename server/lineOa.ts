@@ -46,6 +46,8 @@ const CONTACTS_FILE_PATH = path.resolve(DATA_DIR, 'line-contacts.json');
 const DELETED_FILE_PATH = path.resolve(DATA_DIR, 'line-deleted.json');
 const GROUPS_FILE_PATH = path.resolve(DATA_DIR, 'line-groups.json');
 const DELETED_GROUPS_FILE_PATH = path.resolve(DATA_DIR, 'line-deleted-groups.json');
+const TENANTS_FILE_PATH = path.resolve(DATA_DIR, 'line-tenants.json');
+const TENANTS_DIR = path.resolve(DATA_DIR, 'tenants');
 const DOCS_DIR = path.resolve(DATA_DIR, 'line-docs');
 const DOC_IMAGE_TTL_MS = 24 * 60 * 60 * 1000;
 const LINE_FOLLOWER_SYNC_CAP = 150;
@@ -175,6 +177,7 @@ function resolveRejectionOutcome(details: LineNotifyDetails): 'pending' | 'rejec
 interface VerifiedFirebaseUser {
   uid: string;
   email: string;
+  isAdmin: boolean;
 }
 
 interface AuthedRequest extends Request {
@@ -256,7 +259,7 @@ function formatBahtDecimal(val?: unknown): string {
 }
 
 // ============================================================================
-// Persistent Store: Firebase Admin Firestore + Confined Local Cache (.data)
+// Multi-Tenant Credential Encryption & Per-User Isolated Persistence (.data)
 // ============================================================================
 
 export type CloudDbStatus = 'unknown' | 'connected' | 'permission_denied' | 'error' | 'unavailable';
@@ -266,26 +269,385 @@ const FIRESTORE_DELETED_COLLECTION = 'line_oa_deleted';
 const FIRESTORE_GROUPS_COLLECTION = 'line_oa_groups';
 const FIRESTORE_DELETED_GROUPS_COLLECTION = 'line_oa_deleted_groups';
 
-let contactsLoaded = false;
-let contactsCache: LineOaContactRecord[] = [];
-let deletedLoaded = false;
-let deletedMapCache: Record<string, number> = {};
-let groupsLoaded = false;
-let groupsCache: LineOaGroupRecord[] = [];
-let deletedGroupsLoaded = false;
-let deletedGroupsMapCache: Record<string, number> = {};
-let followersApiSupportedCache: boolean | null = null;
-let followersAutoSyncedOnBoot = false;
-let lastWebhookReceivedAt: number | null = null;
-let webhookReceivedCount = 0;
-let lastWebhookError: string | null = null;
-let writeQueue: Promise<void> = Promise.resolve();
+let defaultLastWebhookReceivedAt: number | null = null;
+let defaultWebhookReceivedCount = 0;
+let defaultLastWebhookError: string | null = null;
 
 let adminFirestoreInstance: Firestore | null = null;
 let adminFirestoreInitAttempted = false;
 let cloudDbStatus: CloudDbStatus = 'unknown';
 let cloudDbProbeAt = 0;
 let loggedPermissionWarning = false;
+
+const DEFAULT_SCOPE_KEY = '__default__';
+
+interface LineTenantConfigRecord {
+  uid: string;
+  email: string;
+  webhookKey: string;
+  tokenEncrypted: string;
+  secretEncrypted: string;
+  tokenHint: string;
+  botDisplayName?: string;
+  botUserId?: string;
+  botBasicId?: string;
+  botPictureUrl?: string;
+  lastWebhookReceivedAt: number | null;
+  webhookReceivedCount: number;
+  lastWebhookError: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+interface TenantDataStore {
+  scopeKey: string;
+  useFirestore: boolean;
+  dirPath: string;
+  contactsFilePath: string;
+  deletedFilePath: string;
+  groupsFilePath: string;
+  deletedGroupsFilePath: string;
+  contactsLoaded: boolean;
+  contactsCache: LineOaContactRecord[];
+  deletedLoaded: boolean;
+  deletedMapCache: Record<string, number>;
+  groupsLoaded: boolean;
+  groupsCache: LineOaGroupRecord[];
+  deletedGroupsLoaded: boolean;
+  deletedGroupsMapCache: Record<string, number>;
+  followersApiSupportedCache: boolean | null;
+  followersAutoSyncedOnBoot: boolean;
+  writeQueue: Promise<void>;
+}
+
+const tenantStores = new Map<string, TenantDataStore>();
+let tenantsLoaded = false;
+let tenantsCache = new Map<string, LineTenantConfigRecord>();
+let tenantsByWebhookKey = new Map<string, LineTenantConfigRecord>();
+let tenantsWriteQueue: Promise<void> = Promise.resolve();
+let ephemeralEncryptionKey: Buffer | null = null;
+
+function isValidTenantUid(raw: unknown): raw is string {
+  return typeof raw === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(raw.trim());
+}
+
+function isValidTenantWebhookKey(raw: unknown): raw is string {
+  return typeof raw === 'string' && /^[a-f0-9]{24}$/.test(raw.trim());
+}
+
+function getTenantMasterKey(): Buffer {
+  const configured = (process.env.LINE_TENANT_ENCRYPTION_KEY || '').trim();
+  if (configured) {
+    return crypto.createHash('sha256').update(configured, 'utf8').digest();
+  }
+  const derivedSeed = (
+    process.env.LINE_CHANNEL_SECRET ||
+    process.env.GEMINI_API_KEY ||
+    ''
+  ).trim();
+  if (derivedSeed) {
+    return crypto
+      .createHmac('sha256', 'ncap-line-tenant-encryption-v1')
+      .update(derivedSeed, 'utf8')
+      .digest();
+  }
+  if (!ephemeralEncryptionKey) {
+    ephemeralEncryptionKey = crypto.randomBytes(32);
+    console.warn(
+      '[line-tenant] LINE_TENANT_ENCRYPTION_KEY is not set; using ephemeral in-memory key for this process.'
+    );
+  }
+  return ephemeralEncryptionKey;
+}
+
+function encryptTenantSecret(plainText: string): string {
+  const key = getTenantMasterKey();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plainText, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `v1:${iv.toString('base64url')}:${tag.toString('base64url')}:${encrypted.toString('base64url')}`;
+}
+
+function decryptTenantSecret(payload: string): string | null {
+  if (typeof payload !== 'string' || !payload.startsWith('v1:')) return null;
+  const parts = payload.split(':');
+  if (parts.length !== 4) return null;
+  try {
+    const iv = Buffer.from(parts[1], 'base64url');
+    const tag = Buffer.from(parts[2], 'base64url');
+    const ciphertext = Buffer.from(parts[3], 'base64url');
+    if (iv.length !== 12 || tag.length !== 16 || ciphertext.length === 0) return null;
+    const key = getTenantMasterKey();
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    return decrypted.toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+function maskLineTokenHint(token: string): string {
+  const trimmed = token.trim();
+  if (!trimmed) return '';
+  if (trimmed.length <= 8) return '••••';
+  return `••••${trimmed.slice(-6)}`;
+}
+
+function sanitizeTenantRecord(raw: unknown): LineTenantConfigRecord | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const item = raw as Record<string, unknown>;
+  if (!isValidTenantUid(item.uid)) return null;
+  if (!isValidTenantWebhookKey(item.webhookKey)) return null;
+  if (typeof item.tokenEncrypted !== 'string' || !item.tokenEncrypted.startsWith('v1:')) return null;
+  if (typeof item.secretEncrypted !== 'string' || !item.secretEncrypted.startsWith('v1:')) return null;
+
+  const email = typeof item.email === 'string' ? item.email.trim().toLowerCase().slice(0, 160) : '';
+  const botDisplayName = cleanSingleLine(item.botDisplayName, 120) || undefined;
+  const botUserId = isValidLineUserId(item.botUserId) ? item.botUserId.trim() : undefined;
+  const botBasicId = cleanSingleLine(item.botBasicId, 80) || undefined;
+  const botPictureUrl = sanitizeLinePictureUrl(item.botPictureUrl);
+  const tokenHint = cleanSingleLine(item.tokenHint, 24) || '••••';
+
+  const lastWebhookReceivedAt =
+    typeof item.lastWebhookReceivedAt === 'number' &&
+    Number.isFinite(item.lastWebhookReceivedAt) &&
+    item.lastWebhookReceivedAt > 0
+      ? Math.round(item.lastWebhookReceivedAt)
+      : null;
+  const webhookReceivedCount =
+    typeof item.webhookReceivedCount === 'number' &&
+    Number.isFinite(item.webhookReceivedCount) &&
+    item.webhookReceivedCount >= 0
+      ? Math.round(item.webhookReceivedCount)
+      : 0;
+  const lastWebhookError =
+    typeof item.lastWebhookError === 'string' && item.lastWebhookError.trim()
+      ? cleanSingleLine(item.lastWebhookError, 240)
+      : null;
+
+  const now = Date.now();
+  const createdAt =
+    typeof item.createdAt === 'number' && Number.isFinite(item.createdAt) && item.createdAt > 0
+      ? Math.round(item.createdAt)
+      : now;
+  const updatedAt =
+    typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) && item.updatedAt > 0
+      ? Math.round(item.updatedAt)
+      : now;
+
+  return {
+    uid: item.uid.trim(),
+    email,
+    webhookKey: item.webhookKey.trim(),
+    tokenEncrypted: item.tokenEncrypted,
+    secretEncrypted: item.secretEncrypted,
+    tokenHint,
+    ...(botDisplayName ? { botDisplayName } : {}),
+    ...(botUserId ? { botUserId } : {}),
+    ...(botBasicId ? { botBasicId } : {}),
+    ...(botPictureUrl ? { botPictureUrl } : {}),
+    lastWebhookReceivedAt,
+    webhookReceivedCount,
+    lastWebhookError,
+    createdAt,
+    updatedAt,
+  };
+}
+
+function rebuildTenantWebhookIndex(): void {
+  const nextByKey = new Map<string, LineTenantConfigRecord>();
+  for (const rec of tenantsCache.values()) {
+    nextByKey.set(rec.webhookKey, rec);
+  }
+  tenantsByWebhookKey = nextByKey;
+}
+
+async function loadTenantsOnce(): Promise<Map<string, LineTenantConfigRecord>> {
+  if (tenantsLoaded) return tenantsCache;
+  const nextMap = new Map<string, LineTenantConfigRecord>();
+  try {
+    const safePath = ensureConfinedDataPath(TENANTS_FILE_PATH);
+    const raw = await fs.promises.readFile(safePath, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      for (const entry of parsed) {
+        const clean = sanitizeTenantRecord(entry);
+        if (clean) {
+          nextMap.set(clean.uid, clean);
+        }
+      }
+    }
+  } catch {
+    // file does not exist yet
+  }
+  tenantsCache = nextMap;
+  rebuildTenantWebhookIndex();
+  tenantsLoaded = true;
+  return tenantsCache;
+}
+
+async function saveTenantsAtomic(): Promise<void> {
+  const safePath = ensureConfinedDataPath(TENANTS_FILE_PATH);
+  const tmpPath = ensureConfinedDataPath(path.join(DATA_DIR, `line-tenants.${process.pid}.tmp`));
+  await fs.promises.mkdir(DATA_DIR, { recursive: true });
+  const list = Array.from(tenantsCache.values());
+  await fs.promises.writeFile(tmpPath, JSON.stringify(list, null, 2), 'utf8');
+  await fs.promises.rename(tmpPath, safePath);
+}
+
+async function getTenantConfigByUid(uid: string): Promise<LineTenantConfigRecord | null> {
+  if (!isValidTenantUid(uid)) return null;
+  const map = await loadTenantsOnce();
+  return map.get(uid.trim()) || null;
+}
+
+async function getTenantConfigByWebhookKey(
+  webhookKey: string
+): Promise<LineTenantConfigRecord | null> {
+  if (!isValidTenantWebhookKey(webhookKey)) return null;
+  await loadTenantsOnce();
+  return tenantsByWebhookKey.get(webhookKey.trim()) || null;
+}
+
+function generateUniqueWebhookKey(): string {
+  for (let i = 0; i < 8; i += 1) {
+    const candidate = crypto.randomBytes(12).toString('hex');
+    if (!tenantsByWebhookKey.has(candidate)) {
+      return candidate;
+    }
+  }
+  return crypto.randomBytes(12).toString('hex');
+}
+
+async function upsertTenantConfig(
+  record: LineTenantConfigRecord
+): Promise<LineTenantConfigRecord> {
+  tenantsWriteQueue = tenantsWriteQueue.then(async () => {
+    await loadTenantsOnce();
+    tenantsCache.set(record.uid, record);
+    rebuildTenantWebhookIndex();
+    await saveTenantsAtomic();
+  });
+  await tenantsWriteQueue;
+  return record;
+}
+
+async function updateTenantTelemetry(
+  uid: string,
+  patch: Partial<
+    Pick<
+      LineTenantConfigRecord,
+      'lastWebhookReceivedAt' | 'webhookReceivedCount' | 'lastWebhookError'
+    >
+  >
+): Promise<void> {
+  if (!isValidTenantUid(uid)) return;
+  tenantsWriteQueue = tenantsWriteQueue.then(async () => {
+    await loadTenantsOnce();
+    const existing = tenantsCache.get(uid);
+    if (!existing) return;
+    const updated: LineTenantConfigRecord = {
+      ...existing,
+      ...patch,
+    };
+    tenantsCache.set(uid, updated);
+    rebuildTenantWebhookIndex();
+    await saveTenantsAtomic().catch(() => {});
+  });
+  await tenantsWriteQueue;
+}
+
+async function deleteTenantConfigByUid(uid: string): Promise<boolean> {
+  if (!isValidTenantUid(uid)) return false;
+  let removed = false;
+  tenantsWriteQueue = tenantsWriteQueue.then(async () => {
+    await loadTenantsOnce();
+    removed = tenantsCache.delete(uid.trim());
+    if (removed) {
+      rebuildTenantWebhookIndex();
+      await saveTenantsAtomic();
+    }
+  });
+  await tenantsWriteQueue;
+  return removed;
+}
+
+function getTenantStore(scopeKey: string): TenantDataStore {
+  const effectiveKey =
+    scopeKey === DEFAULT_SCOPE_KEY
+      ? DEFAULT_SCOPE_KEY
+      : isValidTenantUid(scopeKey)
+      ? scopeKey.trim()
+      : DEFAULT_SCOPE_KEY;
+
+  const existing = tenantStores.get(effectiveKey);
+  if (existing) return existing;
+
+  const isDefault = effectiveKey === DEFAULT_SCOPE_KEY;
+  const dirPath = isDefault ? DATA_DIR : path.resolve(TENANTS_DIR, effectiveKey);
+  if (!isDefault) {
+    ensureConfinedDataPath(path.join(dirPath, 'line-contacts.json'));
+  }
+
+  const store: TenantDataStore = {
+    scopeKey: effectiveKey,
+    useFirestore: isDefault,
+    dirPath,
+    contactsFilePath: isDefault
+      ? CONTACTS_FILE_PATH
+      : ensureConfinedDataPath(path.join(dirPath, 'line-contacts.json')),
+    deletedFilePath: isDefault
+      ? DELETED_FILE_PATH
+      : ensureConfinedDataPath(path.join(dirPath, 'line-deleted.json')),
+    groupsFilePath: isDefault
+      ? GROUPS_FILE_PATH
+      : ensureConfinedDataPath(path.join(dirPath, 'line-groups.json')),
+    deletedGroupsFilePath: isDefault
+      ? DELETED_GROUPS_FILE_PATH
+      : ensureConfinedDataPath(path.join(dirPath, 'line-deleted-groups.json')),
+    contactsLoaded: false,
+    contactsCache: [],
+    deletedLoaded: false,
+    deletedMapCache: {},
+    groupsLoaded: false,
+    groupsCache: [],
+    deletedGroupsLoaded: false,
+    deletedGroupsMapCache: {},
+    followersApiSupportedCache: null,
+    followersAutoSyncedOnBoot: false,
+    writeQueue: Promise.resolve(),
+  };
+
+  tenantStores.set(effectiveKey, store);
+  return store;
+}
+
+async function resetTenantDataStore(uid: string): Promise<void> {
+  if (!isValidTenantUid(uid)) return;
+  const cleanUid = uid.trim();
+  const store = getTenantStore(cleanUid);
+  store.writeQueue = store.writeQueue.then(async () => {
+    store.contactsCache = [];
+    store.deletedMapCache = {};
+    store.groupsCache = [];
+    store.deletedGroupsMapCache = {};
+    store.contactsLoaded = true;
+    store.deletedLoaded = true;
+    store.groupsLoaded = true;
+    store.deletedGroupsLoaded = true;
+    store.followersApiSupportedCache = null;
+    store.followersAutoSyncedOnBoot = false;
+    await Promise.all([
+      fs.promises.unlink(store.contactsFilePath).catch(() => {}),
+      fs.promises.unlink(store.deletedFilePath).catch(() => {}),
+      fs.promises.unlink(store.groupsFilePath).catch(() => {}),
+      fs.promises.unlink(store.deletedGroupsFilePath).catch(() => {}),
+    ]);
+  });
+  await store.writeQueue;
+}
 
 function getAdminFirestore(): Firestore | null {
   if (adminFirestoreInstance) return adminFirestoreInstance;
@@ -601,51 +963,61 @@ function sanitizeDeletedMapInput(raw: unknown): Record<string, number> {
   return out;
 }
 
-async function loadDeletedOnce(): Promise<Record<string, number>> {
-  if (deletedLoaded) return deletedMapCache;
+async function loadDeletedOnce(store: TenantDataStore): Promise<Record<string, number>> {
+  if (store.deletedLoaded) return store.deletedMapCache;
   try {
-    const safePath = ensureConfinedDataPath(DELETED_FILE_PATH);
+    const safePath = ensureConfinedDataPath(store.deletedFilePath);
     const raw = await fs.promises.readFile(safePath, 'utf8');
-    deletedMapCache = sanitizeDeletedMapInput(JSON.parse(raw));
+    store.deletedMapCache = sanitizeDeletedMapInput(JSON.parse(raw));
   } catch {
-    deletedMapCache = {};
+    store.deletedMapCache = {};
   }
-  deletedLoaded = true;
-  return deletedMapCache;
+  store.deletedLoaded = true;
+  return store.deletedMapCache;
 }
 
-async function saveDeletedAtomic(nextMap: Record<string, number>): Promise<void> {
-  const safePath = ensureConfinedDataPath(DELETED_FILE_PATH);
-  const tmpPath = ensureConfinedDataPath(path.join(DATA_DIR, `line-deleted.${process.pid}.tmp`));
-  await fs.promises.mkdir(DATA_DIR, { recursive: true });
+async function saveDeletedAtomic(
+  store: TenantDataStore,
+  nextMap: Record<string, number>
+): Promise<void> {
+  const safePath = ensureConfinedDataPath(store.deletedFilePath);
+  const tmpPath = ensureConfinedDataPath(
+    path.join(store.dirPath, `line-deleted.${process.pid}.tmp`)
+  );
+  await fs.promises.mkdir(store.dirPath, { recursive: true });
   await fs.promises.writeFile(tmpPath, JSON.stringify(nextMap, null, 2), 'utf8');
   await fs.promises.rename(tmpPath, safePath);
 }
 
-async function loadContactsOnce(): Promise<LineOaContactRecord[]> {
-  if (contactsLoaded) return contactsCache;
+async function loadContactsOnce(store: TenantDataStore): Promise<LineOaContactRecord[]> {
+  if (store.contactsLoaded) return store.contactsCache;
   try {
-    const safePath = ensureConfinedDataPath(CONTACTS_FILE_PATH);
+    const safePath = ensureConfinedDataPath(store.contactsFilePath);
     const raw = await fs.promises.readFile(safePath, 'utf8');
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      contactsCache = parsed
+      store.contactsCache = parsed
         .map(sanitizeContactInput)
         .filter((item): item is LineOaContactRecord => item !== null)
         .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
         .slice(0, 500);
     }
   } catch {
-    contactsCache = [];
+    store.contactsCache = [];
   }
-  contactsLoaded = true;
-  return contactsCache;
+  store.contactsLoaded = true;
+  return store.contactsCache;
 }
 
-async function saveContactsAtomic(nextList: LineOaContactRecord[]): Promise<void> {
-  const safePath = ensureConfinedDataPath(CONTACTS_FILE_PATH);
-  const tmpPath = ensureConfinedDataPath(path.join(DATA_DIR, `line-contacts.${process.pid}.tmp`));
-  await fs.promises.mkdir(DATA_DIR, { recursive: true });
+async function saveContactsAtomic(
+  store: TenantDataStore,
+  nextList: LineOaContactRecord[]
+): Promise<void> {
+  const safePath = ensureConfinedDataPath(store.contactsFilePath);
+  const tmpPath = ensureConfinedDataPath(
+    path.join(store.dirPath, `line-contacts.${process.pid}.tmp`)
+  );
+  await fs.promises.mkdir(store.dirPath, { recursive: true });
   await fs.promises.writeFile(tmpPath, JSON.stringify(nextList, null, 2), 'utf8');
   await fs.promises.rename(tmpPath, safePath);
 }
@@ -669,9 +1041,11 @@ function mergeTwoContacts(a: LineOaContactRecord, b: LineOaContactRecord): LineO
 }
 
 async function saveContactToFirestore(
+  store: TenantDataStore,
   record: LineOaContactRecord,
   clearDeleted = false
 ): Promise<void> {
+  if (!store.useFirestore) return;
   const db = getAdminFirestore();
   if (!db) return;
   try {
@@ -698,8 +1072,10 @@ async function saveContactToFirestore(
 }
 
 async function readSingleContactStateFromFirestore(
+  store: TenantDataStore,
   userId: string
 ): Promise<{ contact: LineOaContactRecord | null; deletedAt: number }> {
+  if (!store.useFirestore) return { contact: null, deletedAt: 0 };
   const db = getAdminFirestore();
   if (!db) return { contact: null, deletedAt: 0 };
   try {
@@ -723,7 +1099,8 @@ async function readSingleContactStateFromFirestore(
   }
 }
 
-async function syncAllFromFirestore(): Promise<boolean> {
+async function syncAllFromFirestore(store: TenantDataStore): Promise<boolean> {
+  if (!store.useFirestore) return false;
   const db = getAdminFirestore();
   if (!db) return false;
   try {
@@ -733,8 +1110,8 @@ async function syncAllFromFirestore(): Promise<boolean> {
     ]);
     markFirestoreSuccess();
 
-    const localContacts = await loadContactsOnce();
-    const localDeleted = await loadDeletedOnce();
+    const localContacts = await loadContactsOnce(store);
+    const localDeleted = await loadDeletedOnce(store);
 
     const cloudDeleted: Record<string, number> = {};
     for (const docSnap of deletedSnap.docs) {
@@ -773,14 +1150,14 @@ async function syncAllFromFirestore(): Promise<boolean> {
       nextList.push(c);
     }
 
-    contactsCache = nextList
+    store.contactsCache = nextList
       .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
       .slice(0, 500);
-    deletedMapCache = sanitizeDeletedMapInput(mergedDeleted);
+    store.deletedMapCache = sanitizeDeletedMapInput(mergedDeleted);
 
     await Promise.all([
-      saveContactsAtomic(contactsCache).catch(() => {}),
-      saveDeletedAtomic(deletedMapCache).catch(() => {}),
+      saveContactsAtomic(store, store.contactsCache).catch(() => {}),
+      saveDeletedAtomic(store, store.deletedMapCache).catch(() => {}),
     ]);
     return true;
   } catch (err) {
@@ -789,12 +1166,16 @@ async function syncAllFromFirestore(): Promise<boolean> {
   }
 }
 
-async function persistBatchToFirestore(params: {
-  upsertContacts: LineOaContactRecord[];
-  upsertDeleted: Array<[string, number]>;
-  deleteContactIds: string[];
-  clearDeletedIds: string[];
-}): Promise<void> {
+async function persistBatchToFirestore(
+  store: TenantDataStore,
+  params: {
+    upsertContacts: LineOaContactRecord[];
+    upsertDeleted: Array<[string, number]>;
+    deleteContactIds: string[];
+    clearDeletedIds: string[];
+  }
+): Promise<void> {
+  if (!store.useFirestore) return;
   const db = getAdminFirestore();
   if (!db) return;
 
@@ -836,15 +1217,18 @@ async function persistBatchToFirestore(params: {
   }
 }
 
-async function upsertContact(record: LineOaContactRecord): Promise<LineOaContactRecord[]> {
-  writeQueue = writeQueue.then(async () => {
-    const existing = await loadContactsOnce();
-    const deletedMap = await loadDeletedOnce();
+async function upsertContact(
+  store: TenantDataStore,
+  record: LineOaContactRecord
+): Promise<LineOaContactRecord[]> {
+  store.writeQueue = store.writeQueue.then(async () => {
+    const existing = await loadContactsOnce(store);
+    const deletedMap = await loadDeletedOnce(store);
     let prev = existing.find((c) => c.userId === record.userId);
     let knownDeletedAt = deletedMap[record.userId] || 0;
 
-    if (!prev) {
-      const cloudState = await readSingleContactStateFromFirestore(record.userId);
+    if (!prev && store.useFirestore) {
+      const cloudState = await readSingleContactStateFromFirestore(store, record.userId);
       if (cloudState.contact) {
         prev = cloudState.contact;
       }
@@ -858,29 +1242,30 @@ async function upsertContact(record: LineOaContactRecord): Promise<LineOaContact
     // If customer interacted again after being deleted, clear deletion flag
     if (knownDeletedAt > 0 && merged.lastInteractionAt > knownDeletedAt) {
       delete deletedMap[record.userId];
-      deletedMapCache = deletedMap;
+      store.deletedMapCache = deletedMap;
       clearedDeletion = true;
-      await saveDeletedAtomic(deletedMapCache).catch(() => {});
+      await saveDeletedAtomic(store, store.deletedMapCache).catch(() => {});
     }
     const filtered = existing.filter((c) => c.userId !== record.userId);
-    contactsCache = [merged, ...filtered]
+    store.contactsCache = [merged, ...filtered]
       .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
       .slice(0, 500);
-    await saveContactsAtomic(contactsCache).catch(() => {});
-    await saveContactToFirestore(merged, clearedDeletion);
+    await saveContactsAtomic(store, store.contactsCache).catch(() => {});
+    await saveContactToFirestore(store, merged, clearedDeletion);
   });
-  await writeQueue;
-  return contactsCache;
+  await store.writeQueue;
+  return store.contactsCache;
 }
 
 async function mergeContactsBatch(
+  store: TenantDataStore,
   incomingContacts: LineOaContactRecord[],
   incomingDeleted?: Record<string, number>
 ): Promise<{ contacts: LineOaContactRecord[]; deletedIds: Record<string, number> }> {
-  writeQueue = writeQueue.then(async () => {
-    await syncAllFromFirestore();
-    const existing = await loadContactsOnce();
-    const existingDeleted = await loadDeletedOnce();
+  store.writeQueue = store.writeQueue.then(async () => {
+    await syncAllFromFirestore(store);
+    const existing = await loadContactsOnce(store);
+    const existingDeleted = await loadDeletedOnce(store);
 
     const prevById = new Map<string, LineOaContactRecord>(existing.map((c) => [c.userId, c]));
     const nextDeleted: Record<string, number> = { ...existingDeleted };
@@ -933,15 +1318,15 @@ async function mergeContactsBatch(
       }
     }
 
-    contactsCache = nextList
+    store.contactsCache = nextList
       .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
       .slice(0, 500);
-    deletedMapCache = sanitizedDeleted;
+    store.deletedMapCache = sanitizedDeleted;
 
     await Promise.all([
-      saveContactsAtomic(contactsCache).catch(() => {}),
-      saveDeletedAtomic(deletedMapCache).catch(() => {}),
-      persistBatchToFirestore({
+      saveContactsAtomic(store, store.contactsCache).catch(() => {}),
+      saveDeletedAtomic(store, store.deletedMapCache).catch(() => {}),
+      persistBatchToFirestore(store, {
         upsertContacts,
         upsertDeleted,
         deleteContactIds,
@@ -949,22 +1334,25 @@ async function mergeContactsBatch(
       }),
     ]);
   });
-  await writeQueue;
-  return { contacts: contactsCache, deletedIds: deletedMapCache };
+  await store.writeQueue;
+  return { contacts: store.contactsCache, deletedIds: store.deletedMapCache };
 }
 
-async function deleteContactById(userId: string): Promise<LineOaContactRecord[]> {
-  writeQueue = writeQueue.then(async () => {
-    const existing = await loadContactsOnce();
-    const deletedMap = await loadDeletedOnce();
+async function deleteContactById(
+  store: TenantDataStore,
+  userId: string
+): Promise<LineOaContactRecord[]> {
+  store.writeQueue = store.writeQueue.then(async () => {
+    const existing = await loadContactsOnce(store);
+    const deletedMap = await loadDeletedOnce(store);
     const deletedAt = Date.now();
     deletedMap[userId] = deletedAt;
-    deletedMapCache = sanitizeDeletedMapInput(deletedMap);
-    contactsCache = existing.filter((c) => c.userId !== userId);
+    store.deletedMapCache = sanitizeDeletedMapInput(deletedMap);
+    store.contactsCache = existing.filter((c) => c.userId !== userId);
     await Promise.all([
-      saveContactsAtomic(contactsCache).catch(() => {}),
-      saveDeletedAtomic(deletedMapCache).catch(() => {}),
-      persistBatchToFirestore({
+      saveContactsAtomic(store, store.contactsCache).catch(() => {}),
+      saveDeletedAtomic(store, store.deletedMapCache).catch(() => {}),
+      persistBatchToFirestore(store, {
         upsertContacts: [],
         upsertDeleted: [[userId, deletedAt]],
         deleteContactIds: [userId],
@@ -972,8 +1360,8 @@ async function deleteContactById(userId: string): Promise<LineOaContactRecord[]>
       }),
     ]);
   });
-  await writeQueue;
-  return contactsCache;
+  await store.writeQueue;
+  return store.contactsCache;
 }
 
 // ============================================================================
@@ -1078,53 +1466,61 @@ function sanitizeDeletedGroupsMapInput(raw: unknown): Record<string, number> {
   return out;
 }
 
-async function loadDeletedGroupsOnce(): Promise<Record<string, number>> {
-  if (deletedGroupsLoaded) return deletedGroupsMapCache;
+async function loadDeletedGroupsOnce(store: TenantDataStore): Promise<Record<string, number>> {
+  if (store.deletedGroupsLoaded) return store.deletedGroupsMapCache;
   try {
-    const safePath = ensureConfinedDataPath(DELETED_GROUPS_FILE_PATH);
+    const safePath = ensureConfinedDataPath(store.deletedGroupsFilePath);
     const raw = await fs.promises.readFile(safePath, 'utf8');
-    deletedGroupsMapCache = sanitizeDeletedGroupsMapInput(JSON.parse(raw));
+    store.deletedGroupsMapCache = sanitizeDeletedGroupsMapInput(JSON.parse(raw));
   } catch {
-    deletedGroupsMapCache = {};
+    store.deletedGroupsMapCache = {};
   }
-  deletedGroupsLoaded = true;
-  return deletedGroupsMapCache;
+  store.deletedGroupsLoaded = true;
+  return store.deletedGroupsMapCache;
 }
 
-async function saveDeletedGroupsAtomic(nextMap: Record<string, number>): Promise<void> {
-  const safePath = ensureConfinedDataPath(DELETED_GROUPS_FILE_PATH);
+async function saveDeletedGroupsAtomic(
+  store: TenantDataStore,
+  nextMap: Record<string, number>
+): Promise<void> {
+  const safePath = ensureConfinedDataPath(store.deletedGroupsFilePath);
   const tmpPath = ensureConfinedDataPath(
-    path.join(DATA_DIR, `line-deleted-groups.${process.pid}.tmp`)
+    path.join(store.dirPath, `line-deleted-groups.${process.pid}.tmp`)
   );
-  await fs.promises.mkdir(DATA_DIR, { recursive: true });
+  await fs.promises.mkdir(store.dirPath, { recursive: true });
   await fs.promises.writeFile(tmpPath, JSON.stringify(nextMap, null, 2), 'utf8');
   await fs.promises.rename(tmpPath, safePath);
 }
 
-async function loadGroupsOnce(): Promise<LineOaGroupRecord[]> {
-  if (groupsLoaded) return groupsCache;
+async function loadGroupsOnce(store: TenantDataStore): Promise<LineOaGroupRecord[]> {
+  if (store.groupsLoaded) return store.groupsCache;
   try {
-    const safePath = ensureConfinedDataPath(GROUPS_FILE_PATH);
+    const safePath = ensureConfinedDataPath(store.groupsFilePath);
     const raw = await fs.promises.readFile(safePath, 'utf8');
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      groupsCache = parsed
+      store.groupsCache = parsed
         .map(sanitizeGroupInput)
         .filter((item): item is LineOaGroupRecord => item !== null)
         .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
         .slice(0, 300);
     }
   } catch {
-    groupsCache = [];
+    store.groupsCache = [];
   }
-  groupsLoaded = true;
-  return groupsCache;
+  store.groupsLoaded = true;
+  return store.groupsCache;
 }
 
-async function saveGroupsAtomic(nextList: LineOaGroupRecord[]): Promise<void> {
-  const safePath = ensureConfinedDataPath(GROUPS_FILE_PATH);
-  const tmpPath = ensureConfinedDataPath(path.join(DATA_DIR, `line-groups.${process.pid}.tmp`));
-  await fs.promises.mkdir(DATA_DIR, { recursive: true });
+async function saveGroupsAtomic(
+  store: TenantDataStore,
+  nextList: LineOaGroupRecord[]
+): Promise<void> {
+  const safePath = ensureConfinedDataPath(store.groupsFilePath);
+  const tmpPath = ensureConfinedDataPath(
+    path.join(store.dirPath, `line-groups.${process.pid}.tmp`)
+  );
+  await fs.promises.mkdir(store.dirPath, { recursive: true });
   await fs.promises.writeFile(tmpPath, JSON.stringify(nextList, null, 2), 'utf8');
   await fs.promises.rename(tmpPath, safePath);
 }
@@ -1162,9 +1558,11 @@ function mergeTwoGroups(a: LineOaGroupRecord, b: LineOaGroupRecord): LineOaGroup
 }
 
 async function saveGroupToFirestore(
+  store: TenantDataStore,
   record: LineOaGroupRecord,
   clearDeleted = false
 ): Promise<void> {
+  if (!store.useFirestore) return;
   const db = getAdminFirestore();
   if (!db) return;
   try {
@@ -1191,8 +1589,10 @@ async function saveGroupToFirestore(
 }
 
 async function readSingleGroupStateFromFirestore(
+  store: TenantDataStore,
   groupId: string
 ): Promise<{ group: LineOaGroupRecord | null; deletedAt: number }> {
+  if (!store.useFirestore) return { group: null, deletedAt: 0 };
   const db = getAdminFirestore();
   if (!db) return { group: null, deletedAt: 0 };
   try {
@@ -1216,7 +1616,8 @@ async function readSingleGroupStateFromFirestore(
   }
 }
 
-async function syncAllGroupsFromFirestore(): Promise<boolean> {
+async function syncAllGroupsFromFirestore(store: TenantDataStore): Promise<boolean> {
+  if (!store.useFirestore) return false;
   const db = getAdminFirestore();
   if (!db) return false;
   try {
@@ -1226,8 +1627,8 @@ async function syncAllGroupsFromFirestore(): Promise<boolean> {
     ]);
     markFirestoreSuccess();
 
-    const localGroups = await loadGroupsOnce();
-    const localDeleted = await loadDeletedGroupsOnce();
+    const localGroups = await loadGroupsOnce(store);
+    const localDeleted = await loadDeletedGroupsOnce(store);
 
     const cloudDeleted: Record<string, number> = {};
     for (const docSnap of deletedSnap.docs) {
@@ -1266,14 +1667,14 @@ async function syncAllGroupsFromFirestore(): Promise<boolean> {
       nextList.push(g);
     }
 
-    groupsCache = nextList
+    store.groupsCache = nextList
       .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
       .slice(0, 300);
-    deletedGroupsMapCache = sanitizeDeletedGroupsMapInput(mergedDeleted);
+    store.deletedGroupsMapCache = sanitizeDeletedGroupsMapInput(mergedDeleted);
 
     await Promise.all([
-      saveGroupsAtomic(groupsCache).catch(() => {}),
-      saveDeletedGroupsAtomic(deletedGroupsMapCache).catch(() => {}),
+      saveGroupsAtomic(store, store.groupsCache).catch(() => {}),
+      saveDeletedGroupsAtomic(store, store.deletedGroupsMapCache).catch(() => {}),
     ]);
     return true;
   } catch (err) {
@@ -1282,12 +1683,16 @@ async function syncAllGroupsFromFirestore(): Promise<boolean> {
   }
 }
 
-async function persistGroupsBatchToFirestore(params: {
-  upsertGroups: LineOaGroupRecord[];
-  upsertDeleted: Array<[string, number]>;
-  deleteGroupIds: string[];
-  clearDeletedIds: string[];
-}): Promise<void> {
+async function persistGroupsBatchToFirestore(
+  store: TenantDataStore,
+  params: {
+    upsertGroups: LineOaGroupRecord[];
+    upsertDeleted: Array<[string, number]>;
+    deleteGroupIds: string[];
+    clearDeletedIds: string[];
+  }
+): Promise<void> {
+  if (!store.useFirestore) return;
   const db = getAdminFirestore();
   if (!db) return;
 
@@ -1329,15 +1734,18 @@ async function persistGroupsBatchToFirestore(params: {
   }
 }
 
-async function upsertGroup(record: LineOaGroupRecord): Promise<LineOaGroupRecord[]> {
-  writeQueue = writeQueue.then(async () => {
-    const existing = await loadGroupsOnce();
-    const deletedMap = await loadDeletedGroupsOnce();
+async function upsertGroup(
+  store: TenantDataStore,
+  record: LineOaGroupRecord
+): Promise<LineOaGroupRecord[]> {
+  store.writeQueue = store.writeQueue.then(async () => {
+    const existing = await loadGroupsOnce(store);
+    const deletedMap = await loadDeletedGroupsOnce(store);
     let prev = existing.find((g) => g.groupId === record.groupId);
     let knownDeletedAt = deletedMap[record.groupId] || 0;
 
-    if (!prev) {
-      const cloudState = await readSingleGroupStateFromFirestore(record.groupId);
+    if (!prev && store.useFirestore) {
+      const cloudState = await readSingleGroupStateFromFirestore(store, record.groupId);
       if (cloudState.group) {
         prev = cloudState.group;
       }
@@ -1350,54 +1758,56 @@ async function upsertGroup(record: LineOaGroupRecord): Promise<LineOaGroupRecord
     let clearedDeletion = false;
     if (knownDeletedAt > 0 && merged.lastInteractionAt > knownDeletedAt) {
       delete deletedMap[record.groupId];
-      deletedGroupsMapCache = deletedMap;
+      store.deletedGroupsMapCache = deletedMap;
       clearedDeletion = true;
-      await saveDeletedGroupsAtomic(deletedGroupsMapCache).catch(() => {});
+      await saveDeletedGroupsAtomic(store, store.deletedGroupsMapCache).catch(() => {});
     }
 
     const filtered = existing.filter((g) => g.groupId !== record.groupId);
-    groupsCache = [merged, ...filtered]
+    store.groupsCache = [merged, ...filtered]
       .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
       .slice(0, 300);
-    await saveGroupsAtomic(groupsCache).catch(() => {});
-    await saveGroupToFirestore(merged, clearedDeletion);
+    await saveGroupsAtomic(store, store.groupsCache).catch(() => {});
+    await saveGroupToFirestore(store, merged, clearedDeletion);
   });
-  await writeQueue;
-  return groupsCache;
+  await store.writeQueue;
+  return store.groupsCache;
 }
 
 async function updateGroupRecordFields(
+  store: TenantDataStore,
   groupId: string,
   updater: (prev: LineOaGroupRecord) => LineOaGroupRecord
 ): Promise<{ group: LineOaGroupRecord | null; groups: LineOaGroupRecord[] }> {
   let updatedGroup: LineOaGroupRecord | null = null;
-  writeQueue = writeQueue.then(async () => {
-    await syncAllGroupsFromFirestore();
-    const existing = await loadGroupsOnce();
+  store.writeQueue = store.writeQueue.then(async () => {
+    await syncAllGroupsFromFirestore(store);
+    const existing = await loadGroupsOnce(store);
     const idx = existing.findIndex((g) => g.groupId === groupId);
     if (idx === -1) return;
     updatedGroup = updater(existing[idx]);
-    groupsCache = [
+    store.groupsCache = [
       updatedGroup,
       ...existing.filter((g) => g.groupId !== groupId),
     ]
       .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
       .slice(0, 300);
-    await saveGroupsAtomic(groupsCache).catch(() => {});
-    await saveGroupToFirestore(updatedGroup, false);
+    await saveGroupsAtomic(store, store.groupsCache).catch(() => {});
+    await saveGroupToFirestore(store, updatedGroup, false);
   });
-  await writeQueue;
-  return { group: updatedGroup, groups: groupsCache };
+  await store.writeQueue;
+  return { group: updatedGroup, groups: store.groupsCache };
 }
 
 async function mergeGroupsBatch(
+  store: TenantDataStore,
   incomingGroups: LineOaGroupRecord[],
   incomingDeleted?: Record<string, number>
 ): Promise<{ groups: LineOaGroupRecord[]; deletedIds: Record<string, number> }> {
-  writeQueue = writeQueue.then(async () => {
-    await syncAllGroupsFromFirestore();
-    const existing = await loadGroupsOnce();
-    const existingDeleted = await loadDeletedGroupsOnce();
+  store.writeQueue = store.writeQueue.then(async () => {
+    await syncAllGroupsFromFirestore(store);
+    const existing = await loadGroupsOnce(store);
+    const existingDeleted = await loadDeletedGroupsOnce(store);
 
     const prevById = new Map<string, LineOaGroupRecord>(existing.map((g) => [g.groupId, g]));
     const nextDeleted: Record<string, number> = { ...existingDeleted };
@@ -1457,15 +1867,15 @@ async function mergeGroupsBatch(
       }
     }
 
-    groupsCache = nextList
+    store.groupsCache = nextList
       .sort((a, b) => b.lastInteractionAt - a.lastInteractionAt)
       .slice(0, 300);
-    deletedGroupsMapCache = sanitizedDeleted;
+    store.deletedGroupsMapCache = sanitizedDeleted;
 
     await Promise.all([
-      saveGroupsAtomic(groupsCache).catch(() => {}),
-      saveDeletedGroupsAtomic(deletedGroupsMapCache).catch(() => {}),
-      persistGroupsBatchToFirestore({
+      saveGroupsAtomic(store, store.groupsCache).catch(() => {}),
+      saveDeletedGroupsAtomic(store, store.deletedGroupsMapCache).catch(() => {}),
+      persistGroupsBatchToFirestore(store, {
         upsertGroups,
         upsertDeleted,
         deleteGroupIds,
@@ -1473,22 +1883,25 @@ async function mergeGroupsBatch(
       }),
     ]);
   });
-  await writeQueue;
-  return { groups: groupsCache, deletedIds: deletedGroupsMapCache };
+  await store.writeQueue;
+  return { groups: store.groupsCache, deletedIds: store.deletedGroupsMapCache };
 }
 
-async function deleteGroupById(groupId: string): Promise<LineOaGroupRecord[]> {
-  writeQueue = writeQueue.then(async () => {
-    const existing = await loadGroupsOnce();
-    const deletedMap = await loadDeletedGroupsOnce();
+async function deleteGroupById(
+  store: TenantDataStore,
+  groupId: string
+): Promise<LineOaGroupRecord[]> {
+  store.writeQueue = store.writeQueue.then(async () => {
+    const existing = await loadGroupsOnce(store);
+    const deletedMap = await loadDeletedGroupsOnce(store);
     const deletedAt = Date.now();
     deletedMap[groupId] = deletedAt;
-    deletedGroupsMapCache = sanitizeDeletedGroupsMapInput(deletedMap);
-    groupsCache = existing.filter((g) => g.groupId !== groupId);
+    store.deletedGroupsMapCache = sanitizeDeletedGroupsMapInput(deletedMap);
+    store.groupsCache = existing.filter((g) => g.groupId !== groupId);
     await Promise.all([
-      saveGroupsAtomic(groupsCache).catch(() => {}),
-      saveDeletedGroupsAtomic(deletedGroupsMapCache).catch(() => {}),
-      persistGroupsBatchToFirestore({
+      saveGroupsAtomic(store, store.groupsCache).catch(() => {}),
+      saveDeletedGroupsAtomic(store, store.deletedGroupsMapCache).catch(() => {}),
+      persistGroupsBatchToFirestore(store, {
         upsertGroups: [],
         upsertDeleted: [[groupId, deletedAt]],
         deleteGroupIds: [groupId],
@@ -1496,8 +1909,8 @@ async function deleteGroupById(groupId: string): Promise<LineOaGroupRecord[]> {
       }),
     ]);
   });
-  await writeQueue;
-  return groupsCache;
+  await store.writeQueue;
+  return store.groupsCache;
 }
 
 // ============================================================================
@@ -1589,6 +2002,7 @@ async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFirebaseU
   return {
     uid: payload.sub,
     email,
+    isAdmin: isAllowedLineAdminEmail(email),
   };
 }
 
@@ -1639,14 +2053,6 @@ async function requireVerifiedFirebaseUser(
       return;
     }
 
-    if (!isAllowedLineAdminEmail(verified.email)) {
-      res.status(403).json({
-        ok: false,
-        error: `บัญชี ${verified.email} ไม่มีสิทธิ์เข้าใช้งาน LINE OA (สงวนสิทธิ์เฉพาะแอดมินของระบบเท่านั้น)`,
-      });
-      return;
-    }
-
     req.firebaseUser = verified;
     next();
   } catch (err) {
@@ -1656,6 +2062,133 @@ async function requireVerifiedFirebaseUser(
       error: 'ไม่สามารถยืนยันตัวตนผู้ใช้งานได้ กรุณาลองใหม่อีกครั้ง',
     });
   }
+}
+
+interface LineBotInfoResponse {
+  userId?: string;
+  basicId?: string;
+  displayName?: string;
+  pictureUrl?: string;
+}
+
+async function fetchLineBotInfo(
+  token: string
+): Promise<{ ok: true; bot: LineBotInfoResponse } | { ok: false; status: number; error: string }> {
+  const cleanToken = token.trim();
+  if (!cleanToken) {
+    return { ok: false, status: 400, error: 'กรุณากรอก Channel Access Token' };
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6000);
+  try {
+    const res = await fetch(`${LINE_API_BASE}/info`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${cleanToken}`,
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        error:
+          res.status === 401
+            ? 'Channel Access Token ไม่ถูกต้องหรือหมดอายุ กรุณาตรวจสอบและคัดลอก Long-lived Token จาก LINE Developers Console ใหม่'
+            : `ไม่สามารถเชื่อมต่อ LINE Messaging API เพื่อตรวจสอบบอทได้ (${res.status})`,
+      };
+    }
+    const json = (await res.json()) as LineBotInfoResponse;
+    return { ok: true, bot: json };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 502,
+      error:
+        err instanceof Error && err.name === 'AbortError'
+          ? 'หมดเวลาเชื่อมต่อ LINE API กรุณาลองใหม่อีกครั้ง'
+          : 'ไม่สามารถเชื่อมต่อ LINE Messaging API ได้ในขณะนี้',
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+type LineResolutionMode = 'personal' | 'server_default' | 'unconfigured';
+
+interface ResolvedLineContext {
+  mode: LineResolutionMode;
+  scopeKey: string;
+  token: string;
+  secret: string;
+  webhookPath: string;
+  hasPersonalConfig: boolean;
+  canUseServerDefault: boolean;
+  tokenHint?: string;
+  botName?: string;
+  botBasicId?: string;
+  botPictureUrl?: string;
+  lastWebhookReceivedAt: number | null;
+  webhookReceivedCount: number;
+  lastWebhookError: string | null;
+}
+
+async function resolveLineContextForUser(user: VerifiedFirebaseUser): Promise<ResolvedLineContext> {
+  const envSecrets = getLineSecrets();
+  const canUseServerDefault = Boolean(user.isAdmin && envSecrets.token && envSecrets.secret);
+  const personal = await getTenantConfigByUid(user.uid);
+
+  if (personal) {
+    const token = decryptTenantSecret(personal.tokenEncrypted) || '';
+    const secret = decryptTenantSecret(personal.secretEncrypted) || '';
+    if (token && secret) {
+      return {
+        mode: 'personal',
+        scopeKey: personal.uid,
+        token,
+        secret,
+        webhookPath: `/api/line/webhook/${personal.webhookKey}`,
+        hasPersonalConfig: true,
+        canUseServerDefault,
+        tokenHint: personal.tokenHint,
+        botName: personal.botDisplayName,
+        botBasicId: personal.botBasicId,
+        botPictureUrl: personal.botPictureUrl,
+        lastWebhookReceivedAt: personal.lastWebhookReceivedAt,
+        webhookReceivedCount: personal.webhookReceivedCount,
+        lastWebhookError: personal.lastWebhookError,
+      };
+    }
+  }
+
+  if (user.isAdmin) {
+    return {
+      mode: 'server_default',
+      scopeKey: DEFAULT_SCOPE_KEY,
+      token: envSecrets.token,
+      secret: envSecrets.secret,
+      webhookPath: '/api/line/webhook',
+      hasPersonalConfig: false,
+      canUseServerDefault: Boolean(envSecrets.token && envSecrets.secret),
+      ...(envSecrets.token ? { tokenHint: maskLineTokenHint(envSecrets.token) } : {}),
+      lastWebhookReceivedAt: defaultLastWebhookReceivedAt,
+      webhookReceivedCount: defaultWebhookReceivedCount,
+      lastWebhookError: defaultLastWebhookError,
+    };
+  }
+
+  return {
+    mode: 'unconfigured',
+    scopeKey: user.uid,
+    token: '',
+    secret: '',
+    webhookPath: '',
+    hasPersonalConfig: false,
+    canUseServerDefault: false,
+    lastWebhookReceivedAt: null,
+    webhookReceivedCount: 0,
+    lastWebhookError: null,
+  };
 }
 
 // ============================================================================
@@ -1973,9 +2506,9 @@ function buildLineMessagesPayload(params: {
     const dateText = cleanSingleLine(details.dailyReportDateText, 40) || '-';
     const rawDealers = Array.isArray(details.dailyDealers) ? details.dailyDealers : [];
     const totalDealersCount = rawDealers.length;
-    const dealers = rawDealers.slice(0, 12).map((d, idx) => {
+    const dealers = rawDealers.slice(0, 15).map((d, idx) => {
       const finances = Array.isArray(d?.finances)
-        ? d.finances.slice(0, 15).map((f) => ({
+        ? d.finances.slice(0, 16).map((f) => ({
             name: cleanSingleLine(f?.name, 60) || '-',
             count: cleanSingleLine(f?.count, 30) || '0',
           }))
@@ -2011,135 +2544,118 @@ function buildLineMessagesPayload(params: {
     }, 0);
     const ncapSharePct = totalCases > 0 ? Math.round((ncapTotalCases / totalCases) * 100) : 0;
 
-    const formatCaseBadgeText = (raw: string) => (/^\d+$/.test(raw) ? `${raw} เคส` : raw);
+    const altText = `📊 รายงานยอดประจำวัน (${dateText}) รวม ${totalCases} เคส · NCAP ${ncapTotalCases} เคส · ${totalDealersCount} ดีลเลอร์`;
 
-    const altText = `📊 รายงานประจำวันยอดเคสไฟแนนซ์ (${dateText}) รวม ${totalCases} เคส · NCAP ${ncapTotalCases} เคส · ${totalDealersCount} ดีลเลอร์`;
+    const buildFinanceTile = (f: { name: string; count: string }) => {
+      const isNcap = /ncap|next/i.test(f.name);
+      const trimmedCount = f.count.trim();
+      const isZero = trimmedCount === '0' || trimmedCount === '-' || trimmedCount === '0 เคส';
+      const badgeText = isZero
+        ? '0'
+        : /^\d+$/.test(trimmedCount)
+        ? `${trimmedCount} เคส`
+        : trimmedCount;
+
+      const bgColor = isNcap
+        ? isZero
+          ? '#F0F9FF'
+          : '#E0F2FE'
+        : isZero
+        ? '#F8FAFC'
+        : '#ECFDF5';
+      const borderColor = isNcap
+        ? isZero
+          ? '#BAE6FD'
+          : '#38BDF8'
+        : isZero
+        ? '#E2E8F0'
+        : '#A7F3D0';
+      const labelColor = isNcap ? '#0369A1' : isZero ? '#64748B' : '#0F172A';
+      const badgeBg = isNcap
+        ? isZero
+          ? '#E0F2FE'
+          : '#0369A1'
+        : isZero
+        ? '#E2E8F0'
+        : '#047857';
+      const badgeColor = isNcap
+        ? isZero
+          ? '#0284C7'
+          : '#FFFFFF'
+        : isZero
+        ? '#475569'
+        : '#FFFFFF';
+
+      return {
+        type: 'box',
+        layout: 'horizontal',
+        flex: 1,
+        alignItems: 'center',
+        backgroundColor: bgColor,
+        borderColor,
+        borderWidth: '1px',
+        cornerRadius: '8px',
+        paddingStart: '8px',
+        paddingEnd: '6px',
+        paddingTop: '5px',
+        paddingBottom: '5px',
+        spacing: 'xs',
+        contents: [
+          {
+            type: 'text',
+            text: isNcap ? `★ ${f.name}` : f.name,
+            size: 'xs',
+            weight: isNcap || !isZero ? 'bold' : 'regular',
+            color: labelColor,
+            flex: 1,
+            wrap: true,
+          },
+          {
+            type: 'box',
+            layout: 'vertical',
+            flex: 0,
+            backgroundColor: badgeBg,
+            cornerRadius: '12px',
+            paddingStart: '7px',
+            paddingEnd: '7px',
+            paddingTop: '1px',
+            paddingBottom: '1px',
+            contents: [
+              {
+                type: 'text',
+                text: badgeText,
+                size: 'xxs',
+                weight: 'bold',
+                color: badgeColor,
+                align: 'center',
+              },
+            ],
+          },
+        ],
+      };
+    };
 
     const dealerBoxes: Array<Record<string, unknown>> = dealers.map((dealer) => {
       const hasCases = dealer.subtotal > 0;
-
-      const ncapItems = dealer.finances.filter((f) => /ncap|next/i.test(f.name));
-      const otherFinances = dealer.finances.filter((f) => !/ncap|next/i.test(f.name));
-      const activeOthers = otherFinances.filter((f) => f.count !== '0' && f.count !== '-');
-      const zeroOthers = otherFinances.filter((f) => f.count === '0' || f.count === '-');
-
       const innerContents: Array<Record<string, unknown>> = [];
 
-      ncapItems.forEach((f) => {
-        const isActive = f.count !== '0' && f.count !== '-';
+      for (let i = 0; i < dealer.finances.length; i += 2) {
+        const leftItem = dealer.finances[i];
+        const rightItem = dealer.finances[i + 1];
         innerContents.push({
           type: 'box',
           layout: 'horizontal',
-          alignItems: 'center',
-          backgroundColor: isActive ? '#E0F2FE' : '#F0F9FF',
-          borderColor: isActive ? '#38BDF8' : '#BAE6FD',
-          borderWidth: '1px',
-          cornerRadius: '10px',
-          paddingStart: '10px',
-          paddingEnd: '10px',
-          paddingTop: '7px',
-          paddingBottom: '7px',
-          spacing: 'sm',
+          spacing: 'xs',
           contents: [
-            {
-              type: 'text',
-              text: `★ ${f.name}`,
-              size: 'xs',
-              weight: 'bold',
-              color: '#0369A1',
-              flex: 1,
-              wrap: true,
-            },
-            {
-              type: 'box',
-              layout: 'vertical',
-              flex: 0,
-              backgroundColor: isActive ? '#0369A1' : '#E0F2FE',
-              cornerRadius: '20px',
-              paddingStart: '10px',
-              paddingEnd: '10px',
-              paddingTop: '2px',
-              paddingBottom: '2px',
-              contents: [
-                {
-                  type: 'text',
-                  text: formatCaseBadgeText(f.count),
-                  size: 'xxs',
-                  weight: 'bold',
-                  color: isActive ? '#FFFFFF' : '#0284C7',
-                  align: 'center',
+            buildFinanceTile(leftItem),
+            rightItem
+              ? buildFinanceTile(rightItem)
+              : {
+                  type: 'box',
+                  layout: 'vertical',
+                  flex: 1,
+                  contents: [],
                 },
-              ],
-            },
-          ],
-        });
-      });
-
-      activeOthers.forEach((f) => {
-        innerContents.push({
-          type: 'box',
-          layout: 'horizontal',
-          alignItems: 'center',
-          paddingStart: '4px',
-          paddingEnd: '2px',
-          paddingTop: '2px',
-          paddingBottom: '2px',
-          spacing: 'sm',
-          contents: [
-            {
-              type: 'text',
-              text: `● ${f.name}`,
-              size: 'xs',
-              weight: 'bold',
-              color: '#0F172A',
-              flex: 1,
-              wrap: true,
-            },
-            {
-              type: 'box',
-              layout: 'vertical',
-              flex: 0,
-              backgroundColor: '#ECFDF5',
-              borderColor: '#A7F3D0',
-              borderWidth: '1px',
-              cornerRadius: '20px',
-              paddingStart: '10px',
-              paddingEnd: '10px',
-              paddingTop: '2px',
-              paddingBottom: '2px',
-              contents: [
-                {
-                  type: 'text',
-                  text: formatCaseBadgeText(f.count),
-                  size: 'xxs',
-                  weight: 'bold',
-                  color: '#047857',
-                  align: 'center',
-                },
-              ],
-            },
-          ],
-        });
-      });
-
-      if (zeroOthers.length > 0) {
-        innerContents.push({
-          type: 'box',
-          layout: 'vertical',
-          backgroundColor: '#F8FAFC',
-          cornerRadius: '8px',
-          paddingStart: '8px',
-          paddingEnd: '8px',
-          paddingTop: '5px',
-          paddingBottom: '5px',
-          contents: [
-            {
-              type: 'text',
-              text: `ไม่มีเคส (0): ${zeroOthers.map((z) => z.name).join(' · ')}`,
-              size: 'xxs',
-              color: '#64748B',
-              wrap: true,
-            },
           ],
         });
       }
@@ -2153,72 +2669,67 @@ function buildLineMessagesPayload(params: {
         });
       }
 
-      const dealerHeaderContents: Array<Record<string, unknown>> = [
-        {
-          type: 'box',
-          layout: 'horizontal',
-          alignItems: 'center',
-          spacing: 'sm',
-          contents: [
-            {
-              type: 'box',
-              layout: 'vertical',
-              flex: 0,
-              width: '4px',
-              height: '16px',
-              backgroundColor: hasCases ? '#0D9488' : '#94A3B8',
-              cornerRadius: '4px',
-              contents: [],
-            },
-            {
-              type: 'text',
-              text: dealer.dealerName,
-              size: 'sm',
-              weight: 'bold',
-              color: '#0F172A',
-              flex: 1,
-              wrap: true,
-            },
-          ],
-        },
-      ];
-
       return {
         type: 'box',
         layout: 'vertical',
         backgroundColor: '#FFFFFF',
         borderColor: hasCases ? '#99F6E4' : '#E2E8F0',
         borderWidth: '1px',
-        cornerRadius: '14px',
+        cornerRadius: '12px',
         paddingAll: '0px',
         spacing: 'none',
         contents: [
           {
             type: 'box',
-            layout: 'vertical',
+            layout: 'horizontal',
+            alignItems: 'center',
             backgroundColor: hasCases ? '#F0FDFA' : '#F8FAFC',
-            paddingStart: '12px',
-            paddingEnd: '12px',
-            paddingTop: '10px',
-            paddingBottom: '10px',
-            contents: dealerHeaderContents,
+            paddingStart: '10px',
+            paddingEnd: '10px',
+            paddingTop: '6px',
+            paddingBottom: '6px',
+            spacing: 'sm',
+            contents: [
+              {
+                type: 'box',
+                layout: 'vertical',
+                flex: 0,
+                width: '4px',
+                height: '14px',
+                backgroundColor: hasCases ? '#0D9488' : '#94A3B8',
+                cornerRadius: '4px',
+                contents: [],
+              },
+              {
+                type: 'text',
+                text: dealer.dealerName,
+                size: 'xs',
+                weight: 'bold',
+                color: '#0F172A',
+                flex: 1,
+                wrap: true,
+              },
+            ],
           },
           { type: 'separator', color: hasCases ? '#CCFBF1' : '#E2E8F0' },
           {
             type: 'box',
             layout: 'vertical',
-            paddingAll: '12px',
-            spacing: 'sm',
+            paddingStart: '8px',
+            paddingEnd: '8px',
+            paddingTop: '7px',
+            paddingBottom: '7px',
+            spacing: 'xs',
             contents: innerContents,
           },
         ],
       };
     });
 
-    if (totalDealersCount > 12) {
+    if (totalDealersCount > 15) {
       dealerBoxes.push({
         type: 'text',
-        text: `...และอีก ${totalDealersCount - 12} ดีลเลอร์`,
+        text: `...และอีก ${totalDealersCount - 15} ดีลเลอร์`,
         size: 'xxs',
         color: '#64748B',
         align: 'center',
@@ -2235,7 +2746,7 @@ function buildLineMessagesPayload(params: {
         borderColor: '#FDE68A',
         borderWidth: '1px',
         cornerRadius: '10px',
-        paddingAll: '10px',
+        paddingAll: '8px',
         contents: [
           {
             type: 'text',
@@ -2271,8 +2782,11 @@ function buildLineMessagesPayload(params: {
             type: 'box',
             layout: 'vertical',
             backgroundColor: '#E6F9F5',
-            paddingAll: '16px',
-            spacing: 'sm',
+            paddingStart: '14px',
+            paddingEnd: '14px',
+            paddingTop: '12px',
+            paddingBottom: '12px',
+            spacing: 'xs',
             contents: [
               {
                 type: 'box',
@@ -2294,10 +2808,10 @@ function buildLineMessagesPayload(params: {
                     flex: 0,
                     backgroundColor: '#0D9488',
                     cornerRadius: '20px',
-                    paddingStart: '10px',
-                    paddingEnd: '10px',
-                    paddingTop: '3px',
-                    paddingBottom: '3px',
+                    paddingStart: '9px',
+                    paddingEnd: '9px',
+                    paddingTop: '2px',
+                    paddingBottom: '2px',
                     contents: [
                       {
                         type: 'text',
@@ -2315,7 +2829,7 @@ function buildLineMessagesPayload(params: {
                 type: 'text',
                 text: 'รายงานยอดประจำวัน',
                 color: '#0F172A',
-                size: 'lg',
+                size: 'md',
                 weight: 'bold',
                 wrap: true,
               },
@@ -2333,8 +2847,8 @@ function buildLineMessagesPayload(params: {
                     borderColor: '#99F6E4',
                     borderWidth: '1px',
                     cornerRadius: '20px',
-                    paddingStart: '9px',
-                    paddingEnd: '9px',
+                    paddingStart: '8px',
+                    paddingEnd: '8px',
                     paddingTop: '2px',
                     paddingBottom: '2px',
                     contents: [
@@ -2355,8 +2869,8 @@ function buildLineMessagesPayload(params: {
                     borderColor: '#BAE6FD',
                     borderWidth: '1px',
                     cornerRadius: '20px',
-                    paddingStart: '9px',
-                    paddingEnd: '9px',
+                    paddingStart: '8px',
+                    paddingEnd: '8px',
                     paddingTop: '2px',
                     paddingBottom: '2px',
                     contents: [
@@ -2386,14 +2900,14 @@ function buildLineMessagesPayload(params: {
             type: 'box',
             layout: 'vertical',
             backgroundColor: '#F8FAFC',
-            spacing: 'md',
-            paddingAll: '14px',
+            spacing: 'sm',
+            paddingAll: '10px',
             contents: bodyContents,
           },
           footer: {
             type: 'box',
             layout: 'vertical',
-            paddingAll: '12px',
+            paddingAll: '10px',
             backgroundColor: '#F0FDFA',
             contents: [
               {
@@ -4449,8 +4963,267 @@ function buildDocumentFlexMessage(params: {
 // Route Registration
 // ============================================================================
 
+async function handleLineWebhookRequest(params: {
+  req: Request;
+  res: Response;
+  secret: string;
+  token: string;
+  scopeKey: string;
+  secretErrorMessage: string;
+  onErrorUpdate: (msg: string | null) => Promise<void>;
+  onSuccessUpdate: (processed: number) => Promise<void>;
+}): Promise<void> {
+  const { req, res, secret, token, scopeKey, secretErrorMessage, onErrorUpdate, onSuccessUpdate } =
+    params;
+
+  try {
+    if (!secret) {
+      res.status(503).json({
+        ok: false,
+        error: secretErrorMessage,
+      });
+      return;
+    }
+
+    const signature = req.get('x-line-signature') || '';
+    const rawBuf = Buffer.isBuffer(req.body)
+      ? req.body
+      : typeof req.body === 'string'
+      ? Buffer.from(req.body, 'utf8')
+      : Buffer.alloc(0);
+
+    const expectedSig = crypto.createHmac('sha256', secret).update(rawBuf).digest('base64');
+
+    const sigBuf = Buffer.from(signature, 'utf8');
+    const expectedBuf = Buffer.from(expectedSig, 'utf8');
+    if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+      await onErrorUpdate('ลายเซ็น LINE Signature ไม่ตรงกับ Channel Secret');
+      res.status(401).json({ ok: false, error: 'Invalid LINE signature' });
+      return;
+    }
+
+    let payload: { events?: unknown[] } = {};
+    if (rawBuf.length > 0) {
+      try {
+        payload = JSON.parse(rawBuf.toString('utf8')) as { events?: unknown[] };
+      } catch {
+        await onErrorUpdate('ข้อมูล JSON จาก LINE Webhook ไม่ถูกต้อง');
+        res.status(400).json({ ok: false, error: 'Invalid JSON payload' });
+        return;
+      }
+    }
+
+    const store = getTenantStore(scopeKey);
+    const events = Array.isArray(payload.events) ? payload.events : [];
+    let processed = 0;
+
+    for (const rawEvent of events) {
+      if (!rawEvent || typeof rawEvent !== 'object') continue;
+      const ev = rawEvent as {
+        type?: unknown;
+        timestamp?: unknown;
+        source?: { type?: unknown; userId?: unknown; groupId?: unknown; roomId?: unknown };
+        message?: { type?: unknown; text?: unknown };
+      };
+
+      const eventTimestamp =
+        typeof ev.timestamp === 'number' && Number.isFinite(ev.timestamp)
+          ? ev.timestamp
+          : Date.now();
+
+      const sourceType = ev.source?.type;
+
+      // Handle 1:1 customer events
+      if (sourceType === 'user') {
+        const userId = ev.source?.userId;
+        if (!isValidLineUserId(userId)) continue;
+
+        if (ev.type === 'unfollow') {
+          await upsertContact(store, {
+            userId,
+            displayName: 'ลูกค้า LINE OA',
+            lastEventType: 'unfollow',
+            lastMessageText: 'ยกเลิกการติดตาม / บล็อกแชท',
+            lastInteractionAt: eventTimestamp,
+            isFollowing: false,
+          });
+          processed += 1;
+          continue;
+        }
+
+        if (ev.type === 'follow' || ev.type === 'message' || ev.type === 'postback') {
+          const profile = await fetchLineUserProfile(userId, token);
+          let msgSummary = 'เพิ่มเพื่อน LINE OA';
+          if (ev.type === 'postback') {
+            msgSummary = '[กดเมนู / ปุ่มโต้ตอบ LINE OA]';
+          } else if (ev.type === 'message') {
+            const mType = typeof ev.message?.type === 'string' ? ev.message.type : 'message';
+            if (mType === 'text') {
+              msgSummary = cleanSingleLine(ev.message?.text, 240) || '[ข้อความ]';
+            } else if (mType === 'image') {
+              msgSummary = '[ส่งรูปภาพ]';
+            } else if (mType === 'sticker') {
+              msgSummary = '[ส่งสติกเกอร์]';
+            } else if (mType === 'file') {
+              msgSummary = '[ส่งไฟล์]';
+            } else if (mType === 'location') {
+              msgSummary = '[ส่งตำแหน่งที่ตั้ง]';
+            } else {
+              msgSummary = `[ส่ง ${mType}]`;
+            }
+          }
+
+          await upsertContact(store, {
+            userId,
+            displayName: cleanSingleLine(profile?.displayName, 120) || 'ลูกค้า LINE OA',
+            pictureUrl: sanitizeLinePictureUrl(profile?.pictureUrl),
+            statusMessage: cleanSingleLine(profile?.statusMessage, 200) || undefined,
+            lastEventType: ev.type === 'follow' ? 'follow' : 'message',
+            lastMessageText: msgSummary,
+            lastInteractionAt: eventTimestamp,
+            isFollowing: true,
+          });
+          processed += 1;
+        }
+        continue;
+      }
+
+      // Handle Group & Room events (Work groups)
+      if (sourceType === 'group' || sourceType === 'room') {
+        const groupId = sourceType === 'group' ? ev.source?.groupId : ev.source?.roomId;
+        if (!isValidLineGroupOrRoomId(groupId)) continue;
+        const cleanGroupId = groupId.trim();
+
+        if (ev.type === 'leave') {
+          const existingGroups = await loadGroupsOnce(store);
+          const prevGroup = existingGroups.find((g) => g.groupId === cleanGroupId);
+          await upsertGroup(store, {
+            groupId: cleanGroupId,
+            sourceType,
+            groupName:
+              prevGroup?.groupName || defaultGroupFallbackName(cleanGroupId, sourceType),
+            ...(prevGroup?.customAlias ? { customAlias: prevGroup.customAlias } : {}),
+            ...(prevGroup?.pictureUrl ? { pictureUrl: prevGroup.pictureUrl } : {}),
+            lastEventType: 'leave',
+            lastMessageText: 'บอทถูกนำออกจากกลุ่มแล้ว',
+            lastInteractionAt: eventTimestamp,
+            isJoined: false,
+            ...(prevGroup?.memberCount !== undefined
+              ? { memberCount: prevGroup.memberCount }
+              : {}),
+            ...(prevGroup?.summarySyncedAt !== undefined
+              ? { summarySyncedAt: prevGroup.summarySyncedAt }
+              : {}),
+          });
+          processed += 1;
+          continue;
+        }
+
+        if (
+          ev.type === 'join' ||
+          ev.type === 'memberJoined' ||
+          ev.type === 'message' ||
+          ev.type === 'postback'
+        ) {
+          const existingGroups = await loadGroupsOnce(store);
+          const prevGroup = existingGroups.find((g) => g.groupId === cleanGroupId);
+          const needsSummaryRefresh =
+            sourceType === 'group' &&
+            token &&
+            (ev.type === 'join' ||
+              !prevGroup ||
+              isPlaceholderGroupName(prevGroup.groupName) ||
+              !prevGroup.summarySyncedAt ||
+              Date.now() - prevGroup.summarySyncedAt > GROUP_SUMMARY_STALE_MS);
+
+          let groupName =
+            prevGroup?.groupName || defaultGroupFallbackName(cleanGroupId, sourceType);
+          let pictureUrl = prevGroup?.pictureUrl;
+          let memberCount = prevGroup?.memberCount;
+          let summarySyncedAt = prevGroup?.summarySyncedAt;
+
+          if (needsSummaryRefresh) {
+            const [summary, count] = await Promise.all([
+              fetchLineGroupSummary(cleanGroupId, token),
+              fetchLineGroupMemberCount(cleanGroupId, token),
+            ]);
+            if (summary?.groupName) {
+              groupName = cleanSingleLine(summary.groupName, 160) || groupName;
+            }
+            const sanitizedPic = sanitizeLinePictureUrl(summary?.pictureUrl);
+            if (sanitizedPic) {
+              pictureUrl = sanitizedPic;
+            }
+            if (count !== undefined) {
+              memberCount = count;
+            }
+            summarySyncedAt = Date.now();
+          }
+
+          let msgSummary = 'เชิญบอทเข้ากลุ่มแล้ว';
+          let lastEventType: LineOaGroupRecord['lastEventType'] = 'join';
+          if (ev.type === 'memberJoined') {
+            msgSummary = 'มีสมาชิกเข้าร่วมกลุ่ม';
+            lastEventType = 'join';
+          } else if (ev.type === 'postback') {
+            msgSummary = '[กดปุ่มโต้ตอบในกลุ่ม]';
+            lastEventType = 'message';
+          } else if (ev.type === 'message') {
+            lastEventType = 'message';
+            const mType = typeof ev.message?.type === 'string' ? ev.message.type : 'message';
+            if (mType === 'text') {
+              msgSummary = cleanSingleLine(ev.message?.text, 240) || '[ข้อความในกลุ่ม]';
+            } else if (mType === 'image') {
+              msgSummary = '[ส่งรูปภาพในกลุ่ม]';
+            } else if (mType === 'sticker') {
+              msgSummary = '[ส่งสติกเกอร์ในกลุ่ม]';
+            } else if (mType === 'file') {
+              msgSummary = '[ส่งไฟล์ในกลุ่ม]';
+            } else if (mType === 'location') {
+              msgSummary = '[ส่งตำแหน่งที่ตั้งในกลุ่ม]';
+            } else {
+              msgSummary = `[ส่ง ${mType} ในกลุ่ม]`;
+            }
+          }
+
+          await upsertGroup(store, {
+            groupId: cleanGroupId,
+            sourceType,
+            groupName,
+            ...(prevGroup?.customAlias ? { customAlias: prevGroup.customAlias } : {}),
+            ...(pictureUrl ? { pictureUrl } : {}),
+            lastEventType,
+            lastMessageText: msgSummary,
+            lastInteractionAt: eventTimestamp,
+            isJoined: true,
+            ...(memberCount !== undefined ? { memberCount } : {}),
+            ...(summarySyncedAt !== undefined ? { summarySyncedAt } : {}),
+          });
+          processed += 1;
+        }
+      }
+    }
+
+    await onSuccessUpdate(processed);
+    console.log(
+      `[line-webhook] (${scopeKey === DEFAULT_SCOPE_KEY ? 'default' : 'tenant'}) Received ${events.length} event(s), processed=${processed}`
+    );
+    res.json({ ok: true, processed });
+  } catch (err) {
+    await onErrorUpdate('เกิดข้อผิดพลาดในการประมวลผล Webhook').catch(() => {});
+    console.error('[line-webhook] Error:', err instanceof Error ? err.message : err);
+    res.status(500).json({ ok: false, error: 'Webhook processing error' });
+  }
+}
+
 export function registerLineWebhookRoute(app: Express): void {
-  // Health check for manual browser checks
+  const lineWebhookRateLimit = createLineRateLimiter({
+    windowMs: 60 * 1000,
+    maxRequests: 300,
+    message: 'Too many webhook requests',
+  });
+
+  // Health check for server-default OA
   app.get('/api/line/webhook', (_req, res) => {
     const { secret, token } = getLineSecrets();
     res.json({
@@ -4460,254 +5233,93 @@ export function registerLineWebhookRoute(app: Express): void {
     });
   });
 
+  // Health check for per-user tenant Webhook
+  app.get('/api/line/webhook/:tenantKey', lineWebhookRateLimit, async (req, res) => {
+    const tenantKey = String(req.params.tenantKey || '').trim();
+    if (!isValidTenantWebhookKey(tenantKey)) {
+      res.status(404).json({ ok: false, error: 'Webhook endpoint not found' });
+      return;
+    }
+    const tenant = await getTenantConfigByWebhookKey(tenantKey);
+    if (!tenant) {
+      res.status(404).json({ ok: false, error: 'Webhook endpoint not found' });
+      return;
+    }
+    const token = decryptTenantSecret(tenant.tokenEncrypted);
+    const secret = decryptTenantSecret(tenant.secretEncrypted);
+    res.json({
+      ok: true,
+      endpoint: `/api/line/webhook/${tenantKey}`,
+      configured: Boolean(token && secret),
+      ...(tenant.botDisplayName ? { botName: tenant.botDisplayName } : {}),
+    });
+  });
+
+  const rawJsonMiddleware = express.raw({
+    type: ['application/json', 'application/*+json', 'text/plain'],
+    limit: '2mb',
+  });
+
   // Must run BEFORE global express.json() so HMAC verifies exact raw request bytes
-  app.post(
-    '/api/line/webhook',
-    express.raw({ type: ['application/json', 'application/*+json', 'text/plain'], limit: '2mb' }),
-    async (req: Request, res: Response) => {
-      try {
-        const { secret, token } = getLineSecrets();
-        if (!secret) {
-          res.status(503).json({
-            ok: false,
-            error: 'LINE_CHANNEL_SECRET is not configured on server',
-          });
-          return;
-        }
-
-        const signature = req.get('x-line-signature') || '';
-        const rawBuf = Buffer.isBuffer(req.body)
-          ? req.body
-          : typeof req.body === 'string'
-          ? Buffer.from(req.body, 'utf8')
-          : Buffer.alloc(0);
-
-        const expectedSig = crypto
-          .createHmac('sha256', secret)
-          .update(rawBuf)
-          .digest('base64');
-
-        const sigBuf = Buffer.from(signature, 'utf8');
-        const expectedBuf = Buffer.from(expectedSig, 'utf8');
-        if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
-          lastWebhookError = 'ลายเซ็น LINE Signature ไม่ตรงกับ LINE_CHANNEL_SECRET';
-          res.status(401).json({ ok: false, error: 'Invalid LINE signature' });
-          return;
-        }
-
-        let payload: { events?: unknown[] } = {};
-        if (rawBuf.length > 0) {
-          try {
-            payload = JSON.parse(rawBuf.toString('utf8')) as { events?: unknown[] };
-          } catch {
-            lastWebhookError = 'ข้อมูล JSON จาก LINE Webhook ไม่ถูกต้อง';
-            res.status(400).json({ ok: false, error: 'Invalid JSON payload' });
-            return;
-          }
-        }
-
-        const events = Array.isArray(payload.events) ? payload.events : [];
-        let processed = 0;
-        lastWebhookReceivedAt = Date.now();
-        lastWebhookError = null;
-
-        for (const rawEvent of events) {
-          if (!rawEvent || typeof rawEvent !== 'object') continue;
-          const ev = rawEvent as {
-            type?: unknown;
-            timestamp?: unknown;
-            source?: { type?: unknown; userId?: unknown; groupId?: unknown; roomId?: unknown };
-            message?: { type?: unknown; text?: unknown };
-          };
-
-          const eventTimestamp =
-            typeof ev.timestamp === 'number' && Number.isFinite(ev.timestamp)
-              ? ev.timestamp
-              : Date.now();
-
-          const sourceType = ev.source?.type;
-
-          // Handle 1:1 customer events
-          if (sourceType === 'user') {
-            const userId = ev.source?.userId;
-            if (!isValidLineUserId(userId)) continue;
-
-            if (ev.type === 'unfollow') {
-              await upsertContact({
-                userId,
-                displayName: 'ลูกค้า LINE OA',
-                lastEventType: 'unfollow',
-                lastMessageText: 'ยกเลิกการติดตาม / บล็อกแชท',
-                lastInteractionAt: eventTimestamp,
-                isFollowing: false,
-              });
-              processed += 1;
-              continue;
-            }
-
-            if (ev.type === 'follow' || ev.type === 'message' || ev.type === 'postback') {
-              const profile = await fetchLineUserProfile(userId, token);
-              let msgSummary = 'เพิ่มเพื่อน LINE OA';
-              if (ev.type === 'postback') {
-                msgSummary = '[กดเมนู / ปุ่มโต้ตอบ LINE OA]';
-              } else if (ev.type === 'message') {
-                const mType = typeof ev.message?.type === 'string' ? ev.message.type : 'message';
-                if (mType === 'text') {
-                  msgSummary = cleanSingleLine(ev.message?.text, 240) || '[ข้อความ]';
-                } else if (mType === 'image') {
-                  msgSummary = '[ส่งรูปภาพ]';
-                } else if (mType === 'sticker') {
-                  msgSummary = '[ส่งสติกเกอร์]';
-                } else if (mType === 'file') {
-                  msgSummary = '[ส่งไฟล์]';
-                } else if (mType === 'location') {
-                  msgSummary = '[ส่งตำแหน่งที่ตั้ง]';
-                } else {
-                  msgSummary = `[ส่ง ${mType}]`;
-                }
-              }
-
-              await upsertContact({
-                userId,
-                displayName: cleanSingleLine(profile?.displayName, 120) || 'ลูกค้า LINE OA',
-                pictureUrl: sanitizeLinePictureUrl(profile?.pictureUrl),
-                statusMessage: cleanSingleLine(profile?.statusMessage, 200) || undefined,
-                lastEventType: ev.type === 'follow' ? 'follow' : 'message',
-                lastMessageText: msgSummary,
-                lastInteractionAt: eventTimestamp,
-                isFollowing: true,
-              });
-              processed += 1;
-            }
-            continue;
-          }
-
-          // Handle Group & Room events (Work groups)
-          if (sourceType === 'group' || sourceType === 'room') {
-            const groupId = sourceType === 'group' ? ev.source?.groupId : ev.source?.roomId;
-            if (!isValidLineGroupOrRoomId(groupId)) continue;
-            const cleanGroupId = groupId.trim();
-
-            if (ev.type === 'leave') {
-              const existingGroups = await loadGroupsOnce();
-              const prevGroup = existingGroups.find((g) => g.groupId === cleanGroupId);
-              await upsertGroup({
-                groupId: cleanGroupId,
-                sourceType,
-                groupName:
-                  prevGroup?.groupName || defaultGroupFallbackName(cleanGroupId, sourceType),
-                ...(prevGroup?.customAlias ? { customAlias: prevGroup.customAlias } : {}),
-                ...(prevGroup?.pictureUrl ? { pictureUrl: prevGroup.pictureUrl } : {}),
-                lastEventType: 'leave',
-                lastMessageText: 'บอทถูกนำออกจากกลุ่มแล้ว',
-                lastInteractionAt: eventTimestamp,
-                isJoined: false,
-                ...(prevGroup?.memberCount !== undefined
-                  ? { memberCount: prevGroup.memberCount }
-                  : {}),
-                ...(prevGroup?.summarySyncedAt !== undefined
-                  ? { summarySyncedAt: prevGroup.summarySyncedAt }
-                  : {}),
-              });
-              processed += 1;
-              continue;
-            }
-
-            if (
-              ev.type === 'join' ||
-              ev.type === 'memberJoined' ||
-              ev.type === 'message' ||
-              ev.type === 'postback'
-            ) {
-              const existingGroups = await loadGroupsOnce();
-              const prevGroup = existingGroups.find((g) => g.groupId === cleanGroupId);
-              const needsSummaryRefresh =
-                sourceType === 'group' &&
-                token &&
-                (ev.type === 'join' ||
-                  !prevGroup ||
-                  isPlaceholderGroupName(prevGroup.groupName) ||
-                  !prevGroup.summarySyncedAt ||
-                  Date.now() - prevGroup.summarySyncedAt > GROUP_SUMMARY_STALE_MS);
-
-              let groupName =
-                prevGroup?.groupName || defaultGroupFallbackName(cleanGroupId, sourceType);
-              let pictureUrl = prevGroup?.pictureUrl;
-              let memberCount = prevGroup?.memberCount;
-              let summarySyncedAt = prevGroup?.summarySyncedAt;
-
-              if (needsSummaryRefresh) {
-                const [summary, count] = await Promise.all([
-                  fetchLineGroupSummary(cleanGroupId, token),
-                  fetchLineGroupMemberCount(cleanGroupId, token),
-                ]);
-                if (summary?.groupName) {
-                  groupName = cleanSingleLine(summary.groupName, 160) || groupName;
-                }
-                const sanitizedPic = sanitizeLinePictureUrl(summary?.pictureUrl);
-                if (sanitizedPic) {
-                  pictureUrl = sanitizedPic;
-                }
-                if (count !== undefined) {
-                  memberCount = count;
-                }
-                summarySyncedAt = Date.now();
-              }
-
-              let msgSummary = 'เชิญบอทเข้ากลุ่มแล้ว';
-              let lastEventType: LineOaGroupRecord['lastEventType'] = 'join';
-              if (ev.type === 'memberJoined') {
-                msgSummary = 'มีสมาชิกเข้าร่วมกลุ่ม';
-                lastEventType = 'join';
-              } else if (ev.type === 'postback') {
-                msgSummary = '[กดปุ่มโต้ตอบในกลุ่ม]';
-                lastEventType = 'message';
-              } else if (ev.type === 'message') {
-                lastEventType = 'message';
-                const mType = typeof ev.message?.type === 'string' ? ev.message.type : 'message';
-                if (mType === 'text') {
-                  msgSummary = cleanSingleLine(ev.message?.text, 240) || '[ข้อความในกลุ่ม]';
-                } else if (mType === 'image') {
-                  msgSummary = '[ส่งรูปภาพในกลุ่ม]';
-                } else if (mType === 'sticker') {
-                  msgSummary = '[ส่งสติกเกอร์ในกลุ่ม]';
-                } else if (mType === 'file') {
-                  msgSummary = '[ส่งไฟล์ในกลุ่ม]';
-                } else if (mType === 'location') {
-                  msgSummary = '[ส่งตำแหน่งที่ตั้งในกลุ่ม]';
-                } else {
-                  msgSummary = `[ส่ง ${mType} ในกลุ่ม]`;
-                }
-              }
-
-              await upsertGroup({
-                groupId: cleanGroupId,
-                sourceType,
-                groupName,
-                ...(prevGroup?.customAlias ? { customAlias: prevGroup.customAlias } : {}),
-                ...(pictureUrl ? { pictureUrl } : {}),
-                lastEventType,
-                lastMessageText: msgSummary,
-                lastInteractionAt: eventTimestamp,
-                isJoined: true,
-                ...(memberCount !== undefined ? { memberCount } : {}),
-                ...(summarySyncedAt !== undefined ? { summarySyncedAt } : {}),
-              });
-              processed += 1;
-            }
-          }
-        }
-
+  app.post('/api/line/webhook', lineWebhookRateLimit, rawJsonMiddleware, async (req: Request, res: Response) => {
+    const { secret, token } = getLineSecrets();
+    await handleLineWebhookRequest({
+      req,
+      res,
+      secret,
+      token,
+      scopeKey: DEFAULT_SCOPE_KEY,
+      secretErrorMessage: 'LINE_CHANNEL_SECRET is not configured on server',
+      onErrorUpdate: async (msg) => {
+        defaultLastWebhookError = msg;
+      },
+      onSuccessUpdate: async (processed) => {
+        defaultLastWebhookReceivedAt = Date.now();
+        defaultLastWebhookError = null;
         if (processed > 0) {
-          webhookReceivedCount += processed;
+          defaultWebhookReceivedCount += processed;
         }
-        console.log(`[line-webhook] Received ${events.length} event(s), processed=${processed}`);
-        res.json({ ok: true, processed });
-      } catch (err) {
-        lastWebhookError = 'เกิดข้อผิดพลาดในการประมวลผล Webhook';
-        console.error('[line-webhook] Error:', err instanceof Error ? err.message : err);
-        res.status(500).json({ ok: false, error: 'Webhook processing error' });
+      },
+    });
+  });
+
+  app.post(
+    '/api/line/webhook/:tenantKey',
+    lineWebhookRateLimit,
+    rawJsonMiddleware,
+    async (req: Request, res: Response) => {
+      const tenantKey = String(req.params.tenantKey || '').trim();
+      if (!isValidTenantWebhookKey(tenantKey)) {
+        res.status(404).json({ ok: false, error: 'Webhook endpoint not found' });
+        return;
       }
+      const tenant = await getTenantConfigByWebhookKey(tenantKey);
+      if (!tenant) {
+        res.status(404).json({ ok: false, error: 'Webhook endpoint not found' });
+        return;
+      }
+      const token = decryptTenantSecret(tenant.tokenEncrypted) || '';
+      const secret = decryptTenantSecret(tenant.secretEncrypted) || '';
+      await handleLineWebhookRequest({
+        req,
+        res,
+        secret,
+        token,
+        scopeKey: tenant.uid,
+        secretErrorMessage: 'Personal LINE Channel Secret is unavailable',
+        onErrorUpdate: async (msg) => {
+          await updateTenantTelemetry(tenant.uid, { lastWebhookError: msg });
+        },
+        onSuccessUpdate: async (processed) => {
+          const latest = await getTenantConfigByUid(tenant.uid);
+          const prevCount = latest?.webhookReceivedCount ?? tenant.webhookReceivedCount ?? 0;
+          await updateTenantTelemetry(tenant.uid, {
+            lastWebhookReceivedAt: Date.now(),
+            lastWebhookError: null,
+            webhookReceivedCount: prevCount + (processed > 0 ? processed : 0),
+          });
+        },
+      });
     }
   );
 }
@@ -4724,59 +5336,217 @@ export function registerLineApiRoutes(app: Express): void {
     message: 'Too many requests',
   });
 
-  // Public boolean status + optional authenticated admin check (zero secrets, zero PII)
+  async function buildStatusResponseForUser(user: VerifiedFirebaseUser) {
+    const ctx = await resolveLineContextForUser(user);
+    const dbStatus =
+      ctx.mode === 'server_default' ? await probeCloudDbStatusIfNeeded() : undefined;
+
+    return {
+      ok: true,
+      authChecked: true,
+      isAdmin: user.isAdmin,
+      mode: ctx.mode,
+      hasToken: Boolean(ctx.token),
+      hasSecret: Boolean(ctx.secret),
+      configured: Boolean(ctx.token && ctx.secret),
+      hasPersonalConfig: ctx.hasPersonalConfig,
+      canUseServerDefault: ctx.canUseServerDefault,
+      webhookPath: ctx.webhookPath || '/api/line/webhook',
+      ...(ctx.tokenHint ? { tokenHint: ctx.tokenHint } : {}),
+      ...(ctx.botName ? { botName: ctx.botName } : {}),
+      ...(ctx.botBasicId ? { botBasicId: ctx.botBasicId } : {}),
+      ...(ctx.botPictureUrl ? { botPictureUrl: ctx.botPictureUrl } : {}),
+      lastWebhookReceivedAt: ctx.lastWebhookReceivedAt,
+      webhookReceivedCount: ctx.webhookReceivedCount,
+      lastWebhookError: ctx.lastWebhookError,
+      ...(dbStatus ? { cloudDbStatus: dbStatus } : {}),
+    };
+  }
+
+  // Public boolean status OR authenticated per-user/admin resolved LINE OA status (zero raw secrets)
   app.get('/api/line/status', lineAdminRateLimit, async (req, res) => {
     const { token, secret } = getLineSecrets();
-    let isAdmin: boolean | undefined = undefined;
-    let authChecked = false;
+    let verifiedUser: VerifiedFirebaseUser | null = null;
 
     const authHeader = req.get('authorization') || '';
     const match = authHeader.match(/^Bearer\s+(.+)$/i);
     if (match && match[1]) {
       try {
-        const verified = await verifyFirebaseIdToken(match[1].trim());
-        if (verified) {
-          authChecked = true;
-          isAdmin = isAllowedLineAdminEmail(verified.email);
-        }
+        verifiedUser = await verifyFirebaseIdToken(match[1].trim());
       } catch {
-        // leave isAdmin undefined when token cannot be verified
+        verifiedUser = null;
       }
     }
 
-    let dbStatus: CloudDbStatus | undefined = undefined;
-    if (authChecked && isAdmin) {
-      dbStatus = await probeCloudDbStatusIfNeeded();
+    if (!verifiedUser) {
+      res.json({
+        ok: true,
+        hasToken: Boolean(token),
+        hasSecret: Boolean(secret),
+        configured: Boolean(token && secret),
+        webhookPath: '/api/line/webhook',
+      });
+      return;
     }
 
-    res.json({
-      ok: true,
-      hasToken: Boolean(token),
-      hasSecret: Boolean(secret),
-      configured: Boolean(token && secret),
-      webhookPath: '/api/line/webhook',
-      ...(authChecked ? { authChecked: true, isAdmin } : {}),
-      ...(authChecked && isAdmin
-        ? {
-            lastWebhookReceivedAt,
-            webhookReceivedCount,
-            lastWebhookError,
-            cloudDbStatus: dbStatus,
-          }
-        : {}),
-    });
+    const statusPayload = await buildStatusResponseForUser(verifiedUser);
+    res.json(statusPayload);
+  });
+
+  // Protected: Save & verify caller's personal LINE OA Channel Access Token + Channel Secret
+  app.post('/api/line/my-oa', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req: AuthedRequest, res) => {
+    try {
+      const user = req.firebaseUser!;
+      const body = (req.body || {}) as {
+        channelAccessToken?: unknown;
+        channelSecret?: unknown;
+      };
+
+      const rawToken =
+        typeof body.channelAccessToken === 'string' ? body.channelAccessToken.trim() : '';
+      const rawSecret =
+        typeof body.channelSecret === 'string' ? body.channelSecret.trim() : '';
+
+      if (!rawToken || rawToken.length < 30 || rawToken.length > 512 || /\s/.test(rawToken)) {
+        res.status(400).json({
+          ok: false,
+          error: 'รูปแบบ Channel Access Token ไม่ถูกต้อง กรุณาคัดลอก Token จาก LINE Developers Console ให้ครบถ้วน',
+        });
+        return;
+      }
+
+      if (!/^[a-zA-Z0-9_-]{16,128}$/.test(rawSecret)) {
+        res.status(400).json({
+          ok: false,
+          error: 'รูปแบบ Channel Secret ไม่ถูกต้อง (ต้องเป็นตัวอักษรภาษาอังกฤษหรือตัวเลข 16–128 หลัก)',
+        });
+        return;
+      }
+
+      const botCheck = await fetchLineBotInfo(rawToken);
+      if (!botCheck.ok) {
+        res.status(botCheck.status === 401 ? 400 : botCheck.status).json({
+          ok: false,
+          error: botCheck.error,
+        });
+        return;
+      }
+
+      const existing = await getTenantConfigByUid(user.uid);
+      const nextBotUserId = isValidLineUserId(botCheck.bot.userId)
+        ? botCheck.bot.userId.trim()
+        : undefined;
+
+      // If connecting a different LINE bot to this user account, reset previous bot's contacts/groups
+      if (existing?.botUserId && nextBotUserId && existing.botUserId !== nextBotUserId) {
+        await resetTenantDataStore(user.uid);
+      }
+
+      const now = Date.now();
+      const record: LineTenantConfigRecord = {
+        uid: user.uid,
+        email: user.email,
+        webhookKey: existing?.webhookKey || generateUniqueWebhookKey(),
+        tokenEncrypted: encryptTenantSecret(rawToken),
+        secretEncrypted: encryptTenantSecret(rawSecret),
+        tokenHint: maskLineTokenHint(rawToken),
+        ...(cleanSingleLine(botCheck.bot.displayName, 120)
+          ? { botDisplayName: cleanSingleLine(botCheck.bot.displayName, 120) }
+          : {}),
+        ...(nextBotUserId ? { botUserId: nextBotUserId } : {}),
+        ...(cleanSingleLine(botCheck.bot.basicId, 80)
+          ? { botBasicId: cleanSingleLine(botCheck.bot.basicId, 80) }
+          : {}),
+        ...(sanitizeLinePictureUrl(botCheck.bot.pictureUrl)
+          ? { botPictureUrl: sanitizeLinePictureUrl(botCheck.bot.pictureUrl) }
+          : {}),
+        lastWebhookReceivedAt: existing?.lastWebhookReceivedAt ?? null,
+        webhookReceivedCount: existing?.webhookReceivedCount ?? 0,
+        lastWebhookError: null,
+        createdAt: existing?.createdAt || now,
+        updatedAt: now,
+      };
+
+      await upsertTenantConfig(record);
+      const statusPayload = await buildStatusResponseForUser(user);
+      console.log(
+        `[line-my-oa] Saved personal OA for ${user.uid.slice(0, 8)}... (${record.botDisplayName || 'LINE Bot'})`
+      );
+      res.json(statusPayload);
+    } catch (err) {
+      console.error('[line-my-oa] Save error:', err instanceof Error ? err.message : err);
+      res.status(500).json({
+        ok: false,
+        error: 'ไม่สามารถบันทึกการตั้งค่า LINE OA ส่วนตัวได้',
+      });
+    }
+  });
+
+  // Protected: Rotate personal Webhook URL key
+  app.post(
+    '/api/line/my-oa/rotate-webhook',
+    lineAdminRateLimit,
+    requireVerifiedFirebaseUser,
+    async (req: AuthedRequest, res) => {
+      try {
+        const user = req.firebaseUser!;
+        const existing = await getTenantConfigByUid(user.uid);
+        if (!existing) {
+          res.status(404).json({
+            ok: false,
+            error: 'ยังไม่มีการเชื่อมต่อ LINE OA ส่วนตัวในบัญชีนี้',
+          });
+          return;
+        }
+        const updated: LineTenantConfigRecord = {
+          ...existing,
+          webhookKey: generateUniqueWebhookKey(),
+          lastWebhookError: null,
+          updatedAt: Date.now(),
+        };
+        await upsertTenantConfig(updated);
+        const statusPayload = await buildStatusResponseForUser(user);
+        res.json(statusPayload);
+      } catch (err) {
+        console.error('[line-my-oa] Rotate webhook error:', err instanceof Error ? err.message : err);
+        res.status(500).json({
+          ok: false,
+          error: 'ไม่สามารถรีเซ็ตลิงก์ Webhook ได้',
+        });
+      }
+    }
+  );
+
+  // Protected: Disconnect & remove caller's personal LINE OA credentials
+  app.delete('/api/line/my-oa', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req: AuthedRequest, res) => {
+    try {
+      const user = req.firebaseUser!;
+      await deleteTenantConfigByUid(user.uid);
+      await resetTenantDataStore(user.uid);
+      const statusPayload = await buildStatusResponseForUser(user);
+      res.json(statusPayload);
+    } catch (err) {
+      console.error('[line-my-oa] Delete error:', err instanceof Error ? err.message : err);
+      res.status(500).json({
+        ok: false,
+        error: 'ไม่สามารถยกเลิกการเชื่อมต่อ LINE OA ส่วนตัวได้',
+      });
+    }
   });
 
   // Protected: List contacts captured by Webhook (+ auto-recover Verified/Premium followers on cold start)
-  async function syncLineFollowersFromApi(token: string): Promise<{
+  async function syncLineFollowersFromApi(
+    store: TenantDataStore,
+    token: string
+  ): Promise<{
     followersApiSupported: boolean;
     addedCount: number;
     totalFollowers: number;
     contacts: LineOaContactRecord[];
     error?: string;
   }> {
-    const existing = await loadContactsOnce();
-    const deletedMap = await loadDeletedOnce();
+    const existing = await loadContactsOnce(store);
+    const deletedMap = await loadDeletedOnce(store);
 
     if (!token) {
       return {
@@ -4784,7 +5554,7 @@ export function registerLineApiRoutes(app: Express): void {
         addedCount: 0,
         totalFollowers: 0,
         contacts: existing,
-        error: 'ยังไม่ได้ตั้งค่า LINE_CHANNEL_ACCESS_TOKEN',
+        error: 'ยังไม่ได้ตั้งค่า Channel Access Token ของ LINE OA',
       };
     }
 
@@ -4814,7 +5584,7 @@ export function registerLineApiRoutes(app: Express): void {
       } catch {
         clearTimeout(timeout);
         return {
-          followersApiSupported: followersApiSupportedCache ?? true,
+          followersApiSupported: store.followersApiSupportedCache ?? true,
           addedCount: 0,
           totalFollowers: followerIds.length,
           contacts: existing,
@@ -4824,7 +5594,7 @@ export function registerLineApiRoutes(app: Express): void {
       clearTimeout(timeout);
 
       if (res.status === 403) {
-        followersApiSupportedCache = false;
+        store.followersApiSupportedCache = false;
         return {
           followersApiSupported: false,
           addedCount: 0,
@@ -4835,7 +5605,7 @@ export function registerLineApiRoutes(app: Express): void {
 
       if (!res.ok) {
         return {
-          followersApiSupported: followersApiSupportedCache ?? true,
+          followersApiSupported: store.followersApiSupportedCache ?? true,
           addedCount: 0,
           totalFollowers: followerIds.length,
           contacts: existing,
@@ -4846,7 +5616,7 @@ export function registerLineApiRoutes(app: Express): void {
         };
       }
 
-      followersApiSupportedCache = true;
+      store.followersApiSupportedCache = true;
       const json = (await res.json()) as { userIds?: unknown; next?: unknown };
       if (Array.isArray(json.userIds)) {
         for (const rawUid of json.userIds) {
@@ -4887,7 +5657,7 @@ export function registerLineApiRoutes(app: Express): void {
     }
 
     if (fetchedContacts.length > 0) {
-      const mergedRes = await mergeContactsBatch(fetchedContacts);
+      const mergedRes = await mergeContactsBatch(store, fetchedContacts);
       return {
         followersApiSupported: true,
         addedCount: fetchedContacts.length,
@@ -4904,27 +5674,40 @@ export function registerLineApiRoutes(app: Express): void {
     };
   }
 
-  app.get('/api/line/contacts', lineAdminRateLimit, requireVerifiedFirebaseUser, async (_req, res) => {
+  app.get('/api/line/contacts', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req: AuthedRequest, res) => {
     try {
-      await (writeQueue = writeQueue.then(async () => {
-        await syncAllFromFirestore();
-      }));
-      let contacts = await loadContactsOnce();
-      const deletedIds = await loadDeletedOnce();
-      const { token } = getLineSecrets();
+      const ctx = await resolveLineContextForUser(req.firebaseUser!);
+      if (ctx.mode === 'unconfigured') {
+        res.json({
+          ok: true,
+          configured: false,
+          contacts: [],
+          deletedIds: {},
+          followersApiSupported: null,
+        });
+        return;
+      }
 
-      if (contacts.length === 0 && !followersAutoSyncedOnBoot && token) {
-        followersAutoSyncedOnBoot = true;
-        const syncRes = await syncLineFollowersFromApi(token);
+      const store = getTenantStore(ctx.scopeKey);
+      await (store.writeQueue = store.writeQueue.then(async () => {
+        await syncAllFromFirestore(store);
+      }));
+      let contacts = await loadContactsOnce(store);
+      const deletedIds = await loadDeletedOnce(store);
+
+      if (contacts.length === 0 && !store.followersAutoSyncedOnBoot && ctx.token) {
+        store.followersAutoSyncedOnBoot = true;
+        const syncRes = await syncLineFollowersFromApi(store, ctx.token);
         contacts = syncRes.contacts;
       }
 
       res.json({
         ok: true,
+        configured: Boolean(ctx.token && ctx.secret),
         contacts: [...contacts].sort((a, b) => b.lastInteractionAt - a.lastInteractionAt),
         deletedIds,
-        followersApiSupported: followersApiSupportedCache,
-        cloudDbStatus,
+        followersApiSupported: store.followersApiSupportedCache,
+        ...(ctx.mode === 'server_default' ? { cloudDbStatus } : {}),
       });
     } catch (err) {
       console.error('[line-contacts] Read error:', err instanceof Error ? err.message : err);
@@ -4933,8 +5716,20 @@ export function registerLineApiRoutes(app: Express): void {
   });
 
   // Protected: Merge contacts & deletions synced from authenticated Firebase/local backup back onto server
-  app.post('/api/line/contacts/sync', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
+  app.post('/api/line/contacts/sync', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req: AuthedRequest, res) => {
     try {
+      const ctx = await resolveLineContextForUser(req.firebaseUser!);
+      if (ctx.mode === 'unconfigured') {
+        res.json({
+          ok: true,
+          contacts: [],
+          deletedIds: {},
+          followersApiSupported: null,
+        });
+        return;
+      }
+
+      const store = getTenantStore(ctx.scopeKey);
       const body = (req.body || {}) as { contacts?: unknown; deletedIds?: unknown };
       const rawList = Array.isArray(body.contacts) ? body.contacts.slice(0, 400) : [];
       const sanitizedContacts = rawList
@@ -4942,12 +5737,12 @@ export function registerLineApiRoutes(app: Express): void {
         .filter((item): item is LineOaContactRecord => item !== null);
       const sanitizedDeleted = sanitizeDeletedMapInput(body.deletedIds);
 
-      const merged = await mergeContactsBatch(sanitizedContacts, sanitizedDeleted);
+      const merged = await mergeContactsBatch(store, sanitizedContacts, sanitizedDeleted);
       res.json({
         ok: true,
         contacts: merged.contacts,
         deletedIds: merged.deletedIds,
-        followersApiSupported: followersApiSupportedCache,
+        followersApiSupported: store.followersApiSupportedCache,
       });
     } catch (err) {
       console.error('[line-contacts-sync] Error:', err instanceof Error ? err.message : err);
@@ -4956,18 +5751,20 @@ export function registerLineApiRoutes(app: Express): void {
   });
 
   // Protected: Sync existing followers directly from LINE Messaging API (Verified / Premium OA)
-  app.post('/api/line/sync-followers', lineAdminRateLimit, requireVerifiedFirebaseUser, async (_req, res) => {
+  app.post('/api/line/sync-followers', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req: AuthedRequest, res) => {
     try {
-      const { token } = getLineSecrets();
-      if (!token) {
-        res.status(503).json({
+      const ctx = await resolveLineContextForUser(req.firebaseUser!);
+      if (!ctx.token) {
+        res.status(400).json({
           ok: false,
-          error: 'ยังไม่ได้ตั้งค่าระบบเชื่อมต่อ LINE OA ในเซิร์ฟเวอร์',
+          code: 'LINE_OA_NOT_CONFIGURED',
+          error: 'ยังไม่ได้เชื่อมต่อ LINE OA ของคุณ กรุณากรอก Channel Access Token และ Channel Secret ในเมนูตั้งค่า LINE OA ก่อน',
         });
         return;
       }
 
-      const result = await syncLineFollowersFromApi(token);
+      const store = getTenantStore(ctx.scopeKey);
+      const result = await syncLineFollowersFromApi(store, ctx.token);
       if (result.error && result.addedCount === 0) {
         res.status(502).json({
           ok: false,
@@ -4991,13 +5788,14 @@ export function registerLineApiRoutes(app: Express): void {
   });
 
   // Protected: Lookup & add a LINE contact manually by userId
-  app.post('/api/line/profile', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
+  app.post('/api/line/profile', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req: AuthedRequest, res) => {
     try {
-      const { token } = getLineSecrets();
-      if (!token) {
-        res.status(503).json({
+      const ctx = await resolveLineContextForUser(req.firebaseUser!);
+      if (!ctx.token) {
+        res.status(400).json({
           ok: false,
-          error: 'ยังไม่ได้ตั้งค่าระบบเชื่อมต่อ LINE OA ในเซิร์ฟเวอร์',
+          code: 'LINE_OA_NOT_CONFIGURED',
+          error: 'ยังไม่ได้เชื่อมต่อ LINE OA ของคุณ กรุณากรอก Channel Access Token และ Channel Secret ในเมนูตั้งค่า LINE OA ก่อน',
         });
         return;
       }
@@ -5012,7 +5810,7 @@ export function registerLineApiRoutes(app: Express): void {
       }
 
       const userId = body.lineUserId.trim();
-      const profile = await fetchLineUserProfile(userId, token);
+      const profile = await fetchLineUserProfile(userId, ctx.token);
       if (!profile) {
         res.status(404).json({
           ok: false,
@@ -5021,6 +5819,7 @@ export function registerLineApiRoutes(app: Express): void {
         return;
       }
 
+      const store = getTenantStore(ctx.scopeKey);
       const contact: LineOaContactRecord = {
         userId,
         displayName: cleanSingleLine(profile.displayName, 120) || 'ลูกค้า LINE OA',
@@ -5031,7 +5830,7 @@ export function registerLineApiRoutes(app: Express): void {
         lastInteractionAt: Date.now(),
         isFollowing: true,
       };
-      await upsertContact(contact);
+      await upsertContact(store, contact);
       res.json({ ok: true, contact });
     } catch (err) {
       console.error('[line-profile] Error:', err instanceof Error ? err.message : err);
@@ -5040,19 +5839,32 @@ export function registerLineApiRoutes(app: Express): void {
   });
 
   // Protected: List work groups captured by Webhook
-  app.get('/api/line/groups', lineAdminRateLimit, requireVerifiedFirebaseUser, async (_req, res) => {
+  app.get('/api/line/groups', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req: AuthedRequest, res) => {
     try {
-      await (writeQueue = writeQueue.then(async () => {
-        await syncAllGroupsFromFirestore();
+      const ctx = await resolveLineContextForUser(req.firebaseUser!);
+      if (ctx.mode === 'unconfigured') {
+        res.json({
+          ok: true,
+          configured: false,
+          groups: [],
+          deletedIds: {},
+        });
+        return;
+      }
+
+      const store = getTenantStore(ctx.scopeKey);
+      await (store.writeQueue = store.writeQueue.then(async () => {
+        await syncAllGroupsFromFirestore(store);
       }));
-      const groups = await loadGroupsOnce();
-      const deletedIds = await loadDeletedGroupsOnce();
+      const groups = await loadGroupsOnce(store);
+      const deletedIds = await loadDeletedGroupsOnce(store);
 
       res.json({
         ok: true,
+        configured: Boolean(ctx.token && ctx.secret),
         groups: [...groups].sort((a, b) => b.lastInteractionAt - a.lastInteractionAt),
         deletedIds,
-        cloudDbStatus,
+        ...(ctx.mode === 'server_default' ? { cloudDbStatus } : {}),
       });
     } catch (err) {
       console.error('[line-groups] Read error:', err instanceof Error ? err.message : err);
@@ -5061,8 +5873,19 @@ export function registerLineApiRoutes(app: Express): void {
   });
 
   // Protected: Merge groups & deletions synced from authenticated Firebase/local backup back onto server
-  app.post('/api/line/groups/sync', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
+  app.post('/api/line/groups/sync', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req: AuthedRequest, res) => {
     try {
+      const ctx = await resolveLineContextForUser(req.firebaseUser!);
+      if (ctx.mode === 'unconfigured') {
+        res.json({
+          ok: true,
+          groups: [],
+          deletedIds: {},
+        });
+        return;
+      }
+
+      const store = getTenantStore(ctx.scopeKey);
       const body = (req.body || {}) as { groups?: unknown; deletedIds?: unknown };
       const rawList = Array.isArray(body.groups) ? body.groups.slice(0, 300) : [];
       const sanitizedGroups = rawList
@@ -5070,7 +5893,7 @@ export function registerLineApiRoutes(app: Express): void {
         .filter((item): item is LineOaGroupRecord => item !== null);
       const sanitizedDeleted = sanitizeDeletedGroupsMapInput(body.deletedIds);
 
-      const merged = await mergeGroupsBatch(sanitizedGroups, sanitizedDeleted);
+      const merged = await mergeGroupsBatch(store, sanitizedGroups, sanitizedDeleted);
       res.json({
         ok: true,
         groups: merged.groups,
@@ -5083,13 +5906,14 @@ export function registerLineApiRoutes(app: Express): void {
   });
 
   // Protected: Lookup & add a LINE work group manually by Group ID (C... or R...)
-  app.post('/api/line/groups/lookup', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
+  app.post('/api/line/groups/lookup', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req: AuthedRequest, res) => {
     try {
-      const { token } = getLineSecrets();
-      if (!token) {
-        res.status(503).json({
+      const ctx = await resolveLineContextForUser(req.firebaseUser!);
+      if (!ctx.token) {
+        res.status(400).json({
           ok: false,
-          error: 'ยังไม่ได้ตั้งค่าระบบเชื่อมต่อ LINE OA ในเซิร์ฟเวอร์',
+          code: 'LINE_OA_NOT_CONFIGURED',
+          error: 'ยังไม่ได้เชื่อมต่อ LINE OA ของคุณ กรุณากรอก Channel Access Token และ Channel Secret ในเมนูตั้งค่า LINE OA ก่อน',
         });
         return;
       }
@@ -5113,8 +5937,8 @@ export function registerLineApiRoutes(app: Express): void {
 
       if (sourceType === 'group') {
         const [summary, count] = await Promise.all([
-          fetchLineGroupSummary(groupId, token),
-          fetchLineGroupMemberCount(groupId, token),
+          fetchLineGroupSummary(groupId, ctx.token),
+          fetchLineGroupMemberCount(groupId, ctx.token),
         ]);
         if (!summary) {
           res.status(404).json({
@@ -5128,6 +5952,7 @@ export function registerLineApiRoutes(app: Express): void {
         memberCount = count;
       }
 
+      const store = getTenantStore(ctx.scopeKey);
       const groupRecord: LineOaGroupRecord = {
         groupId,
         sourceType,
@@ -5142,7 +5967,7 @@ export function registerLineApiRoutes(app: Express): void {
         summarySyncedAt: Date.now(),
       };
 
-      await upsertGroup(groupRecord);
+      await upsertGroup(store, groupRecord);
       res.json({ ok: true, group: groupRecord });
     } catch (err) {
       console.error('[line-groups-lookup] Error:', err instanceof Error ? err.message : err);
@@ -5151,7 +5976,7 @@ export function registerLineApiRoutes(app: Express): void {
   });
 
   // Protected: Update customAlias or refresh group summary for a captured group
-  app.patch('/api/line/groups/:groupId', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
+  app.patch('/api/line/groups/:groupId', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req: AuthedRequest, res) => {
     const rawGroupId = req.params.groupId;
     if (!isValidLineGroupOrRoomId(rawGroupId)) {
       res.status(400).json({ ok: false, error: 'รูปแบบ Group ID ไม่ถูกต้อง' });
@@ -5165,19 +5990,18 @@ export function registerLineApiRoutes(app: Express): void {
     const shouldRefreshSummary = body.refreshSummary === true && isValidLineGroupId(groupId);
 
     try {
+      const ctx = await resolveLineContextForUser(req.firebaseUser!);
+      const store = getTenantStore(ctx.scopeKey);
       let summary: LineGroupSummaryResponse | null = null;
       let memberCount: number | undefined;
-      if (shouldRefreshSummary) {
-        const { token } = getLineSecrets();
-        if (token) {
-          [summary, memberCount] = await Promise.all([
-            fetchLineGroupSummary(groupId, token),
-            fetchLineGroupMemberCount(groupId, token),
-          ]);
-        }
+      if (shouldRefreshSummary && ctx.token) {
+        [summary, memberCount] = await Promise.all([
+          fetchLineGroupSummary(groupId, ctx.token),
+          fetchLineGroupMemberCount(groupId, ctx.token),
+        ]);
       }
 
-      const result = await updateGroupRecordFields(groupId, (prev) => {
+      const result = await updateGroupRecordFields(store, groupId, (prev) => {
         const next: LineOaGroupRecord = {
           ...prev,
           ...(summary?.groupName
@@ -5212,14 +6036,16 @@ export function registerLineApiRoutes(app: Express): void {
   });
 
   // Protected: Delete a work group from stored list
-  app.delete('/api/line/groups/:groupId', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
+  app.delete('/api/line/groups/:groupId', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req: AuthedRequest, res) => {
     const groupId = req.params.groupId;
     if (!isValidLineGroupOrRoomId(groupId)) {
       res.status(400).json({ ok: false, error: 'รูปแบบ Group ID ไม่ถูกต้อง' });
       return;
     }
     try {
-      const groups = await deleteGroupById(groupId.trim());
+      const ctx = await resolveLineContextForUser(req.firebaseUser!);
+      const store = getTenantStore(ctx.scopeKey);
+      const groups = await deleteGroupById(store, groupId.trim());
       res.json({ ok: true, groups });
     } catch {
       res.status(500).json({ ok: false, error: 'ไม่สามารถลบกลุ่มงานได้' });
@@ -5227,14 +6053,16 @@ export function registerLineApiRoutes(app: Express): void {
   });
 
   // Protected: Delete a contact from the stored webhook list
-  app.delete('/api/line/contacts/:userId', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
+  app.delete('/api/line/contacts/:userId', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req: AuthedRequest, res) => {
     const userId = req.params.userId;
     if (!isValidLineUserId(userId)) {
       res.status(400).json({ ok: false, error: 'รูปแบบ LINE User ID ไม่ถูกต้อง' });
       return;
     }
     try {
-      const contacts = await deleteContactById(userId.trim());
+      const ctx = await resolveLineContextForUser(req.firebaseUser!);
+      const store = getTenantStore(ctx.scopeKey);
+      const contacts = await deleteContactById(store, userId.trim());
       res.json({ ok: true, contacts });
     } catch {
       res.status(500).json({ ok: false, error: 'ไม่สามารถลบรายชื่อได้' });
@@ -5289,7 +6117,7 @@ async function pushLineMessagesToTarget(
     let abortBatch = false;
     if (lineRes.status === 401) {
       readableThai =
-        'การเชื่อมต่อ LINE Channel Token ไม่ถูกต้องหรือหมดอายุ กรุณาตรวจสอบการตั้งค่าเซิร์ฟเวอร์';
+        'การเชื่อมต่อ LINE Channel Access Token ไม่ถูกต้องหรือหมดอายุ กรุณาตรวจสอบการตั้งค่า LINE OA';
       abortBatch = true;
     } else if (lineRes.status === 403) {
       readableThai = isGroupTarget
@@ -5315,14 +6143,266 @@ async function pushLineMessagesToTarget(
   return { ok: true };
 }
 
-  // Protected: Send LINE Push Message to linked customer OR work group
-  app.post('/api/line/send', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
+  const docImageMemoryCache = new Map<
+    string,
+    { buffer: Buffer; ext: 'png' | 'jpg'; createdAt: number }
+  >();
+
+  const rememberDocImageInMemory = (
+    fileName: string,
+    buffer: Buffer,
+    ext: 'png' | 'jpg'
+  ): void => {
+    const now = Date.now();
+    for (const [k, entry] of docImageMemoryCache.entries()) {
+      if (now - entry.createdAt > DOC_IMAGE_TTL_MS) {
+        docImageMemoryCache.delete(k);
+      }
+    }
+    while (docImageMemoryCache.size >= 40) {
+      const oldestKey = docImageMemoryCache.keys().next().value;
+      if (!oldestKey) break;
+      docImageMemoryCache.delete(oldestKey);
+    }
+    docImageMemoryCache.set(fileName, { buffer, ext, createdAt: now });
+  };
+
+  const probePublicImageUrl = async (
+    url: string
+  ): Promise<{ status: 'ok' } | { status: 'blocked'; detail: string } | { status: 'network_error'; detail: string }> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
     try {
-      const { token } = getLineSecrets();
-      if (!token) {
-        res.status(503).json({
+      const probeRes = await fetch(url, {
+        method: 'GET',
+        redirect: 'manual',
+        headers: {
+          'User-Agent': 'LINE-ImageProxy/1.0',
+          Accept: 'image/png,image/jpeg,image/*;q=0.8',
+        },
+        signal: controller.signal,
+      });
+      const contentType = (probeRes.headers.get('content-type') || '').toLowerCase();
+      // Consume/cancel body cleanly to avoid open socket leaks
+      await probeRes.body?.cancel().catch(() => {});
+      if (probeRes.status === 200 && contentType.startsWith('image/')) {
+        return { status: 'ok' };
+      }
+      return {
+        status: 'blocked',
+        detail: `HTTP ${probeRes.status}${contentType ? ` (${contentType.split(';')[0]})` : ''}`,
+      };
+    } catch (err) {
+      return {
+        status: 'network_error',
+        detail: err instanceof Error ? err.message : String(err),
+      };
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
+  const uploadImageToImgbb = async (
+    buffer: Buffer,
+    apiKey: string
+  ): Promise<string | null> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const form = new URLSearchParams();
+      form.set('image', buffer.toString('base64'));
+      const res = await fetch(
+        `https://api.imgbb.com/1/upload?expiration=86400&key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: form.toString(),
+          signal: controller.signal,
+        }
+      );
+      if (!res.ok) return null;
+      const json = (await res.json()) as {
+        success?: boolean;
+        data?: { url?: string; display_url?: string };
+      };
+      const uploadedUrl = json?.data?.url || json?.data?.display_url;
+      if (json?.success && typeof uploadedUrl === 'string' && uploadedUrl.startsWith('https://')) {
+        return uploadedUrl;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
+  const hostLineImageForPush = async (
+    req: Request,
+    rawImageBase64: unknown,
+    rawPreviewBase64: unknown,
+    options?: { isDocumentFallbackHint?: boolean }
+  ): Promise<
+    | {
+        ok: true;
+        originalContentUrl: string;
+        previewImageUrl: string;
+        sizeBytes: number;
+        cleanup: () => Promise<void>;
+      }
+    | {
+        ok: false;
+        status: number;
+        code?: string;
+        error: string;
+      }
+  > => {
+    const decodedMain = decodeBase64ImageBuffer(rawImageBase64, 8 * 1024 * 1024);
+    if (!decodedMain) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'ไฟล์รูปภาพไม่ถูกต้องหรือมีขนาดเกิน 8MB',
+      };
+    }
+
+    const decodedPreview = rawPreviewBase64
+      ? decodeBase64ImageBuffer(rawPreviewBase64, 1024 * 1024)
+      : null;
+
+    if (decodedMain.buffer.length > 1024 * 1024 && !decodedPreview) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'รูปภาพตัวอย่างมีขนาดเกิน 1MB กรุณาลองใหม่อีกครั้ง',
+      };
+    }
+
+    const publicOrigin = resolvePublicHttpsOrigin(req);
+    const imgbbApiKey = (process.env.IMGBB_API_KEY || '').trim();
+    if (!publicOrigin && !imgbbApiKey) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'PUBLIC_IMAGE_HOST_UNREACHABLE',
+        error:
+          'การส่งรูปภาพเข้า LINE OA ต้องใช้งานผ่านลิงก์ HTTPS สาธารณะ (ไม่สามารถส่งจาก localhost ได้)',
+      };
+    }
+
+    const fileToken = crypto.randomBytes(16).toString('hex');
+    const mainFileName = `${fileToken}.${decodedMain.ext}`;
+    const mainPath = ensureConfinedDocPath(path.join(DOCS_DIR, mainFileName));
+    let previewFileName = mainFileName;
+    let previewPath: string | null = null;
+    if (decodedPreview) {
+      previewFileName = `${fileToken}_preview.${decodedPreview.ext}`;
+      previewPath = ensureConfinedDocPath(path.join(DOCS_DIR, previewFileName));
+    }
+
+    let originalContentUrl = publicOrigin ? `${publicOrigin}/api/line/doc/${mainFileName}` : '';
+    let previewImageUrl = publicOrigin ? `${publicOrigin}/api/line/doc/${previewFileName}` : '';
+
+    const cleanup = async () => {
+      docImageMemoryCache.delete(mainFileName);
+      if (previewFileName !== mainFileName) {
+        docImageMemoryCache.delete(previewFileName);
+      }
+      await fs.promises.unlink(mainPath).catch(() => {});
+      if (previewPath) {
+        await fs.promises.unlink(previewPath).catch(() => {});
+      }
+    };
+
+    if (publicOrigin) {
+      await fs.promises.mkdir(DOCS_DIR, { recursive: true });
+      await fs.promises.writeFile(mainPath, decodedMain.buffer);
+      rememberDocImageInMemory(mainFileName, decodedMain.buffer, decodedMain.ext);
+
+      if (decodedPreview && previewPath) {
+        await fs.promises.writeFile(previewPath, decodedPreview.buffer);
+        rememberDocImageInMemory(previewFileName, decodedPreview.buffer, decodedPreview.ext);
+      }
+      void cleanupExpiredDocImages();
+
+      // Verify that LINE's external image proxy can actually download the image without hitting an auth/cookie wall
+      const probe = await probePublicImageUrl(originalContentUrl);
+      const isDevPreviewUrl = publicOrigin.includes('ais-dev-');
+      if (probe.status === 'blocked' || (probe.status === 'network_error' && isDevPreviewUrl)) {
+        console.warn(
+          `[line-image-host] Public image probe failed (${probe.status}: ${probe.detail}) on ${publicOrigin}`
+        );
+        if (imgbbApiKey) {
+          const uploadedMain = await uploadImageToImgbb(decodedMain.buffer, imgbbApiKey);
+          const uploadedPreview = decodedPreview
+            ? await uploadImageToImgbb(decodedPreview.buffer, imgbbApiKey)
+            : uploadedMain;
+          await cleanup();
+          if (!uploadedMain) {
+            return {
+              ok: false,
+              status: 502,
+              code: 'PUBLIC_IMAGE_HOST_UNREACHABLE',
+              error: options?.isDocumentFallbackHint
+                ? 'ไม่สามารถอัปโหลดรูปภาพไปยังเซิร์ฟเวอร์สำรองได้ กรุณาลองใหม่หรือส่งเป็นการ์ด LINE Flex แทน'
+                : 'ไม่สามารถอัปโหลดรูปภาพไปยังเซิร์ฟเวอร์สำรองได้ กรุณาลองใหม่อีกครั้ง',
+            };
+          }
+          originalContentUrl = uploadedMain;
+          previewImageUrl = uploadedPreview || uploadedMain;
+        } else {
+          await cleanup();
+          return {
+            ok: false,
+            status: 422,
+            code: 'PUBLIC_IMAGE_HOST_UNREACHABLE',
+            error: options?.isDocumentFallbackHint
+              ? isDevPreviewUrl
+                ? 'ลิงก์โหมด Preview (ais-dev) ติดหน้ายืนยันตัวตน ทำให้เซิร์ฟเวอร์ LINE ไม่สามารถดึงไฟล์รูปภาพได้ (หากฝืนส่งรูปจะไม่แสดงในแชท) กรุณากด "ส่งเฉพาะการ์ดสรุป (LINE Flex) แทน" หรือใช้งานผ่านลิงก์สาธารณะหลัง Publish'
+                : `เซิร์ฟเวอร์ LINE ไม่สามารถดึงรูปภาพจากลิงก์นี้ได้ (${probe.detail}) กรุณากด "ส่งเฉพาะการ์ดสรุป (LINE Flex) แทน" หรือตรวจสอบการเปิดสิทธิ์สาธารณะของแอป`
+              : isDevPreviewUrl
+                ? 'ลิงก์โหมด Preview (ais-dev) ติดหน้ายืนยันตัวตน ทำให้เซิร์ฟเวอร์ LINE ไม่สามารถดึงรูปภาพได้ กรุณาใช้งานผ่านลิงก์สาธารณะหลัง Publish หรือตั้งค่า IMGBB_API_KEY'
+                : `เซิร์ฟเวอร์ LINE ไม่สามารถดึงรูปภาพจากลิงก์นี้ได้ (${probe.detail}) กรุณาตรวจสอบการเปิดสิทธิ์สาธารณะของแอป หรือตั้งค่า IMGBB_API_KEY`,
+          };
+        }
+      }
+    } else if (imgbbApiKey) {
+      const uploadedMain = await uploadImageToImgbb(decodedMain.buffer, imgbbApiKey);
+      const uploadedPreview = decodedPreview
+        ? await uploadImageToImgbb(decodedPreview.buffer, imgbbApiKey)
+        : uploadedMain;
+      if (!uploadedMain) {
+        return {
           ok: false,
-          error: 'ยังไม่ได้ตั้งค่าระบบเชื่อมต่อ LINE OA ในเซิร์ฟเวอร์',
+          status: 502,
+          code: 'PUBLIC_IMAGE_HOST_UNREACHABLE',
+          error: options?.isDocumentFallbackHint
+            ? 'ไม่สามารถอัปโหลดรูปภาพสำหรับส่งเข้า LINE OA ได้ กรุณาลองส่งเป็นการ์ด LINE Flex แทน'
+            : 'ไม่สามารถอัปโหลดรูปภาพสำหรับส่งเข้า LINE OA ได้ กรุณาลองใหม่อีกครั้ง',
+        };
+      }
+      originalContentUrl = uploadedMain;
+      previewImageUrl = uploadedPreview || uploadedMain;
+    }
+
+    return {
+      ok: true,
+      originalContentUrl,
+      previewImageUrl,
+      sizeBytes: decodedMain.buffer.length,
+      cleanup,
+    };
+  };
+
+  // Protected: Send LINE Push Message to linked customer OR work group
+  app.post('/api/line/send', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req: AuthedRequest, res) => {
+    try {
+      const ctx = await resolveLineContextForUser(req.firebaseUser!);
+      if (!ctx.token) {
+        res.status(400).json({
+          ok: false,
+          code: 'LINE_OA_NOT_CONFIGURED',
+          error: 'ยังไม่ได้เชื่อมต่อ LINE OA ของคุณ กรุณากรอก Channel Access Token และ Channel Secret ในเมนูตั้งค่า LINE OA ก่อนใช้งาน',
         });
         return;
       }
@@ -5385,7 +6465,7 @@ async function pushLineMessagesToTarget(
         details,
       });
 
-      const pushResult = await pushLineMessagesToTarget(token, targetId, messages);
+      const pushResult = await pushLineMessagesToTarget(ctx.token, targetId, messages);
       if (!pushResult.ok) {
         res.status(pushResult.status).json({
           ok: false,
@@ -5406,13 +6486,14 @@ async function pushLineMessagesToTarget(
   });
 
   // Protected: Batch Send LINE Push Messages to a group of linked customers (max 50 per request)
-  app.post('/api/line/send-batch', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
+  app.post('/api/line/send-batch', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req: AuthedRequest, res) => {
     try {
-      const { token } = getLineSecrets();
-      if (!token) {
-        res.status(503).json({
+      const ctx = await resolveLineContextForUser(req.firebaseUser!);
+      if (!ctx.token) {
+        res.status(400).json({
           ok: false,
-          error: 'ยังไม่ได้ตั้งค่าระบบเชื่อมต่อ LINE OA ในเซิร์ฟเวอร์',
+          code: 'LINE_OA_NOT_CONFIGURED',
+          error: 'ยังไม่ได้เชื่อมต่อ LINE OA ของคุณ กรุณากรอก Channel Access Token และ Channel Secret ในเมนูตั้งค่า LINE OA ก่อนใช้งาน',
         });
         return;
       }
@@ -5517,7 +6598,7 @@ async function pushLineMessagesToTarget(
           details,
         });
 
-        const pushRes = await pushLineMessagesToTarget(token, rawUid, messages);
+        const pushRes = await pushLineMessagesToTarget(ctx.token, rawUid, messages);
         if (pushRes.ok) {
           results.push({ caseId, lineUserId: rawUid, ok: true });
         } else {
@@ -5559,99 +6640,6 @@ async function pushLineMessagesToTarget(
     }
   });
 
-  const docImageMemoryCache = new Map<
-    string,
-    { buffer: Buffer; ext: 'png' | 'jpg'; createdAt: number }
-  >();
-
-  const rememberDocImageInMemory = (
-    fileName: string,
-    buffer: Buffer,
-    ext: 'png' | 'jpg'
-  ): void => {
-    const now = Date.now();
-    for (const [k, entry] of docImageMemoryCache.entries()) {
-      if (now - entry.createdAt > DOC_IMAGE_TTL_MS) {
-        docImageMemoryCache.delete(k);
-      }
-    }
-    while (docImageMemoryCache.size >= 40) {
-      const oldestKey = docImageMemoryCache.keys().next().value;
-      if (!oldestKey) break;
-      docImageMemoryCache.delete(oldestKey);
-    }
-    docImageMemoryCache.set(fileName, { buffer, ext, createdAt: now });
-  };
-
-  const probePublicImageUrl = async (
-    url: string
-  ): Promise<{ status: 'ok' } | { status: 'blocked'; detail: string } | { status: 'network_error'; detail: string }> => {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3500);
-    try {
-      const probeRes = await fetch(url, {
-        method: 'GET',
-        redirect: 'manual',
-        headers: {
-          'User-Agent': 'LINE-ImageProxy/1.0',
-          Accept: 'image/png,image/jpeg,image/*;q=0.8',
-        },
-        signal: controller.signal,
-      });
-      const contentType = (probeRes.headers.get('content-type') || '').toLowerCase();
-      // Consume/cancel body cleanly to avoid open socket leaks
-      await probeRes.body?.cancel().catch(() => {});
-      if (probeRes.status === 200 && contentType.startsWith('image/')) {
-        return { status: 'ok' };
-      }
-      return {
-        status: 'blocked',
-        detail: `HTTP ${probeRes.status}${contentType ? ` (${contentType.split(';')[0]})` : ''}`,
-      };
-    } catch (err) {
-      return {
-        status: 'network_error',
-        detail: err instanceof Error ? err.message : String(err),
-      };
-    } finally {
-      clearTimeout(timeout);
-    }
-  };
-
-  const uploadImageToImgbb = async (
-    buffer: Buffer,
-    apiKey: string
-  ): Promise<string | null> => {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-    try {
-      const form = new URLSearchParams();
-      form.set('image', buffer.toString('base64'));
-      const res = await fetch(
-        `https://api.imgbb.com/1/upload?expiration=86400&key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: form.toString(),
-          signal: controller.signal,
-        }
-      );
-      if (!res.ok) return null;
-      const json = (await res.json()) as {
-        success?: boolean;
-        data?: { url?: string; display_url?: string };
-      };
-      const uploadedUrl = json?.data?.url || json?.data?.display_url;
-      if (json?.success && typeof uploadedUrl === 'string' && uploadedUrl.startsWith('https://')) {
-        return uploadedUrl;
-      }
-      return null;
-    } catch {
-      return null;
-    } finally {
-      clearTimeout(timeout);
-    }
-  };
 
   // Public HTTPS Asset Route: Serve rendered document images for LINE Messaging API fetcher
   app.get('/api/line/doc/:filename', lineAssetRateLimit, async (req, res) => {
@@ -5697,13 +6685,14 @@ async function pushLineMessagesToTarget(
   });
 
   // Protected: Upload generated document image & push image (+ optional Flex summary) to LINE OA (1:1 or Work Group)
-  app.post('/api/line/send-document', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req, res) => {
+  app.post('/api/line/send-document', lineAdminRateLimit, requireVerifiedFirebaseUser, async (req: AuthedRequest, res) => {
     try {
-      const { token } = getLineSecrets();
-      if (!token) {
-        res.status(503).json({
+      const ctx = await resolveLineContextForUser(req.firebaseUser!);
+      if (!ctx.token) {
+        res.status(400).json({
           ok: false,
-          error: 'ยังไม่ได้ตั้งค่าระบบเชื่อมต่อ LINE OA ในเซิร์ฟเวอร์',
+          code: 'LINE_OA_NOT_CONFIGURED',
+          error: 'ยังไม่ได้เชื่อมต่อ LINE OA ของคุณ กรุณากรอก Channel Access Token และ Channel Secret ในเมนูตั้งค่า LINE OA ก่อนใช้งาน',
         });
         return;
       }
@@ -5763,7 +6752,7 @@ async function pushLineMessagesToTarget(
           customText,
           details,
         });
-        const pushResult = await pushLineMessagesToTarget(token, targetId, [flexMsg]);
+        const pushResult = await pushLineMessagesToTarget(ctx.token, targetId, [flexMsg]);
         if (!pushResult.ok) {
           res.status(pushResult.status).json({
             ok: false,
@@ -5776,131 +6765,23 @@ async function pushLineMessagesToTarget(
         return;
       }
 
-      const decodedMain = decodeBase64ImageBuffer(body.imageBase64, 8 * 1024 * 1024);
-      if (!decodedMain) {
-        res.status(400).json({
+      const hosted = await hostLineImageForPush(req, body.imageBase64, body.previewBase64, {
+        isDocumentFallbackHint: true,
+      });
+      if (!hosted.ok) {
+        res.status(hosted.status).json({
           ok: false,
-          error: 'ไฟล์รูปภาพเอกสารไม่ถูกต้องหรือมีขนาดเกิน 8MB',
+          ...(hosted.code ? { code: hosted.code } : {}),
+          error: hosted.error,
         });
         return;
-      }
-
-      const decodedPreview = body.previewBase64
-        ? decodeBase64ImageBuffer(body.previewBase64, 1024 * 1024)
-        : null;
-
-      if (decodedMain.buffer.length > 1024 * 1024 && !decodedPreview) {
-        res.status(400).json({
-          ok: false,
-          error: 'รูปภาพตัวอย่างมีขนาดเกิน 1MB กรุณาลองใหม่อีกครั้ง',
-        });
-        return;
-      }
-
-      const publicOrigin = resolvePublicHttpsOrigin(req);
-      const imgbbApiKey = (process.env.IMGBB_API_KEY || '').trim();
-      if (!publicOrigin && !imgbbApiKey) {
-        res.status(400).json({
-          ok: false,
-          code: 'PUBLIC_IMAGE_HOST_UNREACHABLE',
-          error:
-            'การส่งรูปเอกสารเข้า LINE OA ต้องใช้งานผ่านลิงก์ HTTPS สาธารณะ (ไม่สามารถส่งจาก localhost ได้)',
-        });
-        return;
-      }
-
-      const fileToken = crypto.randomBytes(16).toString('hex');
-      const mainFileName = `${fileToken}.${decodedMain.ext}`;
-      const mainPath = ensureConfinedDocPath(path.join(DOCS_DIR, mainFileName));
-      let previewFileName = mainFileName;
-      let previewPath: string | null = null;
-      if (decodedPreview) {
-        previewFileName = `${fileToken}_preview.${decodedPreview.ext}`;
-        previewPath = ensureConfinedDocPath(path.join(DOCS_DIR, previewFileName));
-      }
-
-      let originalContentUrl = publicOrigin ? `${publicOrigin}/api/line/doc/${mainFileName}` : '';
-      let previewImageUrl = publicOrigin ? `${publicOrigin}/api/line/doc/${previewFileName}` : '';
-
-      const cleanupLocalTempDoc = async () => {
-        docImageMemoryCache.delete(mainFileName);
-        if (previewFileName !== mainFileName) {
-          docImageMemoryCache.delete(previewFileName);
-        }
-        await fs.promises.unlink(mainPath).catch(() => {});
-        if (previewPath) {
-          await fs.promises.unlink(previewPath).catch(() => {});
-        }
-      };
-
-      if (publicOrigin) {
-        await fs.promises.mkdir(DOCS_DIR, { recursive: true });
-        await fs.promises.writeFile(mainPath, decodedMain.buffer);
-        rememberDocImageInMemory(mainFileName, decodedMain.buffer, decodedMain.ext);
-
-        if (decodedPreview && previewPath) {
-          await fs.promises.writeFile(previewPath, decodedPreview.buffer);
-          rememberDocImageInMemory(previewFileName, decodedPreview.buffer, decodedPreview.ext);
-        }
-        void cleanupExpiredDocImages();
-
-        // Verify that LINE's external image proxy can actually download the image without hitting an auth/cookie wall
-        const probe = await probePublicImageUrl(originalContentUrl);
-        const isDevPreviewUrl = publicOrigin.includes('ais-dev-');
-        if (probe.status === 'blocked' || (probe.status === 'network_error' && isDevPreviewUrl)) {
-          console.warn(
-            `[line-send-document] Public image probe failed (${probe.status}: ${probe.detail}) on ${publicOrigin}`
-          );
-          if (imgbbApiKey) {
-            const uploadedMain = await uploadImageToImgbb(decodedMain.buffer, imgbbApiKey);
-            const uploadedPreview = decodedPreview
-              ? await uploadImageToImgbb(decodedPreview.buffer, imgbbApiKey)
-              : uploadedMain;
-            await cleanupLocalTempDoc();
-            if (!uploadedMain) {
-              res.status(502).json({
-                ok: false,
-                code: 'PUBLIC_IMAGE_HOST_UNREACHABLE',
-                error: 'ไม่สามารถอัปโหลดรูปภาพไปยังเซิร์ฟเวอร์สำรองได้ กรุณาลองใหม่หรือส่งเป็นการ์ด LINE Flex แทน',
-              });
-              return;
-            }
-            originalContentUrl = uploadedMain;
-            previewImageUrl = uploadedPreview || uploadedMain;
-          } else {
-            await cleanupLocalTempDoc();
-            res.status(422).json({
-              ok: false,
-              code: 'PUBLIC_IMAGE_HOST_UNREACHABLE',
-              error: isDevPreviewUrl
-                ? 'ลิงก์โหมด Preview (ais-dev) ติดหน้ายืนยันตัวตน ทำให้เซิร์ฟเวอร์ LINE ไม่สามารถดึงไฟล์รูปภาพได้ (หากฝืนส่งรูปจะไม่แสดงในแชท) กรุณากด "ส่งเฉพาะการ์ดสรุป (LINE Flex) แทน" หรือใช้งานผ่านลิงก์สาธารณะหลัง Publish'
-                : `เซิร์ฟเวอร์ LINE ไม่สามารถดึงรูปภาพจากลิงก์นี้ได้ (${probe.detail}) กรุณากด "ส่งเฉพาะการ์ดสรุป (LINE Flex) แทน" หรือตรวจสอบการเปิดสิทธิ์สาธารณะของแอป`,
-            });
-            return;
-          }
-        }
-      } else if (imgbbApiKey) {
-        const uploadedMain = await uploadImageToImgbb(decodedMain.buffer, imgbbApiKey);
-        const uploadedPreview = decodedPreview
-          ? await uploadImageToImgbb(decodedPreview.buffer, imgbbApiKey)
-          : uploadedMain;
-        if (!uploadedMain) {
-          res.status(502).json({
-            ok: false,
-            code: 'PUBLIC_IMAGE_HOST_UNREACHABLE',
-            error: 'ไม่สามารถอัปโหลดรูปภาพสำหรับส่งเข้า LINE OA ได้ กรุณาลองส่งเป็นการ์ด LINE Flex แทน',
-          });
-          return;
-        }
-        originalContentUrl = uploadedMain;
-        previewImageUrl = uploadedPreview || uploadedMain;
       }
 
       const messages: Array<Record<string, unknown>> = [
         {
           type: 'image',
-          originalContentUrl,
-          previewImageUrl,
+          originalContentUrl: hosted.originalContentUrl,
+          previewImageUrl: hosted.previewImageUrl,
         },
       ];
 
@@ -5919,9 +6800,9 @@ async function pushLineMessagesToTarget(
         });
       }
 
-      const pushResult = await pushLineMessagesToTarget(token, targetId, messages);
+      const pushResult = await pushLineMessagesToTarget(ctx.token, targetId, messages);
       if (!pushResult.ok) {
-        await cleanupLocalTempDoc();
+        await hosted.cleanup();
         res.status(pushResult.status).json({
           ok: false,
           error: pushResult.error,
@@ -5930,7 +6811,7 @@ async function pushLineMessagesToTarget(
       }
 
       console.log(
-        `[line-send-document] Sent ${docType} image (${Math.round(decodedMain.buffer.length / 1024)}KB) to ${targetId.slice(0, 6)}...`
+        `[line-send-document] Sent ${docType} image (${Math.round(hosted.sizeBytes / 1024)}KB) to ${targetId.slice(0, 6)}...`
       );
       res.json({ ok: true });
     } catch (err) {

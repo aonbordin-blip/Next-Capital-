@@ -24,6 +24,9 @@ import {
   Users,
   Pencil,
   Shield,
+  KeyRound,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { SavedCaseRecord } from '../types';
 import { useModalTransition } from '../hooks/useModalTransition';
@@ -53,6 +56,7 @@ import {
   buildLineNotifyDetailsFromCase,
   deleteLineOaContact,
   deleteLineOaGroup,
+  deletePersonalLineOaConfig,
   fetchLineOaContacts,
   fetchLineOaGroups,
   fetchLineOaStatus,
@@ -67,6 +71,8 @@ import {
   lookupLineOaProfile,
   refreshLineOaGroupSummary,
   REJECTION_REASON_PRESETS,
+  rotatePersonalLineOaWebhook,
+  savePersonalLineOaConfig,
   sendLineOaMessage,
   syncLineOaFollowers,
   updateLineOaGroupAlias,
@@ -228,7 +234,7 @@ export const LineOaModal: React.FC<Props> = ({
     isOpen,
     onClose
   );
-  const { user, isSigningIn, signInWithGoogle, signOut } = useFirebase();
+  const { user, isSigningIn, signInWithGoogle } = useFirebase();
 
   const initComposer = useMemo(
     () =>
@@ -283,6 +289,18 @@ export const LineOaModal: React.FC<Props> = ({
   const [showSetupGuide, setShowSetupGuide] = useState(false);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
 
+  // Personal LINE OA self-service connection states
+  const [showPersonalForm, setShowPersonalForm] = useState(false);
+  const [personalTokenInput, setPersonalTokenInput] = useState('');
+  const [personalSecretInput, setPersonalSecretInput] = useState('');
+  const [showPersonalToken, setShowPersonalToken] = useState(false);
+  const [showPersonalSecret, setShowPersonalSecret] = useState(false);
+  const [isSavingPersonalOa, setIsSavingPersonalOa] = useState(false);
+  const [isRotatingWebhook, setIsRotatingWebhook] = useState(false);
+  const [isDisconnectingPersonalOa, setIsDisconnectingPersonalOa] = useState(false);
+  const [confirmDisconnectOa, setConfirmDisconnectOa] = useState(false);
+  const [personalOaError, setPersonalOaError] = useState('');
+
   const [showManualLookup, setShowManualLookup] = useState(false);
   const [manualUserId, setManualUserId] = useState('');
   const [isLookingUpManual, setIsLookingUpManual] = useState(false);
@@ -308,7 +326,7 @@ export const LineOaModal: React.FC<Props> = ({
   const [isSending, setIsSending] = useState<boolean>(false);
   const [sendError, setSendError] = useState<string>('');
 
-  const isAdminBlocked = Boolean(user && status?.authChecked && status.isAdmin === false);
+  const isLineConfigured = Boolean(status?.configured);
   const hasSendContext = Boolean(caseRecord || quoteDetails);
   const effectiveLineUserId = selectedQuoteRecipient?.userId || caseRecord?.lineUserId || '';
   const effectiveLineDisplayName =
@@ -331,9 +349,10 @@ export const LineOaModal: React.FC<Props> = ({
     targetMode === 'group' ? activeGroupRecord?.pictureUrl : effectiveLinePictureUrl;
 
   const webhookUrl = useMemo(() => {
-    if (typeof window === 'undefined') return '/api/line/webhook';
-    return `${window.location.origin}/api/line/webhook`;
-  }, []);
+    const path = status?.webhookPath || '/api/line/webhook';
+    if (typeof window === 'undefined') return path;
+    return `${window.location.origin}${path}`;
+  }, [status?.webhookPath]);
   const isPreviewHost =
     typeof window !== 'undefined' && window.location.hostname.includes('ais-dev-');
 
@@ -409,8 +428,11 @@ export const LineOaModal: React.FC<Props> = ({
       if (isCancelled?.()) return;
       latestStatus = s;
       setStatus(s);
-      if (!s.configured && s.isAdmin !== false) {
+      if (!s.configured) {
         setShowSetupGuide(true);
+        if (user) {
+          setShowPersonalForm(true);
+        }
       }
     } catch {
       if (isCancelled?.()) return;
@@ -423,7 +445,7 @@ export const LineOaModal: React.FC<Props> = ({
 
     if (isCancelled?.()) return;
 
-    if (!user || latestStatus?.isAdmin === false) {
+    if (!user || !latestStatus?.configured) {
       setContacts((prev) => (prev.length === 0 ? prev : []));
       setGroups((prev) => (prev.length === 0 ? prev : []));
       setContactsError('');
@@ -745,6 +767,91 @@ export const LineOaModal: React.FC<Props> = ({
       setTimeout(() => setCopiedWebhook(false), 2000);
     } catch {
       onNotify('ไม่สามารถคัดลอกได้ กรุณาคัดลอกจากช่องข้อความ');
+    }
+  };
+
+  const handleSavePersonalOa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const token = personalTokenInput.trim();
+    const secret = personalSecretInput.trim();
+    if (!token || !secret) {
+      setPersonalOaError('กรุณากรอกทั้ง Channel Access Token และ Channel Secret');
+      return;
+    }
+    setPersonalOaError('');
+    setIsSavingPersonalOa(true);
+    try {
+      const nextStatus = await savePersonalLineOaConfig({
+        channelAccessToken: token,
+        channelSecret: secret,
+        previousStatus: status,
+      });
+      setStatus(nextStatus);
+      setPersonalTokenInput('');
+      setPersonalSecretInput('');
+      setShowPersonalToken(false);
+      setShowPersonalSecret(false);
+      setShowPersonalForm(false);
+      setConfirmDisconnectOa(false);
+      triggerHaptic('success');
+      onNotify(
+        `✓ เชื่อมต่อ LINE OA "${nextStatus.botName || 'ส่วนตัว'}" เรียบร้อยแล้ว อย่าลืมนำ Webhook URL ด้านล่างไปวางใน LINE Developers Console`
+      );
+      await loadServerData();
+    } catch (err) {
+      triggerHaptic('warning');
+      setPersonalOaError(
+        err instanceof Error ? err.message : 'ไม่สามารถบันทึกการตั้งค่า LINE OA ส่วนตัวได้'
+      );
+    } finally {
+      setIsSavingPersonalOa(false);
+    }
+  };
+
+  const handleRotatePersonalWebhook = async () => {
+    if (isRotatingWebhook) return;
+    setPersonalOaError('');
+    setIsRotatingWebhook(true);
+    try {
+      const nextStatus = await rotatePersonalLineOaWebhook();
+      setStatus(nextStatus);
+      triggerHaptic('success');
+      onNotify('✓ รีเซ็ต Webhook URL ใหม่แล้ว กรุณานำลิงก์ใหม่ไปอัปเดตใน LINE Developers Console');
+    } catch (err) {
+      triggerHaptic('warning');
+      setPersonalOaError(err instanceof Error ? err.message : 'ไม่สามารถรีเซ็ตลิงก์ Webhook ได้');
+    } finally {
+      setIsRotatingWebhook(false);
+    }
+  };
+
+  const handleDisconnectPersonalOa = async () => {
+    if (isDisconnectingPersonalOa) return;
+    setPersonalOaError('');
+    setIsDisconnectingPersonalOa(true);
+    try {
+      const nextStatus = await deletePersonalLineOaConfig();
+      setStatus(nextStatus);
+      setContacts([]);
+      setGroups([]);
+      setSelectedGroupTarget(null);
+      setSelectedQuoteRecipient(null);
+      setConfirmDisconnectOa(false);
+      setShowPersonalForm(!nextStatus.configured);
+      triggerHaptic('light');
+      onNotify(
+        nextStatus.canUseServerDefault
+          ? 'ยกเลิก LINE OA ส่วนตัวแล้ว (สลับกลับไปใช้ OA หลักของระบบ)'
+          : 'ยกเลิกการเชื่อมต่อ LINE OA ส่วนตัวแล้ว'
+      );
+      await loadServerData();
+    } catch (err) {
+      triggerHaptic('warning');
+      setPersonalOaError(
+        err instanceof Error ? err.message : 'ไม่สามารถยกเลิกการเชื่อมต่อ LINE OA ได้'
+      );
+    } finally {
+      setIsDisconnectingPersonalOa(false);
     }
   };
 
@@ -1089,7 +1196,11 @@ export const LineOaModal: React.FC<Props> = ({
                         : 'bg-amber-100/90 text-amber-800 border-amber-300 dark:bg-amber-950/80 dark:text-amber-300 dark:border-amber-800'
                     }`}
                   >
-                    {status.configured ? 'พร้อมเชื่อมต่อ' : 'รอตั้งค่า Secrets'}
+                    {status.configured
+                      ? status.mode === 'personal'
+                        ? 'OA ส่วนตัวพร้อมใช้'
+                        : 'OA ระบบพร้อมใช้'
+                      : 'ยังไม่เชื่อมต่อ OA'}
                   </span>
                 )}
               </div>
@@ -1117,41 +1228,7 @@ export const LineOaModal: React.FC<Props> = ({
 
         {/* Scrollable Content */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4">
-          {isAdminBlocked ? (
-            <div className="rounded-2xl border border-rose-200 dark:border-rose-800/70 bg-rose-50/85 dark:bg-rose-950/40 p-4 space-y-3">
-              <div className="flex items-start gap-2.5">
-                <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                <div className="text-xs space-y-1 min-w-0">
-                  <p className="font-extrabold text-rose-900 dark:text-rose-100">
-                    สงวนสิทธิ์การใช้งาน LINE OA เฉพาะบัญชีแอดมินของระบบเท่านั้น
-                  </p>
-                  <p className="text-[11px] text-rose-800/90 dark:text-rose-200/90 leading-relaxed break-words">
-                    บัญชี <strong className="font-bold">{user?.email}</strong> ไม่ได้รับอนุญาตให้ดูรายชื่อผู้ติดต่อหรือส่งข้อความผ่าน LINE OA (คุณยังใช้งานคำนวณค่างวดและบันทึกเคสส่วนตัวในบัญชีของคุณได้ตามปกติ)
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => void signOut()}
-                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold cursor-pointer"
-                >
-                  ออกจากระบบ
-                </button>
-                <button
-                  type="button"
-                  disabled={isSigningIn}
-                  onClick={() => void signInWithGoogle()}
-                  className="px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
-                >
-                  <LogIn className="w-3.5 h-3.5" />
-                  <span>{isSigningIn ? 'กำลังเปลี่ยนบัญชี...' : 'สลับไปใช้บัญชีแอดมิน'}</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
-          {/* Webhook & Secrets Setup Accordion */}
+          {/* Webhook & Personal / System LINE OA Connection Accordion */}
           <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 overflow-hidden">
             <button
               type="button"
@@ -1171,7 +1248,11 @@ export const LineOaModal: React.FC<Props> = ({
                 />
                 <div className="min-w-0 flex-1">
                   <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100 block truncate">
-                    ตั้งค่า Webhook URL &amp; Secrets สำหรับ LINE OA
+                    {status?.hasPersonalConfig
+                      ? `LINE OA ส่วนตัว: ${status.botName || 'เชื่อมต่อแล้ว'}`
+                      : status?.configured
+                      ? 'ตั้งค่า Webhook URL & เชื่อมต่อ LINE OA'
+                      : 'เชื่อมต่อ LINE OA ของคุณ (Webhook & Token)'}
                   </span>
                   <span className="text-[10.5px] text-slate-500 dark:text-slate-400 block truncate">
                     {isLoadingStatus
@@ -1180,13 +1261,11 @@ export const LineOaModal: React.FC<Props> = ({
                       ? status.lastWebhookError
                         ? `⚠️ Webhook ล่าสุดมีปัญหา: ${status.lastWebhookError}`
                         : status.lastWebhookReceivedAt
-                        ? `ตั้งค่าแล้ว · รับ Webhook ล่าสุด ${formatRelativeThaiTime(status.lastWebhookReceivedAt)}${
-                            status.cloudDbStatus === 'connected' ? ' · Cloud DB พร้อม' : ''
-                          }`
-                        : status.cloudDbStatus === 'connected'
-                        ? 'ตั้งค่าแล้ว · Cloud DB พร้อมบันทึก Webhook อัตโนมัติแม้ปิดแอป'
-                        : 'ตั้งค่า Token & Secret แล้ว · ยังไม่พบสัญญาณ Webhook เข้ามาในรอบเซิร์ฟเวอร์นี้'
-                      : 'ต้องใส่ LINE_CHANNEL_ACCESS_TOKEN และ LINE_CHANNEL_SECRET ใน Settings > Secrets'}
+                        ? `${status.mode === 'personal' ? 'OA ส่วนตัว' : 'OA หลักของระบบ'} · รับ Webhook ล่าสุด ${formatRelativeThaiTime(status.lastWebhookReceivedAt)}`
+                        : `${status.mode === 'personal' ? 'OA ส่วนตัวพร้อมใช้งาน' : 'OA หลักของระบบพร้อมใช้งาน'} · รอรับสัญญาณ Webhook`
+                      : user
+                      ? 'กรอก Channel Access Token และ Channel Secret ของ LINE OA คุณเพื่อเริ่มใช้งาน'
+                      : 'เข้าสู่ระบบ Google เพื่อเชื่อมต่อ LINE OA ส่วนตัวของคุณ'}
                   </span>
                 </div>
               </div>
@@ -1198,79 +1277,283 @@ export const LineOaModal: React.FC<Props> = ({
             </button>
 
             {showSetupGuide && (
-              <div className="px-3.5 pb-3.5 pt-1 space-y-2.5 border-t border-slate-200/70 dark:border-slate-700/70 text-[11.5px]">
+              <div className="px-3.5 pb-3.5 pt-2.5 space-y-3 border-t border-slate-200/70 dark:border-slate-700/70 text-[11.5px]">
                 {isPreviewHost && (
                   <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
-                    ⚠️ ขณะนี้คุณเปิดผ่านลิงก์ทดสอบ <strong>Preview (ais-dev-)</strong> ซึ่ง LINE ภายนอกส่ง Webhook เข้ามาไม่ได้ กรุณาเปิดจากลิงก์ที่ <strong>Publish (ais-pre-)</strong> แล้วค่อยคัดลอก Webhook URL ไปวางใน LINE Developers Console ครับ
+                    ⚠️ ขณะนี้คุณเปิดผ่านลิงก์ทดสอบ <strong>Preview (ais-dev-)</strong> ซึ่ง LINE ภายนอกส่ง Webhook เข้ามาไม่ได้ กรุณาเปิดจากลิงก์ที่ <strong>Publish</strong> แล้วค่อยคัดลอก Webhook URL ไปวางใน LINE Developers Console ครับ
                   </div>
                 )}
-                <div className="space-y-1">
-                  <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 block">
-                    Webhook URL (นำไปวางใน LINE Developers Console)
-                  </span>
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <code className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[10.5px] text-sky-700 dark:text-sky-300 select-all overflow-hidden">
-                      <MarqueeText>{webhookUrl}</MarqueeText>
-                    </code>
-                    <button
-                      type="button"
-                      onClick={handleCopyWebhook}
-                      className={`px-2.5 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer shrink-0 transition-all ${
-                        copiedWebhook
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-sky-600 hover:bg-sky-700 text-white'
-                      }`}
-                    >
-                      {copiedWebhook ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedWebhook ? 'คัดลอกแล้ว' : 'คัดลอก'}</span>
-                    </button>
-                  </div>
-                </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 min-w-0">
-                    <span className="flex-1 min-w-0 font-mono text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate">
-                      LINE_CHANNEL_ACCESS_TOKEN
-                    </span>
-                    <span
-                      className={`text-[10px] font-extrabold shrink-0 ${
-                        status?.hasToken
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {status?.hasToken ? '✓ ตั้งค่าแล้ว' : '✗ ยังไม่มี'}
-                    </span>
+                {/* Active Bot / Mode Summary Card */}
+                {user && status?.configured && (
+                  <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center justify-between gap-2.5 flex-wrap">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {status.botPictureUrl ? (
+                        <img
+                          src={status.botPictureUrl}
+                          alt={status.botName || 'LINE Bot'}
+                          className="w-9 h-9 rounded-full object-cover border border-emerald-300 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-9 h-9 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                          <MessageCircle className="w-4 h-4" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                            {status.hasPersonalConfig
+                              ? status.botName || 'LINE OA ส่วนตัว'
+                              : 'LINE OA หลักของระบบ (Server Default)'}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold ${
+                              status.hasPersonalConfig
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-sky-600 text-white'
+                            }`}
+                          >
+                            {status.hasPersonalConfig ? 'OA ส่วนตัว' : 'OA ระบบ'}
+                          </span>
+                        </div>
+                        <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                          {status.botBasicId ? `${status.botBasicId} · ` : ''}
+                          {status.tokenHint ? `Token: ${status.tokenHint}` : 'Token พร้อมใช้งาน'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPersonalOaError('');
+                          setShowPersonalForm((v) => !v);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[10.5px] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <KeyRound className="w-3 h-3" />
+                        <span>
+                          {status.hasPersonalConfig
+                            ? showPersonalForm
+                              ? 'ซ่อนฟอร์ม'
+                              : 'เปลี่ยนคีย์ OA'
+                            : showPersonalForm
+                            ? 'ซ่อนฟอร์ม'
+                            : 'ใช้ OA ส่วนตัว'}
+                        </span>
+                      </button>
+
+                      {status.hasPersonalConfig && !confirmDisconnectOa && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDisconnectOa(true)}
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-bold text-[10.5px] cursor-pointer"
+                        >
+                          ยกเลิก OA ส่วนตัว
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 min-w-0">
-                    <span className="flex-1 min-w-0 font-mono text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate">
-                      LINE_CHANNEL_SECRET
+                )}
+
+                {confirmDisconnectOa && status?.hasPersonalConfig && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-[11px] font-semibold text-rose-800 dark:text-rose-200">
+                      {status.canUseServerDefault
+                        ? 'ยืนยันลบคีย์ OA ส่วนตัว? (บัญชีแอดมินจะสลับกลับไปใช้ OA หลักของระบบ)'
+                        : 'ยืนยันลบคีย์ LINE OA ส่วนตัวออกจากบัญชีนี้? รายชื่อที่รับจาก Webhook ของบอทนี้จะถูกล้างด้วย'}
                     </span>
-                    <span
-                      className={`text-[10px] font-extrabold shrink-0 ${
-                        status?.hasSecret
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {status?.hasSecret ? '✓ ตั้งค่าแล้ว' : '✗ ยังไม่มี'}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDisconnectOa(false)}
+                        className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10.5px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer"
+                      >
+                        ยกเลิก
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isDisconnectingPersonalOa}
+                        onClick={() => void handleDisconnectPersonalOa()}
+                        className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-[10.5px] font-bold cursor-pointer"
+                      >
+                        {isDisconnectingPersonalOa ? 'กำลังลบ...' : 'ยืนยันลบคีย์'}
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
+
+                {/* Personal LINE OA Connection Form */}
+                {user && (showPersonalForm || !status?.configured) && (
+                  <form
+                    onSubmit={(e) => void handleSavePersonalOa(e)}
+                    className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-sky-200/90 dark:border-sky-800/70 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <KeyRound className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                        <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                          เชื่อมต่อ LINE OA ส่วนตัว ({user.email})
+                        </span>
+                      </div>
+                      {status?.configured && (
+                        <button
+                          type="button"
+                          onClick={() => setShowPersonalForm(false)}
+                          className="text-[10.5px] font-bold text-slate-400 hover:text-slate-600 cursor-pointer"
+                        >
+                          ปิด
+                        </button>
+                      )}
+                    </div>
+
+                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                      นำ <strong>Channel Access Token (Long-lived)</strong> และ{' '}
+                      <strong>Channel Secret</strong> จาก LINE Developers Console มากรอกที่นี่ ระบบจะเข้ารหัสเก็บแยกเฉพาะบัญชีของคุณและสร้าง Webhook URL ส่วนตัวให้ทันที
+                    </p>
+
+                    <div className="space-y-2">
+                      <div>
+                        <label className="text-[10.5px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                          Channel Access Token (Long-lived)
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showPersonalToken ? 'text' : 'password'}
+                            value={personalTokenInput}
+                            onChange={(e) => setPersonalTokenInput(e.target.value)}
+                            placeholder="วาง Channel Access Token ของ LINE OA คุณ..."
+                            autoComplete="off"
+                            className="w-full pr-9 pl-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[11px] text-slate-900 dark:text-white outline-none focus:border-emerald-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPersonalToken((v) => !v)}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                            aria-label="แสดง/ซ่อน Token"
+                          >
+                            {showPersonalToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-[10.5px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                          Channel Secret
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showPersonalSecret ? 'text' : 'password'}
+                            value={personalSecretInput}
+                            onChange={(e) => setPersonalSecretInput(e.target.value)}
+                            placeholder="วาง Channel Secret (ตัวอักษร/ตัวเลข 32 หลัก)..."
+                            autoComplete="off"
+                            className="w-full pr-9 pl-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[11px] text-slate-900 dark:text-white outline-none focus:border-emerald-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPersonalSecret((v) => !v)}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                            aria-label="แสดง/ซ่อน Secret"
+                          >
+                            {showPersonalSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {personalOaError && (
+                      <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-[11px] font-semibold text-rose-700 dark:text-rose-300 flex items-start gap-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>{personalOaError}</span>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-end gap-2 pt-0.5">
+                      <button
+                        type="submit"
+                        disabled={
+                          isSavingPersonalOa ||
+                          !personalTokenInput.trim() ||
+                          !personalSecretInput.trim()
+                        }
+                        className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#06C755] to-emerald-600 hover:from-emerald-600 hover:to-teal-600 disabled:opacity-50 text-white font-extrabold text-[11.5px] inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                      >
+                        {isSavingPersonalOa ? (
+                          <>
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                            <span>กำลังตรวจสอบกับ LINE...</span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>ตรวจสอบและบันทึก LINE OA</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* Per-User or System Webhook URL Box */}
+                {status?.configured ? (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">
+                        {status.mode === 'personal'
+                          ? 'Webhook URL ส่วนตัวของคุณ (นำไปวางใน LINE Developers Console)'
+                          : 'Webhook URL หลักของระบบ (นำไปวางใน LINE Developers Console)'}
+                      </span>
+                      {status.hasPersonalConfig && (
+                        <button
+                          type="button"
+                          disabled={isRotatingWebhook}
+                          onClick={() => void handleRotatePersonalWebhook()}
+                          className="text-[10.5px] font-bold text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <RotateCcw className={`w-3 h-3 ${isRotatingWebhook ? 'animate-spin' : ''}`} />
+                          <span>รีเซ็ตลิงก์</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <code className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[10.5px] text-sky-700 dark:text-sky-300 select-all overflow-hidden">
+                        <MarqueeText>{webhookUrl}</MarqueeText>
+                      </code>
+                      <button
+                        type="button"
+                        onClick={handleCopyWebhook}
+                        className={`px-2.5 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer shrink-0 transition-all ${
+                          copiedWebhook
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-sky-600 hover:bg-sky-700 text-white'
+                        }`}
+                      >
+                        {copiedWebhook ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedWebhook ? 'คัดลอกแล้ว' : 'คัดลอก'}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="px-3 py-2 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-[11px] text-amber-900 dark:text-amber-200">
+                    💡 หลังกรอกและบันทึก Token + Secret ด้านบน ระบบจะสร้าง <strong>Webhook URL ส่วนตัวเฉพาะบัญชีของคุณ</strong> ให้คัดลอกไปวางใน LINE Developers Console ทันทีครับ
+                  </div>
+                )}
 
                 <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
                   <li>
                     เข้า <strong>LINE Developers Console &gt; Messaging API</strong> คัดลอก{' '}
-                    <strong>Channel secret</strong> และออก <strong>Channel access token</strong>
+                    <strong>Channel secret</strong> และออก <strong>Channel access token (Long-lived)</strong>
                   </li>
                   <li>
-                    นำทั้ง 2 ค่าไปเพิ่มใน <strong>Settings &gt; Secrets</strong> ของแอป (ไม่ต้องกรอกในหน้าเว็บเพื่อความปลอดภัย)
+                    นำมากรอกบันทึกในกล่อง <strong>เชื่อมต่อ LINE OA ส่วนตัว</strong> ด้านบน (ระบบจะเข้ารหัสและตรวจสอบบอทให้อัตโนมัติ)
                   </li>
                   <li>
-                    นำ Webhook URL ด้านบนไปใส่ในช่อง Webhook URL ของ LINE แล้วกด <strong>Verify</strong> และเปิด <strong>Use webhook</strong>
+                    นำ <strong>Webhook URL</strong> ที่ได้ไปใส่ในช่อง Webhook URL ของ LINE แล้วกด <strong>Verify</strong> และเปิด <strong>Use webhook</strong>
                   </li>
                   <li>
-                    เมื่อลูกค้าแอดเพื่อนหรือทักแชทเข้ามาใน LINE OA รายชื่อจะเด้งเข้ามาให้เลือกผูกกับเคสทันที
+                    เมื่อลูกค้าแอดเพื่อน ทักแชท หรือเชิญบอทเข้ากลุ่ม รายชื่อและกลุ่มงานจะแยกเก็บเฉพาะบัญชีของคุณทันที
                   </li>
                 </ol>
               </div>
@@ -3539,8 +3822,6 @@ export const LineOaModal: React.FC<Props> = ({
               )}
             </div>
           )}
-            </>
-          )}
         </div>
 
         {/* Footer */}
@@ -3552,10 +3833,10 @@ export const LineOaModal: React.FC<Props> = ({
           >
             ปิด
           </button>
-          {hasSendContext && !isAdminBlocked && activeTab === 'send' && effectiveTargetId && (
+          {hasSendContext && activeTab === 'send' && effectiveTargetId && (
             <button
               type="button"
-              disabled={!user || isAdminBlocked || isSending || !status?.hasToken}
+              disabled={!user || isSending || !isLineConfigured}
               onClick={() => void handleSendMessage()}
               className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#06C755] to-emerald-600 hover:from-emerald-600 hover:to-teal-600 disabled:opacity-50 text-white font-extrabold text-xs shadow-sm shadow-emerald-500/25 inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
             >

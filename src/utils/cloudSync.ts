@@ -2294,7 +2294,8 @@ function areDeletedMapsEqual(a: LineDeletedMap, b: LineDeletedMap): boolean {
 export async function syncLineContactsWithRtdb(
   userOrUid: CloudUserIdentity | string,
   incomingContacts?: LineOaContactRecord[],
-  incomingDeletedMap?: LineDeletedMap
+  incomingDeletedMap?: LineDeletedMap,
+  options?: { authoritative?: boolean }
 ): Promise<{ contacts: LineOaContactRecord[]; deletedMap: LineDeletedMap }> {
   const uid = typeof userOrUid === 'string' ? userOrUid : userOrUid.uid;
   const userKey = getRtdbUserKey(userOrUid);
@@ -2321,10 +2322,10 @@ export async function syncLineContactsWithRtdb(
   }
 
   const mergedDeleted = mergeDeletedMaps(localDeleted, cloudDeleted, incomingDeletedMap);
-  const mergedContacts = mergeLineContactLists(
-    [localContacts, cloudContacts, incomingContacts],
-    mergedDeleted
-  );
+  const mergedContacts =
+    options?.authoritative && Array.isArray(incomingContacts)
+      ? mergeLineContactLists([incomingContacts], mergedDeleted)
+      : mergeLineContactLists([localContacts, cloudContacts, incomingContacts], mergedDeleted);
 
   // Prune obsolete deletedMap entries if a newer interaction resurfaced that userId
   const activeIdSet = new Set(mergedContacts.map((c) => c.userId));
@@ -2559,6 +2560,16 @@ export function subscribeUserLineGroups(
       // ignore passive listener errors
     }
   );
+}
+
+export async function clearRtdbLineCaches(userOrUid: CloudUserIdentity | string): Promise<void> {
+  const userKey = getRtdbUserKey(userOrUid);
+  const contactsRef = ref(rtdb, `users/${userKey}/cases/${LINE_CONTACTS_RTDB_REL_PATH}`);
+  const groupsRef = ref(rtdb, `users/${userKey}/cases/${LINE_GROUPS_RTDB_REL_PATH}`);
+  await Promise.all([
+    remove(contactsRef).catch(() => {}),
+    remove(groupsRef).catch(() => {}),
+  ]);
 }
 
 

@@ -104,18 +104,24 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
     }
 
     void fetchLineOaStatus()
-      .then((s) => setLineStatus(s))
+      .then((s) => {
+        setLineStatus(s);
+        if (s.authChecked && !s.configured) {
+          setLineGroups([]);
+          setSelectedGroupId('');
+        } else if (firebaseUser && s.configured) {
+          void refreshLineGroups();
+        }
+      })
       .catch(() => setLineStatus(null));
-
-    if (firebaseUser) {
-      void refreshLineGroups();
-    }
   }, [isOpen, firebaseUser?.uid]);
 
   useEffect(() => {
     const handleGroupsUpdated = (evt: Event) => {
-      const detail = (evt as CustomEvent<{ groups?: LineOaGroupRecord[] }>).detail;
-      if (Array.isArray(detail?.groups)) {
+      const detail = (evt as CustomEvent<LineOaGroupRecord[] | { groups?: LineOaGroupRecord[] }>).detail;
+      if (Array.isArray(detail)) {
+        setLineGroups(detail);
+      } else if (Array.isArray(detail?.groups)) {
         setLineGroups(detail.groups);
       } else {
         setLineGroups(getLocalLineGroups());
@@ -273,7 +279,7 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
               <div className="text-xs text-sky-900 dark:text-sky-100 space-y-0.5">
                 <p className="font-extrabold">กรุณาเข้าสู่ระบบ Google ก่อนส่งเข้ากลุ่ม LINE OA</p>
                 <p className="text-[11px] text-sky-700 dark:text-sky-300">
-                  ระบบใช้สิทธิ์แอดมินเพื่อดึงรายชื่อกลุ่มงานและสั่งส่งข้อความผ่านบอท OA
+                  ระบบจะใช้ LINE OA ที่เชื่อมต่อไว้ในบัญชีของคุณเพื่อดึงรายชื่อกลุ่มงานและสั่งส่งข้อความ
                 </p>
               </div>
               <button
@@ -286,10 +292,15 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
                 <span>{isSigningIn ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ Google'}</span>
               </button>
             </div>
-          ) : lineStatus?.authChecked && lineStatus.isAdmin === false ? (
-            <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>บัญชีนี้ไม่มีสิทธิ์ใช้งาน LINE OA ของร้าน กรุณาสลับไปใช้บัญชีแอดมิน</span>
+          ) : lineStatus?.authChecked && !lineStatus.configured ? (
+            <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-900 dark:text-amber-200 text-xs font-bold flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-extrabold">ยังไม่ได้เชื่อมต่อ LINE OA ในบัญชีนี้</p>
+                <p className="text-[11px] font-medium leading-relaxed">
+                  กรุณากดปุ่ม <strong>LINE OA</strong> บนแถบเมนูด้านบนเพื่อกรอก Channel Access Token และ Channel Secret ของ LINE OA คุณก่อนส่งรายงานเข้ากลุ่ม
+                </p>
+              </div>
             </div>
           ) : (
             <>
@@ -451,7 +462,7 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
               {/* Flex Live Visual Preview (1:1 with LINE OA output) */}
               {sendAsFlex && isDaily && (
                 <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-sm bg-[#F8FAFC] text-xs">
-                  <div className="p-4 bg-[#E6F9F5] space-y-2 border-b border-[#CCFBF1]">
+                  <div className="px-3.5 py-3 bg-[#E6F9F5] space-y-1.5 border-b border-[#CCFBF1]">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[10px] font-bold text-[#0F766E] tracking-wide">
                         NEXT CAPITAL · DAILY REPORT
@@ -460,14 +471,14 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
                         วันที่ {dailyDateText}
                       </span>
                     </div>
-                    <div className="text-[15px] font-bold text-[#0F172A] leading-snug">
+                    <div className="text-[14.5px] font-bold text-[#0F172A] leading-snug">
                       รายงานยอดประจำวัน
                     </div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#99F6E4] text-[#0F766E] text-[10px] font-bold">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-[#99F6E4] text-[#0F766E] text-[10px] font-bold">
                         รวม {dailyTotalCases} เคส
                       </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#E0F2FE] border border-[#BAE6FD] text-[#0369A1] text-[10px] font-bold">
+                      <span className="px-2 py-0.5 rounded-full bg-[#E0F2FE] border border-[#BAE6FD] text-[#0369A1] text-[10px] font-bold">
                         NCAP {dailyNcapTotal} ({dailyNcapPct}%)
                       </span>
                       <span className="text-[11px] font-bold text-[#475569]">
@@ -476,96 +487,92 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
                     </div>
                   </div>
 
-                  <div className="p-3.5 bg-[#F8FAFC] space-y-3 text-xs tabular-nums">
-                    <div className="space-y-2.5 max-h-60 overflow-y-auto pr-0.5">
+                  <div className="p-2.5 bg-[#F8FAFC] space-y-2 text-xs tabular-nums">
+                    <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
                       {dailyDealers.slice(0, 6).map((d, idx) => {
                         const sub = d.subtotal ?? 0;
                         const hasCases = sub > 0;
-                        const ncapItems = d.finances.filter((f) => /ncap|next/i.test(f.name));
-                        const otherFinances = d.finances.filter((f) => !/ncap|next/i.test(f.name));
-                        const activeOthers = otherFinances.filter(
-                          (f) => f.count !== '0' && f.count !== '-'
-                        );
-                        const zeroOthers = otherFinances.filter(
-                          (f) => f.count === '0' || f.count === '-'
-                        );
-                        const formatBadge = (raw: string) => (/^\d+$/.test(raw) ? `${raw} เคส` : raw);
 
                         return (
                           <div
                             key={`${d.dealerName}-${idx}`}
-                            className={`rounded-[14px] overflow-hidden bg-white border ${
+                            className={`rounded-xl overflow-hidden bg-white border ${
                               hasCases ? 'border-[#99F6E4]' : 'border-[#E2E8F0]'
                             }`}
                           >
                             <div
-                              className={`px-3 py-2.5 border-b flex items-center gap-2 ${
+                              className={`px-2.5 py-1.5 border-b flex items-center gap-2 ${
                                 hasCases
                                   ? 'bg-[#F0FDFA] border-[#CCFBF1]'
                                   : 'bg-[#F8FAFC] border-[#E2E8F0]'
                               }`}
                             >
                               <span
-                                className={`w-1 h-4 rounded-full shrink-0 ${
+                                className={`w-1 h-3.5 rounded-full shrink-0 ${
                                   hasCases ? 'bg-[#0D9488]' : 'bg-[#94A3B8]'
                                 }`}
                               />
-                              <span className="font-bold text-[#0F172A] text-[13px] truncate">
+                              <span className="font-bold text-[#0F172A] text-xs truncate">
                                 {d.dealerName}
                               </span>
                             </div>
 
-                            <div className="p-3 space-y-2">
-                              {ncapItems.map((f, fIdx) => {
-                                const isActive = f.count !== '0' && f.count !== '-';
-                                return (
-                                  <div
-                                    key={`ncap-${f.name}-${fIdx}`}
-                                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[10px] border ${
-                                      isActive
-                                        ? 'bg-[#E0F2FE] border-[#38BDF8]'
-                                        : 'bg-[#F0F9FF] border-[#BAE6FD]'
-                                    }`}
-                                  >
-                                    <span className="font-bold text-[#0369A1] text-xs">
-                                      ★ {f.name}
-                                    </span>
-                                    <span
-                                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                                        isActive
-                                          ? 'bg-[#0369A1] text-white'
-                                          : 'bg-[#E0F2FE] text-[#0284C7]'
-                                      }`}
-                                    >
-                                      {formatBadge(f.count)}
-                                    </span>
-                                  </div>
-                                );
-                              })}
-
-                              {activeOthers.map((f, fIdx) => (
-                                <div
-                                  key={`active-${f.name}-${fIdx}`}
-                                  className="flex items-center justify-between gap-2 px-1 py-0.5"
-                                >
-                                  <span className="font-bold text-[#0F172A] text-xs">
-                                    ● {f.name}
-                                  </span>
-                                  <span className="px-2.5 py-0.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857] text-[10px] font-bold shrink-0">
-                                    {formatBadge(f.count)}
-                                  </span>
-                                </div>
-                              ))}
-
-                              {zeroOthers.length > 0 && (
-                                <div className="rounded-lg bg-[#F8FAFC] px-2 py-1 text-[10px] text-[#64748B]">
-                                  ไม่มีเคส (0): {zeroOthers.map((z) => z.name).join(' · ')}
-                                </div>
-                              )}
-
-                              {d.finances.length === 0 && (
+                            <div className="p-2">
+                              {d.finances.length === 0 ? (
                                 <div className="text-[10.5px] text-[#94A3B8]">
                                   ยังไม่มีรายการไฟแนนซ์
+                                </div>
+                              ) : (
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  {d.finances.map((f, fIdx) => {
+                                    const isNcap = /ncap|next/i.test(f.name);
+                                    const trimmedCount = f.count.trim();
+                                    const isZero =
+                                      trimmedCount === '0' ||
+                                      trimmedCount === '-' ||
+                                      trimmedCount === '0 เคส';
+                                    const badgeText = isZero
+                                      ? '0'
+                                      : /^\d+$/.test(trimmedCount)
+                                      ? `${trimmedCount} เคส`
+                                      : trimmedCount;
+
+                                    const tileCls = isNcap
+                                      ? isZero
+                                        ? 'bg-[#F0F9FF] border-[#BAE6FD] text-[#0369A1]'
+                                        : 'bg-[#E0F2FE] border-[#38BDF8] text-[#0369A1]'
+                                      : isZero
+                                      ? 'bg-[#F8FAFC] border-[#E2E8F0] text-[#64748B]'
+                                      : 'bg-[#ECFDF5] border-[#A7F3D0] text-[#0F172A]';
+
+                                    const badgeCls = isNcap
+                                      ? isZero
+                                        ? 'bg-[#E0F2FE] text-[#0284C7]'
+                                        : 'bg-[#0369A1] text-white'
+                                      : isZero
+                                      ? 'bg-[#E2E8F0] text-[#475569]'
+                                      : 'bg-[#047857] text-white';
+
+                                    return (
+                                      <div
+                                        key={`${f.name}-${fIdx}`}
+                                        className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg border min-w-0 ${tileCls}`}
+                                      >
+                                        <span
+                                          className={`text-[11px] leading-tight truncate ${
+                                            isNcap || !isZero ? 'font-bold' : 'font-medium'
+                                          }`}
+                                        >
+                                          {isNcap ? `★ ${f.name}` : f.name}
+                                        </span>
+                                        <span
+                                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 leading-none ${badgeCls}`}
+                                        >
+                                          {badgeText}
+                                        </span>
+                                      </div>
+                                    );
+                                  })}
                                 </div>
                               )}
                             </div>
@@ -580,7 +587,7 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
                     </div>
 
                     {noteOrText.trim() && (
-                      <div className="rounded-[10px] p-2.5 bg-[#FFFBEB] border border-[#FDE68A] space-y-0.5">
+                      <div className="rounded-[10px] p-2 bg-[#FFFBEB] border border-[#FDE68A] space-y-0.5">
                         <span className="text-[10px] font-bold text-[#B45309] block">หมายเหตุ</span>
                         <p className="text-xs text-[#78350F] whitespace-pre-wrap">
                           {noteOrText.trim()}
@@ -588,7 +595,7 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
                       </div>
                     )}
                   </div>
-                  <div className="px-3 py-2.5 text-center text-[10.5px] font-bold text-[#0F766E] bg-[#F0FDFA]">
+                  <div className="px-3 py-2 text-center text-[10.5px] font-bold text-[#0F766E] bg-[#F0FDFA]">
                     {details.officerName?.trim()
                       ? `ผู้รายงาน: ${details.officerName.trim()}`
                       : 'บมจ. เน็กซ์ แคปปิตอล (Next Capital)'}
@@ -747,7 +754,7 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
             disabled={
               isSending ||
               !firebaseUser ||
-              lineStatus?.isAdmin === false ||
+              !lineStatus?.configured ||
               !selectedGroupId
             }
             onClick={() => void handleConfirmSend()}
