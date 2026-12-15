@@ -197,16 +197,6 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
   const dailyDealers = Array.isArray(details.dailyDealers) ? details.dailyDealers : [];
   const dailyDateText = details.dailyReportDateText?.trim() || '-';
   const dailyTotalCases = details.dailyTotalCases ?? 0;
-  const dailyNcapTotal = dailyDealers.reduce((sum, d) => {
-    const ncapSum = d.finances.reduce((acc, f) => {
-      if (!/ncap|next/i.test(f.name)) return acc;
-      const m = String(f.count || '0').match(/\d+/);
-      return acc + (m ? parseInt(m[0], 10) : 0);
-    }, 0);
-    return sum + ncapSum;
-  }, 0);
-  const dailyNcapPct =
-    dailyTotalCases > 0 ? Math.round((dailyNcapTotal / dailyTotalCases) * 100) : 0;
 
   const closingPeriodLabel = details.closingPeriodLabel?.trim() || '-';
   const closingOfficerTag =
@@ -473,17 +463,6 @@ export const LineReportGroupPushModal: React.FC<LineReportGroupPushModalProps> =
                     </div>
                     <div className="text-[14.5px] font-bold text-[#0F172A] leading-snug">
                       รายงานยอดประจำวัน
-                    </div>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="px-2 py-0.5 rounded-full bg-white border border-[#99F6E4] text-[#0F766E] text-[10px] font-bold">
-                        รวม {dailyTotalCases} เคส
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-[#E0F2FE] border border-[#BAE6FD] text-[#0369A1] text-[10px] font-bold">
-                        NCAP {dailyNcapTotal} ({dailyNcapPct}%)
-                      </span>
-                      <span className="text-[11px] font-bold text-[#475569]">
-                        {dailyDealers.length} ดีลเลอร์
-                      </span>
                     </div>
                   </div>
 

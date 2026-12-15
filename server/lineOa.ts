@@ -2542,7 +2542,6 @@ function buildLineMessagesPayload(params: {
       }, 0);
       return sum + ncapSum;
     }, 0);
-    const ncapSharePct = totalCases > 0 ? Math.round((ncapTotalCases / totalCases) * 100) : 0;
 
     const altText = `📊 รายงานยอดประจำวัน (${dateText}) รวม ${totalCases} เคส · NCAP ${ncapTotalCases} เคส · ${totalDealersCount} ดีลเลอร์`;
 
@@ -2832,67 +2831,6 @@ function buildLineMessagesPayload(params: {
                 size: 'md',
                 weight: 'bold',
                 wrap: true,
-              },
-              {
-                type: 'box',
-                layout: 'horizontal',
-                alignItems: 'center',
-                spacing: 'sm',
-                contents: [
-                  {
-                    type: 'box',
-                    layout: 'vertical',
-                    flex: 0,
-                    backgroundColor: '#FFFFFF',
-                    borderColor: '#99F6E4',
-                    borderWidth: '1px',
-                    cornerRadius: '20px',
-                    paddingStart: '8px',
-                    paddingEnd: '8px',
-                    paddingTop: '2px',
-                    paddingBottom: '2px',
-                    contents: [
-                      {
-                        type: 'text',
-                        text: `รวม ${totalCases} เคส`,
-                        color: '#0F766E',
-                        size: 'xxs',
-                        weight: 'bold',
-                      },
-                    ],
-                  },
-                  {
-                    type: 'box',
-                    layout: 'vertical',
-                    flex: 0,
-                    backgroundColor: '#E0F2FE',
-                    borderColor: '#BAE6FD',
-                    borderWidth: '1px',
-                    cornerRadius: '20px',
-                    paddingStart: '8px',
-                    paddingEnd: '8px',
-                    paddingTop: '2px',
-                    paddingBottom: '2px',
-                    contents: [
-                      {
-                        type: 'text',
-                        text: `NCAP ${ncapTotalCases} (${ncapSharePct}%)`,
-                        color: '#0369A1',
-                        size: 'xxs',
-                        weight: 'bold',
-                      },
-                    ],
-                  },
-                  {
-                    type: 'text',
-                    text: `${totalDealersCount} ดีลเลอร์`,
-                    color: '#475569',
-                    size: 'xs',
-                    weight: 'bold',
-                    flex: 1,
-                    wrap: true,
-                  },
-                ],
               },
             ],
           },
