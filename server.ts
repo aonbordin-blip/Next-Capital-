@@ -2,7 +2,11 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import { registerLineWebhookRoute, registerLineApiRoutes } from './server/lineOa.ts';
+import {
+  registerLineWebhookRoute,
+  registerLineApiRoutes,
+  requireVerifiedFirebaseUser,
+} from './server/lineOa.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
@@ -625,7 +629,13 @@ async function startServer() {
   // verification reads exact untouched raw request bytes.
   registerLineWebhookRoute(app);
 
-  app.use(express.json({ limit: '10mb' }));
+  // Allow larger 10MB JSON payloads only on image-upload endpoints; keep all other JSON routes tighter.
+  const imageJsonParser = express.json({ limit: '10mb' });
+  app.use(
+    ['/api/scan-id-card', '/api/refine-id-face', '/api/scan-vehicle-barcode', '/api/line/send-document'],
+    imageJsonParser
+  );
+  app.use(express.json({ limit: '1mb' }));
 
   registerLineApiRoutes(app);
 
@@ -635,7 +645,7 @@ async function startServer() {
     message: 'มีการสแกนภาพถี่เกินไปชั่วคราว กรุณารอสักครู่แล้วลองใหม่อีกครั้ง',
   });
 
-  app.post('/api/scan-id-card', scanRateLimiter, async (req, res) => {
+  app.post('/api/scan-id-card', scanRateLimiter, requireVerifiedFirebaseUser, async (req, res) => {
     const reqStart = Date.now();
     try {
       const body = (req.body || {}) as {
@@ -849,7 +859,7 @@ async function startServer() {
     rightEye?: { x?: number; y?: number };
   }
 
-  app.post('/api/refine-id-face', scanRateLimiter, async (req, res) => {
+  app.post('/api/refine-id-face', scanRateLimiter, requireVerifiedFirebaseUser, async (req, res) => {
     const reqStart = Date.now();
     try {
       const body = (req.body || {}) as {
@@ -975,7 +985,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/scan-vehicle-barcode', scanRateLimiter, async (req, res) => {
+  app.post('/api/scan-vehicle-barcode', scanRateLimiter, requireVerifiedFirebaseUser, async (req, res) => {
     const reqStart = Date.now();
     try {
       const body = (req.body || {}) as {

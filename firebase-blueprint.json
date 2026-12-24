@@ -264,6 +264,29 @@
         "approvalDoc": {
           "type": "object"
         },
+        "lineUserId": {
+          "type": "string",
+          "pattern": "^U[0-9a-fA-F]{32}$",
+          "maxLength": 64
+        },
+        "lineDisplayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "linePictureUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "lineLinkedAt": {
+          "type": "number"
+        },
+        "lineLastNotifiedAt": {
+          "type": "number"
+        },
+        "lineLastNotifySummary": {
+          "type": "string",
+          "maxLength": 200
+        },
         "recordCreatedAt": {
           "type": "number"
         },

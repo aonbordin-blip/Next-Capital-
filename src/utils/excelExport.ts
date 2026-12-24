@@ -169,21 +169,21 @@ export function exportInstallmentTrackingToExcel(
     const slotValues = Array.from({ length: 9 }, (_, i) => item.schedule[i]?.formattedShort || '-');
     return [
       idx + 1,
-      item.customerName,
-      item.record.customerPhone || '-',
-      item.brand,
-      item.modelName,
-      item.modelCode,
-      item.record.engineNumber || '-',
-      item.record.chassisNumber || '-',
-      item.record.dealerName || '-',
-      item.deliveryDateShort,
-      item.cycleRangeText,
+      sanitizeSpreadsheetCell(item.customerName),
+      sanitizeSpreadsheetCell(item.record.customerPhone || '-'),
+      sanitizeSpreadsheetCell(item.brand),
+      sanitizeSpreadsheetCell(item.modelName),
+      sanitizeSpreadsheetCell(item.modelCode),
+      sanitizeSpreadsheetCell(item.record.engineNumber || '-'),
+      sanitizeSpreadsheetCell(item.record.chassisNumber || '-'),
+      sanitizeSpreadsheetCell(item.record.dealerName || '-'),
+      sanitizeSpreadsheetCell(item.deliveryDateShort),
+      sanitizeSpreadsheetCell(item.cycleRangeText),
       monthly > 0 ? Math.round(monthly) : 0,
-      item.firstDueLabelShort,
-      ...slotValues,
-      item.mapsUrl || '-',
-      item.record.googleMapsLocation || '-',
+      sanitizeSpreadsheetCell(item.firstDueLabelShort),
+      ...slotValues.map((v) => sanitizeSpreadsheetCell(v)),
+      sanitizeSpreadsheetCell(item.mapsUrl || '-'),
+      sanitizeSpreadsheetCell(item.record.googleMapsLocation || '-'),
     ];
   });
 
@@ -255,8 +255,8 @@ export function exportInstallmentTrackingToExcel(
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([, val], idx) => [
       idx + 1,
-      val.label,
-      val.cycle,
+      sanitizeSpreadsheetCell(val.label),
+      sanitizeSpreadsheetCell(val.cycle),
       val.count,
       Math.round(val.totalMonthly),
     ]);
@@ -356,7 +356,7 @@ export function exportSavedCasesToExcel(
       getDeliveryStatusThai(c),
       c.deliveryDate ? formatThaiShortDate(c.deliveryDate) : '-',
       firstDue,
-      mapsUrl || '-',
+      sanitizeSpreadsheetCell(mapsUrl || '-'),
       sanitizeSpreadsheetCell(c.googleMapsLocation || '-'),
       sanitizeSpreadsheetCell(officerText),
       sanitizeSpreadsheetCell(c.customerNote || c.approvalNote || '-'),
@@ -456,11 +456,11 @@ export function exportAmortizationToExcel(result: CalculationResult): string {
 
   const summaryAoA: (string | number)[][] = [
     ['รายการ', 'รายละเอียด / จำนวน'],
-    ['ข้อเสนอ (Proposal)', `${result.proposalName} (${result.proposalCode})`],
+    ['ข้อเสนอ (Proposal)', sanitizeSpreadsheetCell(`${result.proposalName} (${result.proposalCode})`)],
     ['ราคาตัวรถ (บาท)', Math.round(result.baseVehiclePrice)],
     ['เงินดาวน์ (บาท)', Math.round(result.downAmount)],
     ['ยอดจัดไฟแนนซ์รวม (บาท)', Number(result.financeAmount.toFixed(2))],
-    ['อัตราดอกเบี้ย', result.rateDisplayText],
+    ['อัตราดอกเบี้ย', sanitizeSpreadsheetCell(result.rateDisplayText)],
     ['EIR ต่อปี (%)', Number(result.eirAnnualPercent.toFixed(2))],
     ['ระยะเวลาผ่อน (งวด)', result.term],
     ['ดอกเบี้ยรวมทั้งสัญญา (บาท)', Number(result.totalInterest.toFixed(2))],

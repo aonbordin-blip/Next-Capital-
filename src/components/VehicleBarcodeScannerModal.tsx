@@ -26,6 +26,7 @@ import {
   compressImageForBarcodeScan,
   normalizeVehicleSerial,
 } from '../utils/vehicleNumberUtils';
+import { auth } from '../firebase';
 
 interface DetectedBarcodeItem {
   rawValue?: string;
@@ -302,9 +303,21 @@ export const VehicleBarcodeScannerModal: React.FC<Props> = ({
       setScanStageText('กำลังอ่านบาร์โค้ดและตัวเลขบนภาพ...');
 
       try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        const user = auth.currentUser;
+        if (user) {
+          try {
+            const idToken = await user.getIdToken();
+            if (idToken) {
+              headers.Authorization = `Bearer ${idToken}`;
+            }
+          } catch {
+            // Allow server to return 401 with Thai sign-in prompt
+          }
+        }
         const response = await fetch('/api/scan-vehicle-barcode', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             imageBase64: payload.base64,
             mimeType: payload.mimeType,

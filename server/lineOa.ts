@@ -340,15 +340,14 @@ function getTenantMasterKey(): Buffer {
   if (configured) {
     return crypto.createHash('sha256').update(configured, 'utf8').digest();
   }
-  const derivedSeed = (
-    process.env.LINE_CHANNEL_SECRET ||
-    process.env.GEMINI_API_KEY ||
-    ''
-  ).trim();
-  if (derivedSeed) {
+  const channelSecretSeed = (process.env.LINE_CHANNEL_SECRET || '').trim();
+  if (channelSecretSeed) {
+    console.warn(
+      '[line-tenant] LINE_TENANT_ENCRYPTION_KEY is not set; deriving key from LINE_CHANNEL_SECRET. Set a dedicated LINE_TENANT_ENCRYPTION_KEY.'
+    );
     return crypto
       .createHmac('sha256', 'ncap-line-tenant-encryption-v1')
-      .update(derivedSeed, 'utf8')
+      .update(channelSecretSeed, 'utf8')
       .digest();
   }
   if (!ephemeralEncryptionKey) {
@@ -491,9 +490,9 @@ async function loadTenantsOnce(): Promise<Map<string, LineTenantConfigRecord>> {
 async function saveTenantsAtomic(): Promise<void> {
   const safePath = ensureConfinedDataPath(TENANTS_FILE_PATH);
   const tmpPath = ensureConfinedDataPath(path.join(DATA_DIR, `line-tenants.${process.pid}.tmp`));
-  await fs.promises.mkdir(DATA_DIR, { recursive: true });
+  await fs.promises.mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
   const list = Array.from(tenantsCache.values());
-  await fs.promises.writeFile(tmpPath, JSON.stringify(list, null, 2), 'utf8');
+  await fs.promises.writeFile(tmpPath, JSON.stringify(list, null, 2), { encoding: 'utf8', mode: 0o600 });
   await fs.promises.rename(tmpPath, safePath);
 }
 
@@ -863,6 +862,7 @@ function resolvePublicHttpsOrigin(req: Request): string | null {
   }
 
   const allowedHostsRaw = (process.env.ALLOWED_PUBLIC_HOSTS || '').trim();
+  const isCloudRunHost = hostOnly.endsWith('.run.app');
   if (allowedHostsRaw) {
     const allowedSet = new Set(
       allowedHostsRaw
@@ -873,6 +873,10 @@ function resolvePublicHttpsOrigin(req: Request): string | null {
     if (allowedSet.size > 0 && !allowedSet.has(hostOnly)) {
       return null;
     }
+  } else if (!isCloudRunHost) {
+    // When neither PUBLIC_BASE_URL nor ALLOWED_PUBLIC_HOSTS is configured,
+    // only trust Cloud Run hostnames to prevent host-header poisoning and SSRF probes.
+    return null;
   }
 
   const protoHeader = (req.get('x-forwarded-proto') || req.protocol || 'https')
@@ -880,7 +884,6 @@ function resolvePublicHttpsOrigin(req: Request): string | null {
     .trim()
     .toLowerCase();
   // Cloud Run internal hops may pass http internally behind TLS proxy, but *.run.app is always https externally
-  const isCloudRunHost = hostOnly.endsWith('.run.app');
   if (protoHeader !== 'https' && !isCloudRunHost) {
     return null;
   }
@@ -984,8 +987,8 @@ async function saveDeletedAtomic(
   const tmpPath = ensureConfinedDataPath(
     path.join(store.dirPath, `line-deleted.${process.pid}.tmp`)
   );
-  await fs.promises.mkdir(store.dirPath, { recursive: true });
-  await fs.promises.writeFile(tmpPath, JSON.stringify(nextMap, null, 2), 'utf8');
+  await fs.promises.mkdir(store.dirPath, { recursive: true, mode: 0o700 });
+  await fs.promises.writeFile(tmpPath, JSON.stringify(nextMap, null, 2), { encoding: 'utf8', mode: 0o600 });
   await fs.promises.rename(tmpPath, safePath);
 }
 
@@ -1017,8 +1020,8 @@ async function saveContactsAtomic(
   const tmpPath = ensureConfinedDataPath(
     path.join(store.dirPath, `line-contacts.${process.pid}.tmp`)
   );
-  await fs.promises.mkdir(store.dirPath, { recursive: true });
-  await fs.promises.writeFile(tmpPath, JSON.stringify(nextList, null, 2), 'utf8');
+  await fs.promises.mkdir(store.dirPath, { recursive: true, mode: 0o700 });
+  await fs.promises.writeFile(tmpPath, JSON.stringify(nextList, null, 2), { encoding: 'utf8', mode: 0o600 });
   await fs.promises.rename(tmpPath, safePath);
 }
 
@@ -1487,8 +1490,8 @@ async function saveDeletedGroupsAtomic(
   const tmpPath = ensureConfinedDataPath(
     path.join(store.dirPath, `line-deleted-groups.${process.pid}.tmp`)
   );
-  await fs.promises.mkdir(store.dirPath, { recursive: true });
-  await fs.promises.writeFile(tmpPath, JSON.stringify(nextMap, null, 2), 'utf8');
+  await fs.promises.mkdir(store.dirPath, { recursive: true, mode: 0o700 });
+  await fs.promises.writeFile(tmpPath, JSON.stringify(nextMap, null, 2), { encoding: 'utf8', mode: 0o600 });
   await fs.promises.rename(tmpPath, safePath);
 }
 
@@ -1520,8 +1523,8 @@ async function saveGroupsAtomic(
   const tmpPath = ensureConfinedDataPath(
     path.join(store.dirPath, `line-groups.${process.pid}.tmp`)
   );
-  await fs.promises.mkdir(store.dirPath, { recursive: true });
-  await fs.promises.writeFile(tmpPath, JSON.stringify(nextList, null, 2), 'utf8');
+  await fs.promises.mkdir(store.dirPath, { recursive: true, mode: 0o700 });
+  await fs.promises.writeFile(tmpPath, JSON.stringify(nextList, null, 2), { encoding: 'utf8', mode: 0o600 });
   await fs.promises.rename(tmpPath, safePath);
 }
 
@@ -1976,7 +1979,7 @@ async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFirebaseU
   const nowSec = Math.floor(Date.now() / 1000);
   if (payload.aud !== FIREBASE_PROJECT_ID) return null;
   if (payload.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`) return null;
-  if (typeof payload.sub !== 'string' || !payload.sub || payload.sub.length > 128) return null;
+  if (!isValidTenantUid(payload.sub)) return null;
   if (typeof payload.exp !== 'number' || payload.exp <= nowSec) return null;
   if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300) return null;
   if (payload.email_verified !== true) return null;
@@ -2028,7 +2031,7 @@ function isAllowedLineAdminEmail(email: string): boolean {
   return getAllowedLineAdminEmails().includes(normalized);
 }
 
-async function requireVerifiedFirebaseUser(
+export async function requireVerifiedFirebaseUser(
   req: AuthedRequest,
   res: Response,
   next: NextFunction
@@ -4952,7 +4955,13 @@ async function handleLineWebhookRequest(params: {
     }
 
     const store = getTenantStore(scopeKey);
-    const events = Array.isArray(payload.events) ? payload.events : [];
+    const MAX_WEBHOOK_EVENTS_PER_REQUEST = 50;
+    const events = Array.isArray(payload.events)
+      ? payload.events.slice(0, MAX_WEBHOOK_EVENTS_PER_REQUEST)
+      : [];
+    const nowMs = Date.now();
+    const minEventTs = nowMs - 7 * 24 * 60 * 60 * 1000;
+    const maxEventTs = nowMs + 5 * 60 * 1000;
     let processed = 0;
 
     for (const rawEvent of events) {
@@ -4965,9 +4974,12 @@ async function handleLineWebhookRequest(params: {
       };
 
       const eventTimestamp =
-        typeof ev.timestamp === 'number' && Number.isFinite(ev.timestamp)
-          ? ev.timestamp
-          : Date.now();
+        typeof ev.timestamp === 'number' &&
+        Number.isFinite(ev.timestamp) &&
+        ev.timestamp >= minEventTs &&
+        ev.timestamp <= maxEventTs
+          ? Math.round(ev.timestamp)
+          : nowMs;
 
       const sourceType = ev.source?.type;
 
@@ -5189,7 +5201,6 @@ export function registerLineWebhookRoute(app: Express): void {
       ok: true,
       endpoint: `/api/line/webhook/${tenantKey}`,
       configured: Boolean(token && secret),
-      ...(tenant.botDisplayName ? { botName: tenant.botDisplayName } : {}),
     });
   });
 

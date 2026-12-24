@@ -18,16 +18,38 @@ if (rootEl) {
     );
   } catch (err) {
     console.error('Fatal mount error:', err);
-    rootEl.innerHTML = `
-      <div style="min-height: 100vh; display: flex; align-items: center; justify-content: center; font-family: sans-serif; padding: 1.5rem; background: #cae8fe;">
-        <div style="background: white; border-radius: 20px; padding: 2rem; max-width: 400px; width: 100%; box-shadow: 0 10px 25px rgba(0,0,0,0.1); text-align: center;">
-          <h2 style="font-size: 18px; font-weight: bold; color: #0f172a; margin-bottom: 8px;">Next Capital MotoLease</h2>
-          <p style="font-size: 13px; color: #64748b; margin-bottom: 16px;">กำลังรีเฟรชระบบ กรุณากดปุ่มเพื่อโหลดข้อมูลใหม่</p>
-          <button onclick="if(window.caches){caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k);});}).finally(function(){window.location.reload();});}else{window.location.reload();}" style="background: #0284c7; color: white; border: none; border-radius: 10px; padding: 10px 20px; font-weight: bold; font-size: 13px; cursor: pointer;">
-            รีเฟรชหน้าเว็บใหม่
-          </button>
-        </div>
-      </div>
-    `;
+    rootEl.replaceChildren();
+    const wrapper = document.createElement('div');
+    wrapper.className = 'min-h-screen flex items-center justify-center font-sans p-6 bg-[#cae8fe]';
+
+    const card = document.createElement('div');
+    card.className = 'bg-white rounded-[20px] p-8 max-w-[400px] w-full shadow-lg text-center';
+
+    const title = document.createElement('h2');
+    title.className = 'text-[18px] font-bold text-slate-900 mb-2';
+    title.textContent = 'Next Capital MotoLease';
+
+    const desc = document.createElement('p');
+    desc.className = 'text-[13px] text-slate-500 mb-4';
+    desc.textContent = 'กำลังรีเฟรชระบบ กรุณากดปุ่มเพื่อโหลดข้อมูลใหม่';
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'bg-sky-600 text-white border-0 rounded-[10px] px-5 py-2.5 font-bold text-[13px] cursor-pointer';
+    button.textContent = 'รีเฟรชหน้าเว็บใหม่';
+    button.addEventListener('click', () => {
+      if (window.caches) {
+        window.caches
+          .keys()
+          .then((keys) => Promise.all(keys.map((k) => window.caches.delete(k))))
+          .finally(() => window.location.reload());
+      } else {
+        window.location.reload();
+      }
+    });
+
+    card.append(title, desc, button);
+    wrapper.appendChild(card);
+    rootEl.appendChild(wrapper);
   }
 }

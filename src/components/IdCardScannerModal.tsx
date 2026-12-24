@@ -52,6 +52,23 @@ import {
   validateThaiNationalId,
 } from '../utils/thaiIdUtils';
 import { runLocalThaiIdOcrFallback } from '../utils/thaiIdLocalOcr';
+import { auth } from '../firebase';
+
+async function getScanAuthHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const user = auth.currentUser;
+  if (user) {
+    try {
+      const idToken = await user.getIdToken();
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
+    } catch {
+      // Allow server to respond 401 and fall back cleanly to local OCR
+    }
+  }
+  return headers;
+}
 
 export interface AppliedThaiIdData {
   fullName: string;
@@ -242,9 +259,10 @@ export const IdCardScannerModal: React.FC<Props> = ({
       let cloudErrorMsg = '';
 
       try {
+        const scanHeaders = await getScanAuthHeaders();
         const response = await fetch('/api/scan-id-card', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: scanHeaders,
           body: JSON.stringify({
             imageBase64: prepared.base64,
             mimeType: prepared.mimeType,
@@ -373,9 +391,10 @@ export const IdCardScannerModal: React.FC<Props> = ({
               controller.signal.addEventListener('abort', onOuterAbort, { once: true });
               const refineTimer = window.setTimeout(() => refineController.abort(), 7000);
               try {
+                const refineHeaders = await getScanAuthHeaders();
                 const refineRes = await fetch('/api/refine-id-face', {
                   method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
+                  headers: refineHeaders,
                   body: JSON.stringify({
                     imageBase64: searchPatch.patchBase64,
                     mimeType: searchPatch.patchMimeType,
@@ -775,9 +794,10 @@ export const IdCardScannerModal: React.FC<Props> = ({
         activeFaceBox || autoFaceBox
       );
       if (!searchPatch) return;
+      const refineHeaders = await getScanAuthHeaders();
       const refineRes = await fetch('/api/refine-id-face', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: refineHeaders,
         body: JSON.stringify({
           imageBase64: searchPatch.patchBase64,
           mimeType: searchPatch.patchMimeType,
