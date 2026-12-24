@@ -1706,36 +1706,46 @@ export default function App() {
   return (
     <>
     <div
-      className={`fixed inset-0 w-full h-full overflow-hidden outer-canvas-bg text-slate-800 dark:text-slate-100 flex flex-col justify-center items-center ${
+      className={`fixed inset-0 w-full h-full overflow-hidden outer-canvas-bg text-[#193B64] dark:text-slate-100 flex flex-col justify-center items-center ${
         isHandheldViewport ? 'p-0' : 'p-0 xl:p-3'
       } select-none`}
     >
+      {/* Subtle Luminous Floating Bokeh & Glass Rings (Desktop Outer Backdrop Only) */}
+      <div className="hidden xl:block pointer-events-none fixed inset-0 overflow-hidden z-0 no-print" aria-hidden="true">
+        <div className="animate-blob-1 absolute -top-24 -left-16 w-72 h-72 rounded-full bg-[#53C9F2]/30 dark:bg-[#168FE8]/15 blur-3xl" />
+        <div className="animate-blob-2 absolute top-[18%] -right-20 w-80 h-80 rounded-full bg-[#52D9AE]/28 dark:bg-[#52D9AE]/10 blur-3xl" />
+        <div className="animate-blob-3 absolute -bottom-24 left-[28%] w-96 h-72 rounded-full bg-[#168FE8]/20 dark:bg-[#0875D1]/12 blur-3xl" />
+        <span className="liquid-ambient-ring block absolute top-10 left-[8%] w-10 h-10 opacity-75" />
+        <span className="liquid-ambient-ring block absolute top-[22%] right-[6%] w-14 h-14 opacity-60" />
+        <span className="liquid-ambient-ring block absolute bottom-14 left-[12%] w-16 h-16 opacity-55" />
+        <span className="liquid-ambient-ring block absolute bottom-20 right-[11%] w-9 h-9 opacity-70" />
+      </div>
 
       {/* Top Floating View Mode & Theme Switcher on Desktop Only */}
       {!isHandheldViewport && (
-        <div className="no-print hidden xl:flex items-center gap-2 mb-2 bg-white/75 dark:bg-slate-900/80 backdrop-blur-xl px-3.5 py-1.5 rounded-full border border-white/90 dark:border-slate-700/80 shadow-sm shadow-sky-900/10 dark:shadow-slate-950/50 text-xs z-10 shrink-0">
-          <span className="text-slate-500 dark:text-slate-400 font-medium">มุมมอง:</span>
+        <div className="no-print hidden xl:flex items-center gap-2 mb-2 bg-white/80 dark:bg-[#0D1C33]/85 backdrop-blur-xl px-3.5 py-1.5 rounded-full border border-white/95 dark:border-sky-400/20 shadow-sm shadow-[#0875D1]/10 dark:shadow-slate-950/50 text-xs z-10 shrink-0">
+          <span className="text-[#71869D] dark:text-slate-400 font-medium">มุมมอง:</span>
           <button
             onClick={() => setViewMode('mobile')}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-full font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-full font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               viewMode === 'mobile'
-                ? 'bg-gradient-to-r from-sky-500 to-cyan-500 text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-slate-800/70'
+                ? 'btn-fluid-primary shadow-xs'
+                : 'text-[#193B64]/80 dark:text-slate-300 hover:text-[#193B64] dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-800/70'
             }`}
           >
             <Smartphone className="w-3.5 h-3.5" /> จำลองมือถือ
           </button>
           <button
             onClick={() => setViewMode('dashboard')}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-full font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-full font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               viewMode === 'dashboard'
-                ? 'bg-gradient-to-r from-sky-500 to-cyan-500 text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-slate-800/70'
+                ? 'btn-fluid-primary shadow-xs'
+                : 'text-[#193B64]/80 dark:text-slate-300 hover:text-[#193B64] dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-800/70'
             }`}
           >
             <Monitor className="w-3.5 h-3.5" /> แดชบอร์ดเต็มจอ
           </button>
-          <div className="h-4 w-px bg-slate-300/70 dark:bg-slate-700/80 mx-0.5 shrink-0" aria-hidden="true" />
+          <div className="h-4 w-px bg-[#193B64]/12 dark:bg-slate-700/80 mx-0.5 shrink-0" aria-hidden="true" />
           <BoxThemeToggle compact />
         </div>
       )}
@@ -1763,7 +1773,7 @@ export default function App() {
           >
             {/* Ambient Moving Aurora & Crystal Edge Layer (hidden cleanly in Light mode) */}
             <div className="pointer-events-none absolute inset-0 overflow-hidden sidebar-aurora-layer" aria-hidden="true">
-              <div className="absolute -top-12 -left-10 w-44 h-44 rounded-full bg-gradient-to-br from-sky-300/35 via-indigo-300/20 to-transparent dark:from-sky-500/18 dark:via-indigo-500/12 blur-2xl animate-sidebar-aurora" />
+              <div className="absolute -top-12 -left-10 w-44 h-44 rounded-full bg-gradient-to-br from-[#53C9F2]/38 via-[#168FE8]/22 to-transparent dark:from-[#168FE8]/20 dark:via-[#52D9AE]/12 blur-2xl animate-sidebar-aurora" />
               <div className="absolute -bottom-14 -right-10 w-40 h-40 rounded-full bg-gradient-to-tl from-cyan-300/30 via-sky-200/15 to-transparent dark:from-cyan-500/15 dark:via-blue-600/10 blur-2xl" />
               <div className="absolute inset-y-4 right-0 w-[1px] bg-gradient-to-b from-white/80 via-sky-200/40 to-transparent dark:from-sky-400/25 dark:via-slate-700/20" />
             </div>
@@ -1793,7 +1803,7 @@ export default function App() {
                   isSidebarCollapsed ? 'justify-center' : 'gap-2.5 px-1'
                 }`}
               >
-                <div className="relative w-10 h-10 rounded-2xl bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-600 p-[2px] shadow-md shadow-sky-500/25 flex items-center justify-center shrink-0 overflow-hidden transition-transform duration-200 hover:-translate-y-0.5 hover:scale-105">
+                <div className="relative w-10 h-10 rounded-2xl bg-gradient-to-br from-[#0875D1] via-[#168FE8] to-[#52D9AE] p-[2px] shadow-md shadow-[#168FE8]/25 flex items-center justify-center shrink-0 overflow-hidden transition-transform duration-200 hover:-translate-y-0.5 hover:scale-105">
                   <div className="w-full h-full rounded-[14px] bg-white dark:bg-slate-950 flex items-center justify-center relative overflow-hidden">
                     <NextCapitalLogo size={20} className="relative z-10 flex items-center justify-center" />
                     <span
@@ -2130,7 +2140,7 @@ export default function App() {
                       handleTabChange('financing');
                     }
                   }}
-                  className="px-3 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-500 hover:opacity-95 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm shadow-indigo-500/20 cursor-pointer whitespace-nowrap shrink-0 transition-all active:scale-95"
+                  className="px-3 py-2 rounded-xl btn-fluid-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-all active:scale-95"
                 >
                   <Plus className="w-3.5 h-3.5 shrink-0" />
                   <span>{activeTab === 'financing' ? 'บันทึกเคสนี้' : 'คำนวณเคสใหม่'}</span>
@@ -2202,11 +2212,11 @@ export default function App() {
         ) : (
         /* Top Locked Section: Organic Fluid Wave Header (ล็อคค้างไว้ที่ด้านบน ไม่เลื่อนตาม พอดีกับทุกขนาดหน้าจอ) */
         <header
-          className={`shrink-0 z-20 sticky top-0 w-full overflow-hidden bg-gradient-to-br from-[#0284c7] via-[#0ea5e9] to-[#06b6d4] dark:from-[#081022] dark:via-[#0f172a] dark:to-[#0c233a] dark:border-b dark:border-sky-400/20 text-white transition-colors duration-300 ${
+          className={`shrink-0 z-20 sticky top-0 w-full overflow-hidden bg-gradient-to-br from-[#0875D1] via-[#168FE8] to-[#52D9AE] dark:from-[#07162A] dark:via-[#0C2647] dark:to-[#0C363B] dark:border-b dark:border-sky-400/20 text-white transition-colors duration-300 ${
             isHandheldViewport
-              ? 'pt-2.5 pb-5 px-3.5 rounded-b-[24px]'
+              ? 'pt-2.5 pb-5 px-3.5 rounded-b-[26px]'
               : 'pt-3 pb-5 px-5 rounded-b-[32px]'
-          } shadow-md shadow-sky-950/15 dark:shadow-black/50`}
+          } shadow-md shadow-[#0875D1]/20 dark:shadow-black/50`}
         >
           {/* Overlapping Organic Water Wave Animation Layers */}
           <div className="absolute inset-x-0 bottom-0 h-16 sm:h-20 pointer-events-none overflow-hidden select-none">
@@ -4186,7 +4196,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => handleTabChange('calculation')}
-                className="flex-[2] py-3 px-4 rounded-2xl bg-gradient-to-r from-sky-500 via-sky-600 to-cyan-500 hover:from-sky-600 hover:to-cyan-600 active:scale-[0.99] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md shadow-sky-500/25 transition-all cursor-pointer"
+                className="flex-[2] py-3 px-4 rounded-2xl btn-fluid-primary active:scale-[0.99] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
                 <span>ถัดไป: ผลคำนวณค่างวด</span>
                 <ArrowRight className="w-4 h-4" />
@@ -4202,13 +4212,13 @@ export default function App() {
           <div className="space-y-3 sm:space-y-3.5 animate-tab-fade">
             {/* Step Header Badge */}
             <div className="flex items-center justify-between px-1 text-xs">
-              <span className="font-extrabold text-sky-950 dark:text-sky-100 flex items-center gap-1.5">
-                <span className="w-5 h-5 rounded-full bg-sky-600 text-white flex items-center justify-center text-[11px] font-bold shadow-2xs">
+              <span className="font-extrabold text-[#193B64] dark:text-sky-100 flex items-center gap-1.5">
+                <span className="w-5 h-5 rounded-full bg-gradient-to-br from-[#0875D1] to-[#52D9AE] text-white flex items-center justify-center text-[11px] font-bold shadow-2xs">
                   2
                 </span>
                 สรุปผลค่างวด & ตารางเปรียบเทียบ
               </span>
-              <span className="text-[10px] text-sky-800 dark:text-sky-200 bg-sky-50 dark:bg-sky-950/70 px-2.5 py-0.5 rounded-full font-bold border border-sky-200 dark:border-sky-700/70">
+              <span className="text-[10px] text-[#0875D1] dark:text-sky-200 bg-white/80 dark:bg-sky-950/70 px-2.5 py-0.5 rounded-full font-bold border border-[#53C9F2]/40 dark:border-sky-700/70">
                 ขั้นตอน 2 / 3
               </span>
             </div>
@@ -4222,124 +4232,129 @@ export default function App() {
                   : 'space-y-3 sm:space-y-3.5'
               }
             >
-            {/* Result Hero Card - Frosted Glassmorphism Masterpiece matching Reference UI */}
+            {/* Result Hero Card - Signature Screen-2 Liquid Turquoise-Blue-Mint Hero + Crisp White Inset Tiles */}
             <div
               data-card-id="result"
-              className={`glass-card-hero rounded-[28px] p-4 text-center relative overflow-hidden min-w-0 ${
+              className={`glass-card-hero rounded-[28px] p-3 sm:p-4 text-center relative overflow-hidden min-w-0 ${
                 isSaasWorkspace && comparisons.length <= 1 ? 'md:col-span-2 max-w-2xl mx-auto w-full' : ''
               }`}
             >
-              {/* Subtle top specular sheen */}
-              <div className="absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-white/80 dark:via-sky-400/25 to-transparent opacity-95 pointer-events-none" />
+              {/* Vibrant Floating Card Banner (Screen 2 Inspiration) */}
+              <div className="liquid-hero-gradient-card relative overflow-hidden rounded-[22px] px-4 py-4 text-white">
+                <div className="liquid-hero-sheen absolute inset-0" aria-hidden="true" />
+                <div className="pointer-events-none absolute -top-10 -right-8 w-36 h-36 rounded-full bg-white/15 blur-xl" aria-hidden="true" />
+                <div className="pointer-events-none absolute -bottom-12 -left-10 w-36 h-36 rounded-full bg-[#52D9AE]/30 blur-xl" aria-hidden="true" />
 
-              {/* Proposal Code Badge & Insurance Badge */}
-              <div className="flex flex-wrap items-center justify-center gap-1.5 mb-1.5">
-                <span className="inline-block bg-white/85 dark:bg-sky-950/75 backdrop-blur-md text-sky-800 dark:text-sky-200 border border-sky-200/80 dark:border-sky-700/70 px-3 py-0.5 rounded-full text-[10px] font-bold tracking-wide shadow-2xs">
-                  {currentCalculation.proposalCode}
-                </span>
-                {currentCalculation.insurancePremium > 0 && (
-                  <span className="inline-flex items-center gap-1 bg-amber-50/85 dark:bg-amber-950/70 backdrop-blur-md text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-700/70 px-3 py-0.5 rounded-full text-[10px] font-bold tracking-wide shadow-2xs">
-                    <ShieldCheck className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                    {currentCalculation.insurancePlanName}
+                {/* Proposal Code Badge & Insurance Badge */}
+                <div className="relative z-10 flex flex-wrap items-center justify-center gap-1.5 mb-2">
+                  <span className="inline-flex items-center gap-1 bg-white/22 backdrop-blur-md text-white border border-white/40 px-3 py-0.5 rounded-full text-[10px] font-bold tracking-wide">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#F5A81C]" aria-hidden="true" />
+                    {currentCalculation.proposalCode}
                   </span>
-                )}
-                {isCustomRateEnabled && (
-                  <span className="inline-flex items-center gap-1 bg-amber-100/90 dark:bg-amber-950/80 backdrop-blur-md text-amber-950 dark:text-amber-100 border border-amber-300 dark:border-amber-700/70 px-3 py-0.5 rounded-full text-[10px] font-bold tracking-wide shadow-2xs">
-                    <Pencil className="w-2.5 h-2.5 text-amber-700 dark:text-amber-300" />
-                    ดอกเบี้ยกำหนดเอง: {currentCalculation.rateDisplayText}
+                  {currentCalculation.insurancePremium > 0 && (
+                    <span className="inline-flex items-center gap-1 bg-[#F5A81C]/95 text-[#193B64] px-3 py-0.5 rounded-full text-[10px] font-extrabold tracking-wide shadow-xs">
+                      <ShieldCheck className="w-3 h-3 text-[#193B64]" />
+                      {currentCalculation.insurancePlanName}
+                    </span>
+                  )}
+                  {isCustomRateEnabled && (
+                    <span className="inline-flex items-center gap-1 bg-white/92 text-[#193B64] px-3 py-0.5 rounded-full text-[10px] font-bold tracking-wide">
+                      <Pencil className="w-2.5 h-2.5 text-[#0875D1]" />
+                      ดอกเบี้ยกำหนดเอง: {currentCalculation.rateDisplayText}
+                    </span>
+                  )}
+                  {currentCalculation.minInterestApplied && (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] text-rose-950 bg-rose-100/95 px-2.5 py-0.5 rounded-full font-bold">
+                      <ShieldAlert className="w-3 h-3" /> ดอกเบี้ยขั้นต่ำ
+                    </span>
+                  )}
+                </div>
+
+                <p className="relative z-10 text-[11px] text-white/90 font-medium tracking-wide">
+                  ค่างวดต่อเดือน (รวมภาษีมูลค่าเพิ่ม 7%)
+                </p>
+
+                {/* Monthly Installment Highlight */}
+                <div className="relative z-10 text-[34px] sm:text-[42px] font-black text-white my-1 tracking-tight tabular-nums leading-none drop-shadow-[0_2px_10px_rgba(8,117,209,0.28)]">
+                  {formatBaht(currentCalculation.monthlyInstallment)}
+                  <span className="text-[13px] font-semibold text-white/85 ml-1.5">/เดือน</span>
+                </div>
+
+                {/* Installment Rounding Badge */}
+                <div className="relative z-10 inline-flex items-center gap-1.5 px-3 py-0.5 mt-1 rounded-full bg-white/20 backdrop-blur-md border border-white/35 text-[10px] text-white font-semibold">
+                  <span>
+                    {currentProposal.roundingMode === 'standard_integer'
+                      ? 'ปัดเศษจำนวนเต็มปกติ (ทศนิยม .50 ปัดขึ้น)'
+                      : 'ปัดเศษลงท้าย 0 หรือ 5 (ระบบ Next Capital)'}
                   </span>
-                )}
-                {currentCalculation.minInterestApplied && (
-                  <span className="inline-flex items-center gap-0.5 text-[10px] text-rose-700 dark:text-rose-200 bg-rose-50/85 dark:bg-rose-950/70 backdrop-blur-md border border-rose-200 dark:border-rose-700/70 px-2.5 py-0.5 rounded-full font-semibold">
-                    <ShieldAlert className="w-3 h-3" /> ดอกเบี้ยขั้นต่ำ
-                  </span>
-                )}
+                  {currentCalculation.rawMonthlyInstallment !== currentCalculation.monthlyInstallment && (
+                    <span className="text-white/75 font-normal tabular-nums">
+                      (เดิม {currentCalculation.rawMonthlyInstallment.toFixed(2)} บ.)
+                    </span>
+                  )}
+                </div>
+
+                <MarqueeText className="relative z-10 text-[10px] text-white/85 font-medium max-w-xs mx-auto text-center mt-1">
+                  {currentCalculation.remarkText}
+                </MarqueeText>
               </div>
 
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium tracking-wide">
-                ค่างวดต่อเดือน (รวมภาษีมูลค่าเพิ่ม 7%)
-              </p>
-
-              {/* Monthly Installment Highlight with Cyan-Blue Accent */}
-              <div className="text-3xl sm:text-4xl font-black text-[#0284c7] dark:text-sky-400 my-1.5 tracking-tight drop-shadow-xs">
-                {formatBaht(currentCalculation.monthlyInstallment)}
-                <span className="text-xs font-normal text-slate-500 dark:text-slate-400 ml-1.5">/เดือน</span>
-              </div>
-
-              {/* Installment Rounding Badge */}
-              <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/70 dark:bg-cyan-950/70 backdrop-blur-md border border-cyan-200/80 dark:border-cyan-700/60 text-[10px] text-cyan-900 dark:text-cyan-200 font-semibold mb-1 shadow-2xs">
-                <span>
-                  {currentProposal.roundingMode === 'standard_integer'
-                    ? 'ปัดเศษจำนวนเต็มปกติ (ทศนิยม .50 ปัดขึ้น)'
-                    : 'ปัดเศษลงท้าย 0 หรือ 5 (ระบบ Next Capital)'}
-                </span>
-                {currentCalculation.rawMonthlyInstallment !== currentCalculation.monthlyInstallment && (
-                  <span className="text-slate-400 font-normal">
-                    (เดิม {currentCalculation.rawMonthlyInstallment.toFixed(2)} บ.)
-                  </span>
-                )}
-              </div>
-
-              <MarqueeText className="text-[10px] text-slate-500 dark:text-slate-400 font-medium max-w-xs mx-auto text-center">
-                {currentCalculation.remarkText}
-              </MarqueeText>
-
-              {/* Summary Grid - Translucent Glass Mini Cards */}
-              <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-sky-100/80 dark:border-slate-700/70 text-left text-[11px]">
-                <div className="glass-mini-card p-2.5 rounded-2xl min-w-0">
-                  <div className="text-[10px] text-slate-400 font-medium">ยอดจัดไฟแนนซ์รวม:</div>
-                  <span className="font-bold text-slate-900 dark:text-slate-100 text-xs">
+              {/* Summary Grid - Crisp White Inset Floating Tiles (Screen 1 Inspiration) */}
+              <div className="grid grid-cols-2 gap-2 mt-3 text-left text-[11px]">
+                <div className="liquid-white-tile p-2.5 sm:p-3 rounded-2xl min-w-0">
+                  <div className="text-[10px] text-[#71869D] dark:text-slate-400 font-semibold">ยอดจัดไฟแนนซ์รวม:</div>
+                  <span className="font-extrabold text-[#193B64] dark:text-white text-[13px] tabular-nums">
                     {formatBaht(currentCalculation.financeAmount, true)}
                   </span>
                   {currentCalculation.insuranceTotalWithVat > 0 ? (
-                    <MarqueeText className="text-[9px] text-sky-700 dark:text-sky-300 font-semibold">
+                    <MarqueeText className="text-[9px] text-[#0875D1] dark:text-sky-300 font-semibold">
                       (รถ {formatBaht(currentCalculation.vehicleFinanceAmount)} + PA+VAT {formatBaht(currentCalculation.insuranceTotalWithVat, true)})
                     </MarqueeText>
                   ) : (
-                    <div className="text-[9px] text-slate-500 dark:text-slate-400">
+                    <div className="text-[9.5px] text-[#71869D] dark:text-slate-400">
                       (ยอดจัดตัวรถ)
                     </div>
                   )}
                 </div>
-                <div className="glass-mini-card p-2.5 rounded-2xl min-w-0">
-                  <div className="text-[10px] text-slate-400 font-medium">ดอกเบี้ยรายเดือน:</div>
-                  <span className="font-bold text-slate-900 dark:text-slate-100 text-xs">
+                <div className="liquid-white-tile p-2.5 sm:p-3 rounded-2xl min-w-0">
+                  <div className="text-[10px] text-[#71869D] dark:text-slate-400 font-semibold">ดอกเบี้ยรายเดือน:</div>
+                  <span className="font-extrabold text-[#193B64] dark:text-white text-[13px] tabular-nums">
                     {formatBaht(currentCalculation.monthlyInterest, true)} /งวด
                   </span>
-                  <div className="text-[9px] text-slate-500 dark:text-slate-400">
+                  <div className="text-[9.5px] text-[#71869D] dark:text-slate-400 tabular-nums">
                     รวมทั้งสัญญา: {formatBaht(currentCalculation.totalInterest, true)}
                   </div>
                 </div>
-                <div className="glass-mini-card p-2.5 rounded-2xl min-w-0">
-                  <div className="text-[10px] text-slate-400 font-medium">ยอดรวมทั้งสัญญา:</div>
-                  <span className="font-bold text-slate-900 dark:text-slate-100 text-xs">
+                <div className="liquid-white-tile p-2.5 sm:p-3 rounded-2xl min-w-0">
+                  <div className="text-[10px] text-[#71869D] dark:text-slate-400 font-semibold">ยอดรวมทั้งสัญญา:</div>
+                  <span className="font-extrabold text-[#193B64] dark:text-white text-[13px] tabular-nums">
                     {formatBaht(currentCalculation.totalWithVat, true)}
                   </span>
-                  <div className="text-[9px] text-slate-500 dark:text-slate-400">
+                  <div className="text-[9.5px] text-[#71869D] dark:text-slate-400">
                     (ยอดจัด + ดอกเบี้ยรวม)
                   </div>
                 </div>
-                <div className="glass-mini-card p-2.5 rounded-2xl min-w-0">
-                  <div className="text-[10px] text-slate-400 font-medium">ภาษีมูลค่าเพิ่มในสัญญา (7%):</div>
-                  <span className="font-bold text-slate-900 dark:text-slate-100 text-xs">
+                <div className="liquid-white-tile p-2.5 sm:p-3 rounded-2xl min-w-0">
+                  <div className="text-[10px] text-[#71869D] dark:text-slate-400 font-semibold">ภาษีมูลค่าเพิ่มในสัญญา (7%):</div>
+                  <span className="font-extrabold text-[#193B64] dark:text-white text-[13px] tabular-nums">
                     {formatBaht(currentCalculation.vatAmount, true)}
                   </span>
-                  <div className="text-[9px] text-slate-500 dark:text-slate-400">
+                  <div className="text-[9.5px] text-[#71869D] dark:text-slate-400 tabular-nums">
                     ยอดก่อน VAT: {formatBaht(currentCalculation.totalBeforeVat, true)}
                   </div>
                 </div>
               </div>
 
               {/* Save Case & Native Share Actions inside Hero card */}
-              <div className="mt-3 pt-3 border-t border-sky-100/80 dark:border-slate-700/70 space-y-2">
+              <div className="mt-3 pt-3 border-t border-white/75 dark:border-sky-400/15 space-y-2">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => handleSaveCurrentCase(false)}
-                    className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-98 transition-all cursor-pointer ${
+                    className={`flex-1 py-2.5 px-3 rounded-2xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] transition-all cursor-pointer ${
                       editingCaseId
-                        ? 'bg-gradient-to-r from-amber-500 via-amber-600 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white shadow-amber-500/25'
-                        : 'bg-gradient-to-r from-sky-500 via-sky-600 to-cyan-500 hover:from-sky-600 hover:to-cyan-600 text-white shadow-sky-500/25'
+                        ? 'bg-gradient-to-r from-[#F5A81C] via-amber-500 to-orange-500 hover:brightness-105 text-white shadow-amber-500/25'
+                        : 'btn-fluid-primary'
                     }`}
                     title={editingCaseId ? 'บันทึกการแก้ไขเคสนี้' : 'บันทึกผลคำนวณเคสนี้ลงในอุปกรณ์'}
                   >
@@ -4361,10 +4376,10 @@ export default function App() {
                       triggerHaptic('selection');
                       setShowSavedCases(true);
                     }}
-                    className="py-2 px-3 rounded-xl bg-white/90 hover:bg-white dark:bg-slate-800/90 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 border border-slate-200/90 dark:border-slate-700 shadow-2xs active:scale-98 transition-all cursor-pointer"
+                    className="py-2.5 px-3.5 rounded-2xl liquid-white-tile hover:bg-white dark:hover:bg-slate-800 text-[#193B64] dark:text-slate-100 font-bold text-xs flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer"
                     title="เปิดดูรายการเคสที่บันทึกไว้ในอุปกรณ์"
                   >
-                    <FolderArchive className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                    <FolderArchive className="w-3.5 h-3.5 text-[#168FE8] dark:text-sky-400" />
                     <span>ดูเคสทั้งหมด ({savedCasesCount})</span>
                   </button>
                 </div>
@@ -4492,7 +4507,7 @@ export default function App() {
                         triggerHaptic('medium');
                         setShowShareCardModal(true);
                       }}
-                      className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-500 hover:opacity-95 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-sm shadow-blue-600/25 active:scale-98 transition-all cursor-pointer border border-white/25 whitespace-nowrap"
+                      className="w-full py-2.5 px-3 rounded-xl btn-fluid-primary font-extrabold text-xs flex items-center justify-center gap-1.5 active:scale-98 transition-all cursor-pointer border border-white/30 whitespace-nowrap"
                       title="สร้างรูปภาพการ์ดสรุปค่างวดตกแต่งสวยงามสำหรับแชร์หรือบันทึก"
                     >
                       <ImageIcon className="w-4 h-4 text-white shrink-0" />
@@ -4548,7 +4563,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => handleTabChange('documents')}
-                className="flex-[2] py-3 px-4 rounded-2xl bg-gradient-to-r from-sky-500 via-sky-600 to-cyan-500 hover:from-sky-600 hover:to-cyan-600 active:scale-[0.99] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md shadow-sky-500/25 transition-all cursor-pointer"
+                className="flex-[2] py-3 px-4 rounded-2xl btn-fluid-primary active:scale-[0.99] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
                 <span>ถัดไป: เอกสาร & ขออนุมัติ DV</span>
                 <ArrowRight className="w-4 h-4" />
@@ -4773,7 +4788,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => handleTabChange('home')}
-                className="flex-1 py-3 px-3 rounded-2xl bg-gradient-to-r from-sky-500 to-cyan-500 hover:opacity-95 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md shadow-sky-500/20 transition-all cursor-pointer"
+                className="flex-1 py-3 px-3 rounded-2xl btn-fluid-primary font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer"
               >
                 <Home className="w-4 h-4" />
                 <span>กลับหน้า Dashboard</span>
@@ -4878,8 +4893,8 @@ export default function App() {
                         : 'flex-col xl:flex-row gap-0.5 xl:gap-1.5 py-2 xl:py-2.5 px-0.5 xl:px-1.5'
                     } items-center justify-center rounded-full transition-all duration-200 cursor-pointer select-none active:scale-90 active:translate-y-0.5 overflow-hidden ${
                       isActive
-                        ? 'text-white font-extrabold drop-shadow-[0_1px_2px_rgba(12,74,110,0.65)]'
-                        : 'text-slate-900 dark:text-slate-100 hover:text-sky-950 dark:hover:text-white hover:bg-white/20 dark:hover:bg-slate-700/40 font-bold drop-shadow-[0_1px_2px_rgba(255,255,255,0.95)] dark:drop-shadow-none'
+                        ? 'text-white font-extrabold drop-shadow-[0_1px_2px_rgba(8,117,209,0.55)]'
+                        : 'text-[#193B64] dark:text-slate-100 hover:text-[#0875D1] dark:hover:text-white hover:bg-white/30 dark:hover:bg-slate-700/40 font-bold'
                     }`}
                   >
                     {/* Tactile Crystal Ripple Wave on Tap */}
@@ -4897,7 +4912,7 @@ export default function App() {
                       } shrink-0 transition-transform duration-300 ${
                         isActive
                           ? 'text-white animate-tab-icon -translate-y-0.5 drop-shadow-[0_2px_6px_rgba(255,255,255,0.55)]'
-                          : 'text-slate-900 dark:text-slate-200 group-hover:-translate-y-0.5 group-hover:scale-110'
+                          : 'text-[#193B64]/85 dark:text-slate-200 group-hover:-translate-y-0.5 group-hover:scale-110'
                       }`}
                     />
                     <span

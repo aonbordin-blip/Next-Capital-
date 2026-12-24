@@ -643,7 +643,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           aria-hidden="true"
         />
         <div
-          className="pointer-events-none -right-12 -top-12 absolute w-44 h-44 rounded-full bg-cyan-200/35 dark:bg-cyan-500/15 blur-2xl"
+          className="pointer-events-none -right-12 -top-12 absolute w-48 h-48 rounded-full bg-[#53C9F2]/30 dark:bg-[#168FE8]/18 blur-2xl"
+          aria-hidden="true"
+        />
+        <div
+          className="pointer-events-none -left-10 -bottom-12 absolute w-40 h-40 rounded-full bg-[#52D9AE]/25 dark:bg-[#52D9AE]/10 blur-2xl"
           aria-hidden="true"
         />
 
@@ -651,7 +655,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           {/* Top Row: Title (Left) + Month Switcher (Top-Right Corner) */}
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
-              <MarqueeText className="text-[14px] sm:text-lg font-black text-slate-900 dark:text-slate-50 tracking-tight">
+              <MarqueeText className="text-[14.5px] sm:text-lg font-black text-[#193B64] dark:text-slate-50 tracking-tight">
                 แดชบอร์ดภาพรวมผลงาน
               </MarqueeText>
             </div>
@@ -723,15 +727,15 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </div>
 
           {/* Officer Identity Row (1 tidy line; long metadata glides RTL) */}
-          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[#71869D] dark:text-slate-300">
             <div className="flex items-center gap-1.5 min-w-0 flex-1">
-              <UserCheck className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+              <UserCheck className="w-3.5 h-3.5 text-[#168FE8] dark:text-sky-400 shrink-0" />
               <MarqueeText className="min-w-0 flex-1">
-                <span className="text-slate-800 dark:text-slate-100 font-semibold">
+                <span className="text-[#193B64] dark:text-slate-100 font-semibold">
                   {officerName.trim() || 'ยังไม่ระบุชื่อเจ้าหน้าที่'}
                 </span>
                 {officerCode.trim() && (
-                  <span className="font-mono text-sky-800 dark:text-sky-300 font-bold">
+                  <span className="font-mono text-[#0875D1] dark:text-sky-300 font-bold">
                     {` · รหัส ${officerCode.trim()}`}
                   </span>
                 )}
@@ -747,7 +751,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 triggerHaptic('light');
                 onNavigateToOfficerSetup();
               }}
-              className="text-sky-700 dark:text-sky-300 hover:text-sky-900 dark:hover:text-sky-200 font-bold underline cursor-pointer whitespace-nowrap shrink-0"
+              className="text-[#0875D1] dark:text-sky-300 hover:text-[#193B64] dark:hover:text-sky-200 font-bold underline cursor-pointer whitespace-nowrap shrink-0"
             >
               แก้ไขข้อมูลเจ้าหน้าที่
             </button>
@@ -904,10 +908,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                         <div
                           className={`h-full rounded-full animate-fuel-shimmer transition-all duration-500 ease-out ${
                             commissionSummary.tier === 3
-                              ? 'bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-400'
+                              ? 'bg-gradient-to-r from-[#168FE8] via-[#28BDE6] to-[#52D9AE]'
                               : commissionSummary.tier === 2
-                              ? 'bg-gradient-to-r from-sky-500 via-cyan-500 to-sky-400'
-                              : 'bg-gradient-to-r from-amber-400 via-orange-500 to-amber-500'
+                              ? 'bg-gradient-to-r from-[#0875D1] via-[#168FE8] to-[#53C9F2]'
+                              : 'bg-gradient-to-r from-[#F5A81C] via-amber-500 to-orange-500'
                           }`}
                           style={{ width: `${paTierProgress}%` }}
                         />

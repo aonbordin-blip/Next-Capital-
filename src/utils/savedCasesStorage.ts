@@ -439,6 +439,7 @@ export function saveCaseRecord(
       };
       cases[index] = updated;
       persistSavedCases(cases);
+      emitLocalCasesChanged();
       markPendingCloudUploads([updated.id]);
       activeCloudBridge?.upsertCases([updated]);
       return updated;
@@ -490,6 +491,7 @@ export function saveCaseRecord(
 
   const updatedCases = [newRecord, ...cases];
   persistSavedCases(updatedCases);
+  emitLocalCasesChanged();
   markPendingCloudUploads([newRecord.id]);
   activeCloudBridge?.upsertCases([newRecord]);
   return newRecord;
@@ -505,6 +507,7 @@ export function deleteCaseRecord(id: string): SavedCaseRecord[] {
   } catch (err) {
     console.error('Failed to delete case from localStorage:', err);
   }
+  emitLocalCasesChanged();
   markPendingCloudDeletes([id]);
   activeCloudBridge?.deleteCases([id]);
   return filtered;
@@ -512,6 +515,7 @@ export function deleteCaseRecord(id: string): SavedCaseRecord[] {
 
 function finalizeUpdatedCase(updated: SavedCaseRecord[], id: string): SavedCaseRecord[] {
   persistSavedCases(updated);
+  emitLocalCasesChanged();
   const changed = updated.find((c) => c.id === id);
   if (changed) {
     markPendingCloudUploads([changed.id]);

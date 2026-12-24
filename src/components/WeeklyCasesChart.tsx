@@ -91,13 +91,13 @@ const WeeklyChartTooltip: React.FC<WeeklyTooltipProps> = ({ active, payload }) =
   if (!datum) return null;
 
   return (
-    <div className="rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-sky-200/80 dark:border-slate-700/85 shadow-lg px-3 py-2.5 text-xs text-slate-800 dark:text-slate-100 min-w-[195px]">
-      <div className="font-bold text-slate-900 dark:text-slate-50 pb-1.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+    <div className="rounded-2xl bg-white/95 dark:bg-[#0D1C33]/95 backdrop-blur-md border border-white/95 dark:border-sky-400/25 shadow-lg shadow-[#0875D1]/15 px-3 py-2.5 text-xs text-[#193B64] dark:text-slate-100 min-w-[195px]">
+      <div className="font-bold text-[#193B64] dark:text-slate-50 pb-1.5 border-b border-[#EAF8FF] dark:border-slate-800 flex items-center justify-between gap-3">
         <span>
           {datum.fullLabel}
           {datum.isToday ? ' (วันนี้)' : ''}
         </span>
-        <span className="font-mono tabular-nums text-sky-700 dark:text-sky-300 font-extrabold shrink-0">
+        <span className="font-mono tabular-nums text-[#0875D1] dark:text-sky-300 font-extrabold shrink-0">
           {datum.count} เคส
         </span>
       </div>
@@ -429,12 +429,12 @@ export const WeeklyCasesChart: React.FC<WeeklyCasesChartProps> = ({
                   entry.count === 0
                     ? 'var(--chart-zero-bar)'
                     : isSelected
-                    ? '#0369a1'
+                    ? '#0875D1'
                     : entry.isToday
-                    ? '#06b6d4'
+                    ? '#52D9AE'
                     : isPeak
-                    ? '#0284c7'
-                    : '#38bdf8';
+                    ? '#168FE8'
+                    : '#53C9F2';
                 const fillOpacity =
                   entry.count === 0
                     ? 0.55
@@ -447,7 +447,7 @@ export const WeeklyCasesChart: React.FC<WeeklyCasesChartProps> = ({
                     key={entry.dateKey}
                     fill={fillColor}
                     fillOpacity={fillOpacity}
-                    stroke={isSelected ? '#38bdf8' : 'none'}
+                    stroke={isSelected ? '#53C9F2' : 'none'}
                     strokeWidth={isSelected ? 1.5 : 0}
                   />
                 );

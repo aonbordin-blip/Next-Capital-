@@ -65,10 +65,10 @@ export const NextCapitalLogo: React.FC<NextCapitalLogoProps> = ({
 
       {showText && (
         <div className="flex flex-col leading-none">
-          <span className="font-extrabold text-sm tracking-tight text-slate-900 uppercase font-sans">
+          <span className="font-extrabold text-sm tracking-tight text-[#193B64] dark:text-white uppercase font-sans">
             Next Capital
           </span>
-          <span className="text-[10px] text-slate-500 font-medium">
+          <span className="text-[10px] text-[#71869D] dark:text-slate-300 font-medium">
             บมจ. เน็กซ์ แคปปิตอล
           </span>
         </div>

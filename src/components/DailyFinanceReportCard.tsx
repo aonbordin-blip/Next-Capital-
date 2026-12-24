@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronUp,
   RotateCcw,
+  RefreshCw,
   Sparkles,
   BarChart3,
   ExternalLink,
@@ -31,6 +32,15 @@ import {
 } from 'lucide-react';
 import { triggerHaptic } from '../utils/haptics';
 import { DEFAULT_DEALER_LIST, useDealerCatalog } from '../utils/dealerCatalog';
+import { getLocalTodayDateStr, getSavedCases } from '../utils/savedCasesStorage';
+import {
+  aggregateCasesForDate,
+  isNcapFinanceName,
+  mergeDailyCasesIntoReportDealers,
+  normalizeDealerMatchKey,
+  parseFinanceCaseTotal,
+  type DealerCaseTally,
+} from '../utils/dailyCaseSummary';
 import { CardModalOverlay } from './CardModalOverlay';
 import { MarqueeText } from './MarqueeText';
 import { LineReportGroupPushModal } from './LineReportGroupPushModal';
@@ -46,6 +56,7 @@ export interface DealerReport {
   id: string;
   dealerName: string;
   finances: FinanceItem[];
+  autoAdded?: boolean;
 }
 
 export type ReportStyle = 'modern_dots' | 'tree' | 'spaced' | 'boxed' | 'simple_dots';
@@ -181,11 +192,7 @@ export function padEndVisual(str: string, targetVisualLen: number, padChar = '.'
 export function getDealerNumericTotal(dealer: DealerReport): number {
   let sum = 0;
   dealer.finances.forEach((f) => {
-    const val = f.count.trim();
-    const match = val.match(/\d+/);
-    if (match) {
-      sum += parseInt(match[0], 10);
-    }
+    sum += parseFinanceCaseTotal(f.count);
   });
   return sum;
 }
@@ -273,35 +280,85 @@ export function normalizeFinanceName(name: string): string {
 export const COMMON_DEALER_SUGGESTIONS: readonly string[] = DEFAULT_DEALER_LIST;
 
 const STORAGE_KEY = 'ncap_daily_dealer_report_v1';
+const REPORTS_BY_DATE_KEY = 'ncap_daily_dealer_report_by_date_v2';
 
-function createDefaultFinances(): FinanceItem[] {
+function createNcapOnlyFinances(initialCount = '0'): FinanceItem[] {
   return [
-    { id: 'f-1', name: 'NCAP', count: '1A' },
-    { id: 'f-2', name: 'SM', count: '1' },
-    { id: 'f-3', name: 'SL', count: '0' },
-    { id: 'f-4', name: 'CT', count: '1' },
-    { id: 'f-5', name: 'AY', count: '1' },
-    { id: 'f-6', name: 'เสริม', count: '0' },
-    { id: 'f-7', name: 'HW', count: '0' },
+    { id: `f-ncap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: 'NCAP', count: initialCount },
   ];
 }
 
-function createEmptyFinances(): FinanceItem[] {
-  return STANDARD_FINANCES.map((name, idx) => ({
-    id: `f-${Date.now()}-${idx}`,
-    name,
-    count: '0',
-  }));
+function readReportsByDateMap(): Record<string, DealerReport[]> {
+  try {
+    const raw = localStorage.getItem(REPORTS_BY_DATE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, DealerReport[]>;
+    }
+  } catch {
+    // ignore corrupt storage
+  }
+  return {};
 }
 
-function createInitialDealers(): DealerReport[] {
-  return [
-    {
-      id: 'd-1',
-      dealerName: 'ป.ยานยนต์(สนญ.)',
-      finances: createDefaultFinances(),
-    },
-  ];
+function writeReportsByDateMap(map: Record<string, DealerReport[]>): void {
+  try {
+    localStorage.setItem(REPORTS_BY_DATE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function normalizeStoredDealers(rawList: unknown): DealerReport[] {
+  if (!Array.isArray(rawList)) return [];
+  return rawList
+    .filter((item): item is DealerReport => Boolean(item && typeof item === 'object'))
+    .map((dealer, idx) => ({
+      ...dealer,
+      id: typeof dealer.id === 'string' && dealer.id ? dealer.id : `d-${Date.now()}-${idx}`,
+      dealerName: typeof dealer.dealerName === 'string' ? dealer.dealerName : '',
+      finances: Array.isArray(dealer.finances) && dealer.finances.length > 0
+        ? dealer.finances.map((f: FinanceItem, fIdx: number) => ({
+            id: typeof f.id === 'string' && f.id ? f.id : `f-${Date.now()}-${idx}-${fIdx}`,
+            name: normalizeFinanceName(String(f.name || '')),
+            count: typeof f.count === 'string' ? f.count : '0',
+          }))
+        : createNcapOnlyFinances('0'),
+    }));
+}
+
+const DEFAULT_START_DEALER_NAME = 'ป.ยานยนต์ (สนญ.)';
+
+function createDefaultStartDealer(dateStr: string): DealerReport {
+  return {
+    id: `d-default-${dateStr}`,
+    dealerName: DEFAULT_START_DEALER_NAME,
+    finances: createNcapOnlyFinances('0'),
+    autoAdded: true,
+  };
+}
+
+function buildDealersForDate(dateStr: string): {
+  dealers: DealerReport[];
+  tallies: DealerCaseTally[];
+} {
+  const tallies = aggregateCasesForDate(getSavedCases(), dateStr);
+  const byDateMap = readReportsByDateMap();
+  const hasStoredEntry =
+    Object.prototype.hasOwnProperty.call(byDateMap, dateStr) &&
+    Array.isArray(byDateMap[dateStr]);
+
+  // Every new day starts fresh at 0 with default dealer ป.ยานยนต์ (สนญ.) and NCAP only
+  const baseDealers = hasStoredEntry
+    ? normalizeStoredDealers(byDateMap[dateStr])
+    : [createDefaultStartDealer(dateStr)];
+
+  const { dealers: merged } = mergeDailyCasesIntoReportDealers(baseDealers, tallies, {
+    resetMissingAutoDealers: true,
+  });
+
+  return { dealers: merged, tallies };
 }
 
 // Format date string YYYY-MM-DD to Thai short date DD/MM/YY (e.g. 22/10/69)
@@ -382,35 +439,111 @@ export function DailyFinanceReportCard({
   onToggleExpand,
 }: DailyFinanceReportCardProps) {
   const catalogDealers = useDealerCatalog();
-  // Load saved dealers or default (auto-migrating any old full names to clean abbreviations)
+  // Load saved dealers for selected date and auto-merge saved cases for that date
+  const [reportDate, setReportDate] = useState<string>(() => getLocalTodayDateStr());
+  const [loadedDate, setLoadedDate] = useState<string>(() => reportDate);
+  const [casesRevision, setCasesRevision] = useState<number>(0);
+
   const [dealers, setDealers] = useState<DealerReport[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((dealer: DealerReport) => ({
-            ...dealer,
-            finances: Array.isArray(dealer.finances)
-              ? dealer.finances.map((f: FinanceItem) => ({
-                  ...f,
-                  name: normalizeFinanceName(f.name),
-                }))
-              : createDefaultFinances(),
-          }));
-        }
-      }
-    } catch {
-      // fallback
-    }
-    return createInitialDealers();
+    const today = getLocalTodayDateStr();
+    return buildDealersForDate(today).dealers;
   });
 
-  // Report Date (default to today YYYY-MM-DD)
-  const [reportDate, setReportDate] = useState<string>(() => {
-    const today = new Date();
-    return today.toISOString().split('T')[0];
-  });
+  const [syncFeedbackMsg, setSyncFeedbackMsg] = useState('');
+
+  // Atomically switch date so dealers from the previous date are never saved under the new date
+  const handleReportDateChange = (nextDate: string) => {
+    if (!nextDate) return;
+    if (nextDate === reportDate) return;
+    const { dealers: nextDealers } = buildDealersForDate(nextDate);
+    setReportDate(nextDate);
+    setLoadedDate(nextDate);
+    setDealers(nextDealers);
+  };
+
+  // Live tallies derived from saved cases for the selected date (used for legend & badges)
+  const dayCaseTallies = useMemo(
+    () => aggregateCasesForDate(getSavedCases(), reportDate),
+    [reportDate, casesRevision]
+  );
+
+  const tallyByDealerKey = useMemo(() => {
+    const map = new Map<string, DealerCaseTally>();
+    dayCaseTallies.forEach((t) => map.set(t.dealerKey, t));
+    return map;
+  }, [dayCaseTallies]);
+
+  const dayTotals = useMemo(
+    () =>
+      dayCaseTallies.reduce(
+        (acc, t) => ({
+          approved: acc.approved + t.approved,
+          pending: acc.pending + t.pending,
+          rejected: acc.rejected + t.rejected,
+          total: acc.total + t.total,
+        }),
+        { approved: 0, pending: 0, rejected: 0, total: 0 }
+      ),
+    [dayCaseTallies]
+  );
+
+  // Track last known local "today" so leaving the app open overnight rolls cleanly into the new day
+  const lastKnownTodayRef = React.useRef<string>(reportDate);
+
+  // Listen to real-time case saves/edits/status changes/deletes, cross-tab updates, and midnight rollover
+  useEffect(() => {
+    const bumpCases = () => setCasesRevision((v) => v + 1);
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'ncap_saved_cases_v1') {
+        bumpCases();
+      }
+    };
+    const checkDateRollover = () => {
+      const currentToday = getLocalTodayDateStr();
+      const prevToday = lastKnownTodayRef.current;
+      if (currentToday !== prevToday) {
+        lastKnownTodayRef.current = currentToday;
+        setReportDate((prevDate) => {
+          if (prevDate === prevToday) {
+            const { dealers: nextDealers } = buildDealersForDate(currentToday);
+            setLoadedDate(currentToday);
+            setDealers(nextDealers);
+            return currentToday;
+          }
+          return prevDate;
+        });
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkDateRollover();
+        bumpCases();
+      }
+    };
+    window.addEventListener('ncap-cases-synced', bumpCases);
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('focus', checkDateRollover);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('ncap-cases-synced', bumpCases);
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('focus', checkDateRollover);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  // Sync dealers whenever saved cases change for the currently loaded date
+  useEffect(() => {
+    if (loadedDate !== reportDate) return;
+    setDealers((prev) => {
+      const { dealers: merged, changed } = mergeDailyCasesIntoReportDealers(
+        prev,
+        dayCaseTallies,
+        { resetMissingAutoDealers: true }
+      );
+      return changed ? merged : prev;
+    });
+  }, [loadedDate, reportDate, dayCaseTallies]);
 
   // Format options state with localStorage persistence
   const [formatOptions, setFormatOptions] = useState<ReportFormatOptions>(() => {
@@ -443,23 +576,27 @@ export function DailyFinanceReportCard({
   // Quick Finance Picker modal state for a specific dealer
   const [addingFinanceToDealerId, setAddingFinanceToDealerId] = useState<string | null>(null);
   const [customFinanceName, setCustomFinanceName] = useState('');
-  const [pendingConfirmAction, setPendingConfirmAction] = useState<'reset' | 'restore' | null>(null);
+  const [pendingConfirmAction, setPendingConfirmAction] = useState<'reset' | null>(null);
 
-  // Save to localStorage when dealers change
+  // Persist current date's dealers whenever changed
   useEffect(() => {
+    if (loadedDate !== reportDate) return;
+    const map = readReportsByDateMap();
+    map[reportDate] = dealers;
+    writeReportsByDateMap(map);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(dealers));
     } catch {
       // ignore
     }
-  }, [dealers]);
+  }, [dealers, reportDate, loadedDate]);
 
   // Formatted Thai Date: short format DD/MM/YY (e.g. 22/10/69) to prevent line wrapping in LINE chat
   const thaiFormattedDate = useMemo(() => {
     return formatThaiShortDate(reportDate);
   }, [reportDate]);
 
-  // Total cases summary calculation across all dealers
+  // Total cases summary calculation across all dealers (supports multi-status strings like "2A 1P")
   const summary = useMemo(() => {
     let totalNumericCases = 0;
     const financeCountsMap: Record<string, string[]> = {};
@@ -468,11 +605,7 @@ export function DailyFinanceReportCard({
       d.finances.forEach((f) => {
         const val = f.count.trim();
         if (val) {
-          // Extract numeric part if present (e.g., "1A" -> 1, "2" -> 2, "0" -> 0)
-          const match = val.match(/\d+/);
-          if (match) {
-            totalNumericCases += parseInt(match[0], 10);
-          }
+          totalNumericCases += parseFinanceCaseTotal(val);
           if (!financeCountsMap[f.name]) {
             financeCountsMap[f.name] = [];
           }
@@ -708,13 +841,13 @@ export function DailyFinanceReportCard({
     }
   };
 
-  // Add a new dealer
+  // Add a new dealer (starts with ONLY NCAP — user adds competitors manually)
   const handleAddDealer = (namePreset?: string) => {
     triggerHaptic('selection');
     const newDealer: DealerReport = {
       id: `d-${Date.now()}`,
       dealerName: namePreset || `ดีลเลอร์ใหม่ ${dealers.length + 1}`,
-      finances: createEmptyFinances(),
+      finances: createNcapOnlyFinances('0'),
     };
     setDealers((prev) => [...prev, newDealer]);
   };
@@ -722,17 +855,6 @@ export function DailyFinanceReportCard({
   // Remove a dealer
   const handleRemoveDealer = (dealerId: string) => {
     triggerHaptic('warning');
-    if (dealers.length <= 1) {
-      // Don't remove last dealer, reset instead
-      setDealers([
-        {
-          id: `d-${Date.now()}`,
-          dealerName: 'ป.ยานยนต์(สนญ.)',
-          finances: createEmptyFinances(),
-        },
-      ]);
-      return;
-    }
     setDealers((prev) => prev.filter((d) => d.id !== dealerId));
   };
 
@@ -834,16 +956,24 @@ export function DailyFinanceReportCard({
     setPendingConfirmAction(null);
   };
 
-  // Restore default template (from user's original request)
-  const handleRestoreDefaultTemplate = () => {
-    triggerHaptic('warning');
-    setPendingConfirmAction('restore');
-  };
-
-  const executeRestoreDefaultTemplate = () => {
+  // Force re-sync NCAP rows & missing dealers from saved cases for the selected date
+  const handleSyncFromSavedCases = () => {
     triggerHaptic('success');
-    setDealers(createInitialDealers());
-    setPendingConfirmAction(null);
+    const latestTallies = aggregateCasesForDate(getSavedCases(), reportDate);
+    setCasesRevision((v) => v + 1);
+    setDealers((prev) => {
+      const { dealers: merged } = mergeDailyCasesIntoReportDealers(prev, latestTallies, {
+        resetMissingAutoDealers: true,
+      });
+      return merged;
+    });
+    const totalFound = latestTallies.reduce((acc, t) => acc + t.total, 0);
+    setSyncFeedbackMsg(
+      totalFound > 0
+        ? `✓ ซิงค์ยอดวันที่ ${thaiFormattedDate} แล้ว (${latestTallies.length} สาขา · ${totalFound} เคส)`
+        : `ไม่พบเคสที่บันทึกในวันที่ ${thaiFormattedDate}`
+    );
+    window.setTimeout(() => setSyncFeedbackMsg(''), 3200);
   };
 
   return (
@@ -956,7 +1086,7 @@ export function DailyFinanceReportCard({
                 <input
                   type="date"
                   value={reportDate}
-                  onChange={(e) => setReportDate(e.target.value)}
+                  onChange={(e) => handleReportDateChange(e.target.value)}
                   className="text-xs font-semibold text-violet-950 dark:text-violet-200 bg-transparent outline-none cursor-pointer dark:[color-scheme:dark]"
                 />
                 <span className="text-[10px] text-violet-700 dark:text-violet-300 font-bold bg-violet-50 dark:bg-violet-950/80 px-1.5 py-0.5 rounded border border-violet-200/60 dark:border-violet-800/60 whitespace-nowrap">
@@ -1012,61 +1142,155 @@ export function DailyFinanceReportCard({
             </div>
           </div>
 
+          {/* Clean Mobile-First Live Auto-Sync Summary & A/P/R Grid */}
+          <div className="p-3 rounded-2xl bg-white dark:bg-slate-900/90 border border-sky-200/85 dark:border-sky-800/60 shadow-2xs space-y-2.5">
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="w-6 h-6 rounded-lg bg-gradient-to-br from-[#0875D1] to-[#52D9AE] text-white flex items-center justify-center shrink-0">
+                  <Sparkles className="w-3.5 h-3.5" />
+                </span>
+                <div className="min-w-0 leading-tight">
+                  <div className="text-[11.5px] sm:text-xs font-extrabold text-[#193B64] dark:text-sky-100 truncate">
+                    เคส NCAP วันนี้
+                  </div>
+                  <div className="text-[9.5px] font-semibold text-[#71869D] dark:text-slate-400 tabular-nums">
+                    รวมทั้งหมด {dayTotals.total} เคส
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleSyncFromSavedCases}
+                className="text-[10.5px] font-bold text-sky-700 dark:text-sky-300 hover:text-white bg-sky-50 dark:bg-slate-800 hover:bg-sky-600 dark:hover:bg-sky-600 px-2.5 py-1.5 rounded-xl border border-sky-200/90 dark:border-sky-700 transition-colors cursor-pointer flex items-center gap-1 shrink-0 whitespace-nowrap active:scale-95"
+                title="ดึงยอดเคสที่บันทึกในวันนี้มาอัปเดตอัตโนมัติ (เฉพาะแถว NCAP)"
+              >
+                <RefreshCw className="w-3 h-3 shrink-0" />
+                <span>ซิงค์จากเคส</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              <div className="rounded-xl bg-emerald-50/90 dark:bg-emerald-950/55 border border-emerald-200/80 dark:border-emerald-800/70 px-2 py-1.5 text-center">
+                <div className="text-sm font-black text-emerald-700 dark:text-emerald-300 leading-none tabular-nums">
+                  {dayTotals.approved}
+                </div>
+                <div className="text-[9.5px] font-bold text-emerald-800/90 dark:text-emerald-300/90 mt-1 truncate">
+                  A · อนุมัติ
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/55 border border-amber-200/80 dark:border-amber-800/70 px-2 py-1.5 text-center">
+                <div className="text-sm font-black text-amber-700 dark:text-amber-300 leading-none tabular-nums">
+                  {dayTotals.pending}
+                </div>
+                <div className="text-[9.5px] font-bold text-amber-800/90 dark:text-amber-300/90 mt-1 truncate">
+                  P · รอผล
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-rose-50/90 dark:bg-rose-950/55 border border-rose-200/80 dark:border-rose-800/70 px-2 py-1.5 text-center">
+                <div className="text-sm font-black text-rose-700 dark:text-rose-300 leading-none tabular-nums">
+                  {dayTotals.rejected}
+                </div>
+                <div className="text-[9.5px] font-bold text-rose-800/90 dark:text-rose-300/90 mt-1 truncate">
+                  R · ไม่ผ่าน/ยกเลิก
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {syncFeedbackMsg && (
+            <div className="px-3 py-2 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800/70 text-sky-800 dark:text-sky-200 text-[11px] font-bold">
+              {syncFeedbackMsg}
+            </div>
+          )}
+
           {/* List of Dealers Cards */}
           <div className="space-y-3.5">
+            {dealers.length === 0 && (
+              <div className="glass-panel-white p-6 rounded-2xl border border-dashed border-sky-300/80 dark:border-sky-700/70 text-center space-y-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-sky-100 dark:bg-sky-950/80 text-sky-600 dark:text-sky-400 flex items-center justify-center mx-auto">
+                  <Building2 className="w-5 h-5" />
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100">
+                    ยังไม่มีดีลเลอร์ในวันที่ {thaiFormattedDate}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    กดเริ่มดีลเลอร์เริ่มต้น ป.ยานยนต์ (สนญ.) หรือบันทึกเคสใหม่เพื่อให้ระบบเพิ่มให้อัตโนมัติ
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleAddDealer(DEFAULT_START_DEALER_NAME)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#0875D1] to-[#168FE8] text-white text-xs font-bold shadow-xs cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>เพิ่ม {DEFAULT_START_DEALER_NAME} (NCAP)</span>
+                </button>
+              </div>
+            )}
+
             {dealers.map((dealer, dIdx) => {
-              // Calculate dealer subtotal
-              let dealerSubtotal = 0;
-              dealer.finances.forEach((f) => {
-                const match = f.count.trim().match(/\d+/);
-                if (match) dealerSubtotal += parseInt(match[0], 10);
-              });
+              const dealerSubtotal = getDealerNumericTotal(dealer);
+              const matchedTally = tallyByDealerKey.get(normalizeDealerMatchKey(dealer.dealerName));
 
               return (
                 <div
                   key={dealer.id}
                   className="glass-panel-white p-3.5 sm:p-4 rounded-2xl elevated-data-box border border-violet-100/90 dark:border-violet-800/60 shadow-2xs space-y-3"
                 >
-                  {/* Dealer Header */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <div className="w-6 h-6 rounded-lg bg-violet-100 dark:bg-violet-950/80 text-violet-700 dark:text-violet-300 flex items-center justify-center text-xs font-bold shrink-0">
-                        {dIdx + 1}
-                      </div>
-                      <div className="flex-1 min-w-[180px]">
+                  {/* Dealer Header (Zero Overlap on Narrow Mobile Screens) */}
+                  <div className="pb-2.5 border-b border-slate-100 dark:border-slate-800 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <div className="w-6 h-6 rounded-lg bg-violet-100 dark:bg-violet-950/80 text-violet-700 dark:text-violet-300 flex items-center justify-center text-xs font-bold shrink-0">
+                          {dIdx + 1}
+                        </div>
                         <input
                           type="text"
                           value={dealer.dealerName}
                           onChange={(e) => handleUpdateDealerName(dealer.id, e.target.value)}
-                          placeholder="ชื่อ Dealer (เช่น ป.ยานยนต์(สนญ.))"
-                          className="w-full text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 bg-transparent border-b border-transparent hover:border-violet-300 dark:hover:border-violet-600 focus:border-violet-500 outline-none px-1 py-0.5 transition-colors"
+                          placeholder="ชื่อ Dealer (เช่น ป.ยานยนต์ (สนญ.))"
+                          className="w-full min-w-0 flex-1 text-[13px] sm:text-sm font-bold text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 bg-transparent border-b border-transparent hover:border-violet-300 dark:hover:border-violet-600 focus:border-violet-500 outline-none px-1 py-0.5 transition-colors truncate"
                         />
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70">
-                        รวม {dealerSubtotal} เคส
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleDuplicateDealer(dealer)}
-                        className="p-1 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition-colors"
-                        title="คัดลอกเป็นดีลเลอร์ใหม่"
-                      >
-                        <Layers className="w-3.5 h-3.5" />
-                      </button>
-                      {dealers.length > 1 && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70 whitespace-nowrap shrink-0 tabular-nums">
+                          รวม {dealerSubtotal} เคส
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDuplicateDealer(dealer)}
+                          className="p-1 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition-colors cursor-pointer shrink-0"
+                          title="คัดลอกเป็นดีลเลอร์ใหม่"
+                        >
+                          <Layers className="w-3.5 h-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleRemoveDealer(dealer.id)}
-                          className="p-1 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors"
+                          className="p-1 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer shrink-0"
                           title="ลบดีลเลอร์นี้"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
-                      )}
+                      </div>
                     </div>
+
+                    {matchedTally && (
+                      <div className="pl-8 flex items-center gap-1.5 flex-wrap">
+                        <span className="inline-flex items-center gap-1 text-[9.5px] font-bold px-1.5 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/80 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800/70 whitespace-nowrap">
+                          <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
+                          <span>ลิงก์เคสจริง</span>
+                        </span>
+                        <span className="text-[9.5px] font-semibold text-[#71869D] dark:text-slate-400 tabular-nums">
+                          A:{matchedTally.approved} · P:{matchedTally.pending} · R:{matchedTally.rejected}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Dealer Suggestions Quick Pills */}
@@ -1111,10 +1335,8 @@ export function DailyFinanceReportCard({
 
                   {/* Finances Table / Rows inside this Dealer */}
                   <div className="space-y-1.5">
-                    {dealer.finances.map((f, fIdx) => {
-                      const isNextCapital =
-                        f.name.toLowerCase().includes('next') ||
-                        f.name.toLowerCase().includes('ncap');
+                    {dealer.finances.map((f) => {
+                      const isNextCapital = isNcapFinanceName(f.name);
 
                       return (
                         <div
@@ -1180,9 +1402,9 @@ export function DailyFinanceReportCard({
                             />
                           </div>
 
-                          {/* Quick shortcuts for fast mobile input: 0, 1, 1A, 2 */}
+                          {/* Quick shortcuts for fast input: 0, 1A, 2A, 1P, 1R */}
                           <div className="hidden sm:flex items-center gap-1">
-                            {['0', '1', '1A', '2'].map((val) => (
+                            {['0', '1A', '2A', '1P', '1R'].map((val) => (
                               <button
                                 key={val}
                                 type="button"
@@ -1190,7 +1412,7 @@ export function DailyFinanceReportCard({
                                   triggerHaptic('light');
                                   handleUpdateFinanceCount(dealer.id, f.id, val);
                                 }}
-                                className={`text-[9.5px] px-1.5 py-0.5 rounded border transition-colors ${
+                                className={`text-[9.5px] px-1.5 py-0.5 rounded border transition-colors cursor-pointer ${
                                   f.count === val
                                     ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
                                     : 'bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
@@ -1298,9 +1520,9 @@ export function DailyFinanceReportCard({
                         <span>เพิ่มไฟแนนซ์ในดีลเลอร์นี้</span>
                       </button>
 
-                      {/* Mobile quick shortcut buttons for all finances */}
+                      {/* Mobile hint for status notation */}
                       <div className="flex sm:hidden items-center gap-1 text-[9px] text-slate-400 dark:text-slate-500">
-                        <span>แตะช่องเพื่อพิมพ์ 0 หรือ 1A</span>
+                        <span>พิมพ์ เช่น 1A, 2A, 1P, 1R</span>
                       </div>
                     </div>
                   )}
@@ -1309,7 +1531,7 @@ export function DailyFinanceReportCard({
             })}
           </div>
 
-          {/* Action Row: + เพิ่ม Dealer & Template Defaults */}
+          {/* Action Row: + เพิ่ม Dealer & Re-sync */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <button
               type="button"
@@ -1317,37 +1539,18 @@ export function DailyFinanceReportCard({
               className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white text-xs font-bold shadow-xs shadow-violet-500/30 transition-all flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>เพิ่ม Dealer ใหม่ (+ เพิ่มดีลเลอร์)</span>
+              <span>เพิ่ม Dealer ใหม่ (แสดงเฉพาะ NCAP)</span>
             </button>
 
-            {pendingConfirmAction === 'restore' ? (
-              <div className="inline-flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 px-2.5 py-1 rounded-xl">
-                <span className="text-[10.5px] font-bold text-amber-900 dark:text-amber-200">กู้คืนตัวอย่าง ป.ยานยนต์?</span>
-                <button
-                  type="button"
-                  onClick={executeRestoreDefaultTemplate}
-                  className="px-2 py-0.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold cursor-pointer"
-                >
-                  ยืนยันกู้คืน
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPendingConfirmAction(null)}
-                  className="px-2 py-0.5 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-[10px] font-semibold cursor-pointer"
-                >
-                  ยกเลิก
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={handleRestoreDefaultTemplate}
-                className="text-[10.5px] text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                title="รีเซ็ตกลับเป็นตัวอย่าง ป.ยานยนต์ เริ่มต้น"
-              >
-                กู้คืนตัวอย่าง ป.ยานยนต์
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleSyncFromSavedCases}
+              className="text-[10.5px] font-semibold text-sky-700 dark:text-sky-300 hover:text-sky-900 dark:hover:text-sky-100 px-2.5 py-1.5 rounded-lg border border-sky-200 dark:border-sky-800/70 bg-sky-50/70 dark:bg-sky-950/50 hover:bg-sky-100 dark:hover:bg-sky-900/60 transition-colors cursor-pointer flex items-center gap-1"
+              title="ดึงยอดเคสที่บันทึกในวันนี้มาซิงค์เข้าแถว NCAP และเพิ่มสาขาที่ยังขาดให้อัตโนมัติ"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>อัปเดตยอดจากเคสวันที่ {thaiFormattedDate}</span>
+            </button>
           </div>
 
           {/* Live Preview Box with Alignment Controls (ปรับสีสว่างเหมือนกล่องขออนุมัติเคส DV) */}

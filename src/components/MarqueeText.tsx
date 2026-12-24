@@ -18,6 +18,11 @@ interface MarqueeTextProps {
  * (would otherwise wrap or truncate with ...), smoothly scrolls right-to-left
  * in a seamless continuous loop.
  */
+const IS_TOUCH_OR_COARSE =
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(hover: none), (pointer: coarse)').matches;
+
 export const MarqueeText: React.FC<MarqueeTextProps> = ({
   children,
   className = '',
@@ -35,6 +40,7 @@ export const MarqueeText: React.FC<MarqueeTextProps> = ({
   const [durationSec, setDurationSec] = useState(10);
 
   const checkOverflow = () => {
+    if (IS_TOUCH_OR_COARSE) return;
     const container = containerRef.current;
     const measure = measureRef.current;
     if (!container || !measure) return;
@@ -57,6 +63,7 @@ export const MarqueeText: React.FC<MarqueeTextProps> = ({
   };
 
   useEffect(() => {
+    if (IS_TOUCH_OR_COARSE) return;
     const container = containerRef.current;
     const measure = measureRef.current;
     if (!container || !measure) return;
@@ -78,9 +85,22 @@ export const MarqueeText: React.FC<MarqueeTextProps> = ({
   }, []);
 
   useEffect(() => {
+    if (IS_TOUCH_OR_COARSE) return;
     const rafId = requestAnimationFrame(checkOverflow);
     return () => cancelAnimationFrame(rafId);
   }, [children, speedPxPerSec]);
+
+  if (IS_TOUCH_OR_COARSE) {
+    return (
+      <span
+        className={`min-w-0 max-w-full truncate ${
+          fitContent ? 'inline-block align-bottom' : 'block w-full'
+        } ${className}`}
+      >
+        {children}
+      </span>
+    );
+  }
 
   return (
     <span

@@ -88,7 +88,6 @@ export const ThaiIdCustomerCard: React.FC<ThaiIdCustomerCardProps> = React.memo(
     const uid = useId().replace(/:/g, '');
     const chipGradId = `chip-${uid}`;
     const holoGradId = `holo-${uid}`;
-    const guillocheId = `guilloche-${uid}`;
 
     const custName = getCustomerDisplayName(record);
     const validPhoto = sanitizeCustomerPhotoDataUrl(record.customerPhotoUrl);
@@ -212,35 +211,11 @@ export const ThaiIdCustomerCard: React.FC<ThaiIdCustomerCardProps> = React.memo(
         {/* Top Status Metallic Ribbon */}
         <div className={`h-[3.5px] w-full bg-gradient-to-r ${topRibbonClass}`} />
 
-        {/* Subtle Guilloche Thai ID Security Wave Pattern (Static SVG - Zero Repaint) */}
-        <svg
+        {/* Subtle Guilloche Thai ID Security Wave Texture (Pure CSS - Zero SVG Pattern Repaint) */}
+        <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.055] dark:opacity-[0.075] text-sky-700 dark:text-sky-300"
-        >
-          <defs>
-            <pattern
-              id={guillocheId}
-              width="72"
-              height="36"
-              patternUnits="userSpaceOnUse"
-            >
-              <path
-                d="M0 18 Q 18 4, 36 18 T 72 18"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="0.9"
-              />
-              <path
-                d="M0 28 Q 18 14, 36 28 T 72 28"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="0.6"
-                strokeDasharray="2 2"
-              />
-            </pattern>
-          </defs>
-          <rect width="100%" height="100%" fill={`url(#${guillocheId})`} />
-        </svg>
+          className="thai-id-guilloche-bg pointer-events-none absolute inset-0 opacity-75 dark:opacity-55"
+        />
 
         {/* Interactive Hover Specular Sweep */}
         <div aria-hidden="true" className="thai-id-card-sheen" />
@@ -253,7 +228,7 @@ export const ThaiIdCustomerCard: React.FC<ThaiIdCustomerCardProps> = React.memo(
               aria-hidden="true"
               className="relative w-5 h-5 rounded-full flex items-center justify-center shrink-0 overflow-hidden shadow-2xs ring-1 ring-sky-300/60 dark:ring-sky-500/40"
             >
-              <svg viewBox="0 0 24 24" className="w-5 h-5 animate-id-holo-spin">
+              <svg viewBox="0 0 24 24" className="w-5 h-5">
                 <defs>
                   <linearGradient id={holoGradId} x1="0%" y1="0%" x2="100%" y2="100%">
                     <stop offset="0%" stopColor="#0284c7" />
@@ -372,7 +347,6 @@ export const ThaiIdCustomerCard: React.FC<ThaiIdCustomerCardProps> = React.memo(
                       fill="none"
                     />
                   </svg>
-                  <span className="pointer-events-none absolute inset-y-0 left-0 w-3 bg-gradient-to-r from-transparent via-white/75 to-transparent animate-id-chip-glint" />
                 </div>
 
                 <div className="min-w-0 flex-1">

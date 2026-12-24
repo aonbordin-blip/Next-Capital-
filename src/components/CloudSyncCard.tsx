@@ -113,14 +113,14 @@ export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
   if (!user) {
     if (compact) {
       return (
-        <div className="rounded-2xl bg-gradient-to-r from-sky-50 via-indigo-50/70 to-cyan-50/80 dark:from-sky-950/75 dark:via-indigo-950/65 dark:to-slate-900/90 border border-sky-200/90 dark:border-sky-800/70 px-3 py-2 space-y-1.5 shadow-2xs">
+        <div className="rounded-2xl bg-gradient-to-r from-[#EAF8FF] via-white/95 to-[#DDF9F0] dark:from-sky-950/75 dark:via-slate-900/90 dark:to-teal-950/65 border border-white/95 dark:border-sky-400/25 px-3 py-2 space-y-1.5 shadow-sm shadow-[#0875D1]/10">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-7 h-7 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
+              <div className="w-7.5 h-7.5 rounded-xl bg-gradient-to-br from-[#0875D1] to-[#52D9AE] text-white flex items-center justify-center shrink-0 shadow-xs">
                 <Cloud className="w-4 h-4" />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="text-[11.5px] font-extrabold text-sky-950 dark:text-sky-100">
+                <div className="text-[11.5px] font-extrabold text-[#193B64] dark:text-sky-100">
                   <MarqueeText>ซิงค์เคสขึ้น Cloud อัตโนมัติ</MarqueeText>
                 </div>
                 <div className="text-[10px] text-slate-600 dark:text-slate-300">
@@ -152,9 +152,9 @@ export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
     }
 
     return (
-      <div className="rounded-2xl bg-gradient-to-br from-white/95 via-sky-50/85 to-indigo-50/70 dark:from-slate-900/90 dark:via-sky-950/70 dark:to-indigo-950/65 border border-sky-200/90 dark:border-sky-800/70 p-3.5 sm:p-4 shadow-sm space-y-2.5">
+      <div className="rounded-2xl bg-gradient-to-br from-white/96 via-[#EAF8FF]/90 to-[#DDF9F0]/80 dark:from-[#0D1C33]/95 dark:via-sky-950/70 dark:to-teal-950/60 border border-white/95 dark:border-sky-400/25 p-3.5 sm:p-4 shadow-sm shadow-[#0875D1]/10 space-y-2.5">
         <div className="flex items-start gap-2.5">
-          <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+          <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-[#0875D1] via-[#168FE8] to-[#52D9AE] text-white flex items-center justify-center shrink-0 shadow-xs">
             <Cloud className="w-5 h-5" />
           </div>
           <div className="min-w-0 flex-1">

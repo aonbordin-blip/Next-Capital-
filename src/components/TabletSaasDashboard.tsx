@@ -1218,14 +1218,14 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
               {/* Top Row: Icon + Primary Stat + Glowing Ring */}
               <div className="relative flex items-start justify-between gap-2">
                 <div className="min-w-0 space-y-1.5">
-                  <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white flex items-center justify-center shadow-sm shadow-indigo-500/25 ring-1 ring-white/50 dark:ring-white/15 group-hover:scale-105 transition-transform duration-200">
+                  <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#0875D1] via-[#168FE8] to-[#52D9AE] text-white flex items-center justify-center shadow-sm shadow-[#168FE8]/25 ring-1 ring-white/60 dark:ring-white/15 group-hover:scale-105 transition-transform duration-200">
                     <FolderArchive className="w-4 h-4" />
                   </span>
                   <div>
-                    <div className="text-xl font-black text-slate-900 dark:text-white tabular-nums leading-tight">
+                    <div className="text-xl font-black text-[#193B64] dark:text-white tabular-nums leading-tight">
                       {stats.totalCases}
                     </div>
-                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
+                    <div className="text-[11px] font-semibold text-[#71869D] dark:text-slate-400 mt-0.5">
                       <MarqueeText>เคสทั้งหมด · อนุมัติ {stats.approvedTotalCount}</MarqueeText>
                     </div>
                   </div>
@@ -1259,16 +1259,16 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                   <svg viewBox="0 0 180 54" className="w-full h-full overflow-visible">
                     <defs>
                       <linearGradient id="tsdCasesFillGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#38bdf8" />
-                        <stop offset="52%" stopColor="#5b5be6" />
-                        <stop offset="100%" stopColor="#4338ca" />
+                        <stop offset="0%" stopColor="#53C9F2" />
+                        <stop offset="52%" stopColor="#168FE8" />
+                        <stop offset="100%" stopColor="#0875D1" />
                       </linearGradient>
                       <linearGradient id="tsdCasesShellGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#93c5fd" stopOpacity="0.34" />
-                        <stop offset="100%" stopColor="#6366f1" stopOpacity="0.1" />
+                        <stop offset="0%" stopColor="#53C9F2" stopOpacity="0.34" />
+                        <stop offset="100%" stopColor="#52D9AE" stopOpacity="0.08" />
                       </linearGradient>
                       <filter id="tsdCasesGlow" x="-25%" y="-25%" width="150%" height="150%">
-                        <feDropShadow dx="0" dy="2" stdDeviation="2" floodColor="#4f46e5" floodOpacity="0.34" />
+                        <feDropShadow dx="0" dy="2" stdDeviation="2" floodColor="#168FE8" floodOpacity="0.34" />
                       </filter>
                     </defs>
 
@@ -1492,9 +1492,9 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                         <stop offset="100%" stopColor="#0d9488" stopOpacity="0.02" />
                       </linearGradient>
                       <linearGradient id="tsdDeliveredStrokeGrad" x1="0" y1="0" x2="1" y2="0">
-                        <stop offset="0%" stopColor="#34d399" />
-                        <stop offset="50%" stopColor="#10b981" />
-                        <stop offset="100%" stopColor="#06b6d4" />
+                        <stop offset="0%" stopColor="#52D9AE" />
+                        <stop offset="50%" stopColor="#28BDE6" />
+                        <stop offset="100%" stopColor="#168FE8" />
                       </linearGradient>
                       <filter id="tsdDeliveredGlow" x="-20%" y="-25%" width="140%" height="160%">
                         <feDropShadow dx="0" dy="2.5" stdDeviation="2.2" floodColor="#059669" floodOpacity="0.36" />
@@ -3176,7 +3176,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
         {/* Header Row */}
         <div className="relative flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 via-teal-500 to-emerald-500 text-white flex items-center justify-center shadow-sm shadow-sky-500/25 ring-1 ring-white/60 dark:ring-white/15 shrink-0">
+            <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#0875D1] via-[#168FE8] to-[#52D9AE] text-white flex items-center justify-center shadow-sm shadow-[#168FE8]/25 ring-1 ring-white/60 dark:ring-white/15 shrink-0">
               <Building2 className="w-4 h-4" />
             </span>
             <div className="min-w-0 flex-1">

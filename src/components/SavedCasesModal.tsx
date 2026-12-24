@@ -1247,12 +1247,12 @@ export const SavedCasesModal: React.FC<Props> = ({
         {/* Top Specular Accent Sheen */}
         <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-sky-400 via-cyan-400 to-indigo-600 opacity-95 z-30 pointer-events-none" />
 
-        {/* Ambient GPU-Composited Aura Layer (Tablet Fullscreen Workspace Only) */}
+        {/* Lightweight Static Ambient Gradient Tint (Tablet Fullscreen Workspace Only) */}
         {isTabletFullScreen && (
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden z-0">
-            <div className="absolute -top-24 -right-20 w-80 h-80 rounded-full bg-gradient-to-br from-sky-300/25 via-cyan-300/15 to-transparent dark:from-sky-500/15 dark:via-cyan-500/8 blur-3xl animate-tablet-aurora" />
-            <div className="absolute -bottom-28 -left-24 w-96 h-96 rounded-full bg-gradient-to-tr from-indigo-300/20 via-sky-200/12 to-transparent dark:from-indigo-600/14 dark:via-sky-500/8 blur-3xl animate-case-ambient-float" />
-          </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 overflow-hidden z-0 bg-[radial-gradient(ellipse_at_top_right,rgba(56,189,248,0.14),transparent_50%),radial-gradient(ellipse_at_bottom_left,rgba(99,102,241,0.1),transparent_55%)] dark:bg-[radial-gradient(ellipse_at_top_right,rgba(14,165,233,0.1),transparent_50%),radial-gradient(ellipse_at_bottom_left,rgba(79,70,229,0.08),transparent_55%)]"
+          />
         )}
 
         {/* =========================================================================
@@ -1263,7 +1263,7 @@ export const SavedCasesModal: React.FC<Props> = ({
         <div
           className={
             isTabletFullScreen
-              ? 'saas-topbar-surface backdrop-blur-md px-4 sm:px-6 lg:px-8 py-3 border-b border-slate-200/80 dark:border-slate-800 shrink-0'
+              ? 'saas-topbar-surface px-4 sm:px-6 lg:px-8 py-3 border-b border-slate-200/80 dark:border-slate-800 shrink-0'
               : 'p-3.5 sm:p-5 pb-3 border-b border-sky-100 dark:border-slate-800 bg-gradient-to-b from-sky-50/80 dark:from-slate-800/80 to-transparent shrink-0'
           }
         >
@@ -1353,7 +1353,7 @@ export const SavedCasesModal: React.FC<Props> = ({
         <div
           className={
             isTabletFullScreen
-              ? 'px-4 sm:px-6 lg:px-8 py-2.5 bg-white/65 dark:bg-slate-900/55 backdrop-blur-md border-b border-slate-200/70 dark:border-slate-800 shrink-0'
+              ? 'px-4 sm:px-6 lg:px-8 py-2.5 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200/70 dark:border-slate-800 shrink-0'
               : 'p-2.5 sm:p-4 pb-2.5 space-y-2 bg-slate-50/70 dark:bg-slate-800/40 border-b border-slate-200/60 dark:border-slate-800 shrink-0'
           }
         >
@@ -1496,7 +1496,7 @@ export const SavedCasesModal: React.FC<Props> = ({
 
         {/* Toast Feedback */}
         {toastMessage && (
-          <div className="absolute top-16 inset-x-4 mx-auto max-w-sm z-40 p-2.5 rounded-xl bg-slate-900/90 text-white text-xs font-semibold text-center shadow-xl backdrop-blur-md animate-fade-in flex items-center justify-center gap-2">
+          <div className="absolute top-16 inset-x-4 mx-auto max-w-sm z-40 p-2.5 rounded-xl bg-slate-900/95 text-white text-xs font-semibold text-center shadow-xl animate-fade-in flex items-center justify-center gap-2">
             <Check className="w-4 h-4 text-emerald-400" />
             <span>{toastMessage}</span>
           </div>
@@ -2458,7 +2458,7 @@ export const SavedCasesModal: React.FC<Props> = ({
                             }
                             className={`p-3 sm:p-3.5 transition-all duration-200 cursor-pointer group active:scale-[0.99] space-y-1.5 ${
                               isTabletFullScreen
-                                ? `animate-tablet-case-card case-detail-surface rounded-2xl hover:-translate-y-0.5 hover:border-sky-300/80 dark:hover:border-sky-500/60 ${
+                                ? `case-detail-surface rounded-2xl hover:border-sky-300/80 dark:hover:border-sky-500/60 ${
                                     isCurrentEditing ? 'ring-2 ring-amber-400/75 dark:ring-amber-500/60' : ''
                                   }`
                                 : `hover:bg-sky-50/60 dark:hover:bg-sky-950/40 active:bg-sky-100/60 dark:active:bg-sky-900/50 ${
@@ -2711,8 +2711,7 @@ export const SavedCasesModal: React.FC<Props> = ({
                           return (
                             <div
                               key={record.id}
-                              className="animate-tablet-case-card min-w-0"
-                              style={{ '--card-stagger': `${Math.min(cardIdx, 11) * 28}ms` } as React.CSSProperties}
+                              className="min-w-0"
                             >
                               {cardEl}
                             </div>
@@ -2737,7 +2736,7 @@ export const SavedCasesModal: React.FC<Props> = ({
         <div
           className={
             isTabletFullScreen
-              ? 'saas-topbar-surface backdrop-blur-md px-4 sm:px-6 lg:px-8 py-2.5 border-t border-slate-200/80 dark:border-slate-800 shrink-0'
+              ? 'saas-topbar-surface px-4 sm:px-6 lg:px-8 py-2.5 border-t border-slate-200/80 dark:border-slate-800 shrink-0'
               : 'p-3 sm:px-5 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200/70 dark:border-slate-800 shrink-0'
           }
         >
@@ -3405,7 +3404,7 @@ export const SavedCasesModal: React.FC<Props> = ({
                 <div className="relative overflow-hidden bg-gradient-to-br from-sky-600 via-sky-700 to-indigo-700 dark:from-sky-900 dark:via-slate-900 dark:to-indigo-950 p-3.5 sm:p-4 text-white">
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute -top-10 -left-10 w-36 h-36 rounded-full bg-cyan-300/20 dark:bg-cyan-400/15 blur-xl animate-case-ambient-float"
+                    className="pointer-events-none absolute -top-10 -left-10 w-36 h-36 rounded-full bg-cyan-300/20 dark:bg-cyan-400/15"
                   />
                   <div
                     aria-hidden="true"
@@ -4357,7 +4356,7 @@ export const SavedCasesModal: React.FC<Props> = ({
             <div
               className={
                 isTabletFullScreen
-                  ? 'saas-topbar-surface backdrop-blur-md px-4 sm:px-6 lg:px-8 py-2.5 border-b border-slate-200/80 dark:border-slate-800 shrink-0'
+                  ? 'saas-topbar-surface px-4 sm:px-6 lg:px-8 py-2.5 border-b border-slate-200/80 dark:border-slate-800 shrink-0'
                   : 'px-3 sm:px-5 py-2.5 border-b border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 shrink-0'
               }
             >
@@ -4458,7 +4457,7 @@ export const SavedCasesModal: React.FC<Props> = ({
             <div
               className={
                 isTabletFullScreen
-                  ? 'saas-topbar-surface backdrop-blur-md px-4 sm:px-6 lg:px-8 py-2.5 border-t border-slate-200/80 dark:border-slate-800 shrink-0'
+                  ? 'saas-topbar-surface px-4 sm:px-6 lg:px-8 py-2.5 border-t border-slate-200/80 dark:border-slate-800 shrink-0'
                   : 'px-3 py-2.5 sm:px-5 bg-white/95 dark:bg-slate-900/95 border-t border-slate-200/80 dark:border-slate-800 shrink-0'
               }
             >
