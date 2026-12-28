@@ -98,6 +98,7 @@ interface UpcomingInstallmentSummaryShape {
 
 export interface TabletSaasDashboardProps {
   isTablet?: boolean;
+  officerName?: string;
   savedCases: SavedCaseRecord[];
   periodCases: SavedCaseRecord[];
   recentCases: SavedCaseRecord[];
@@ -153,6 +154,29 @@ function formatCompactBaht(amount: number): string {
     return `฿${(safe / 1_000).toFixed(0)}K`;
   }
   return formatBaht(safe);
+}
+
+function getThaiGreeting(): string {
+  let hour = new Date().getHours();
+  try {
+    const part = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Bangkok',
+      hour: '2-digit',
+      hour12: false,
+    })
+      .formatToParts(new Date())
+      .find((p) => p.type === 'hour')?.value;
+    if (part !== undefined) {
+      const parsed = Number(part);
+      if (Number.isFinite(parsed)) hour = parsed;
+    }
+  } catch {
+    // keep local hour fallback
+  }
+  if (hour >= 5 && hour < 12) return 'สวัสดีตอนเช้า';
+  if (hour >= 12 && hour < 17) return 'สวัสดีตอนบ่าย';
+  if (hour >= 17 && hour < 21) return 'สวัสดีตอนเย็น';
+  return 'สวัสดี';
 }
 
 function getBangkokYearMonth(tsOrDate?: number | string): string {
@@ -526,32 +550,67 @@ const StatBarTooltip: React.FC<{
   const deliveryPct = item.total > 0 ? Math.round((item.delivered / item.total) * 100) : 0;
 
   return (
-    <div className="rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-indigo-200/80 dark:border-slate-700 shadow-xl px-3.5 py-2.5 text-xs text-slate-800 dark:text-slate-100 min-w-[185px]">
-      <div className="flex items-center justify-between gap-3 pb-1.5 border-b border-slate-100 dark:border-slate-800">
-        <span className="font-extrabold text-slate-900 dark:text-white">{item.fullLabel}</span>
-        <span className="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+    <div className="rounded-xl bg-white/95 dark:bg-[#0c2444]/95 backdrop-blur-md border border-sky-200/90 dark:border-sky-500/40 shadow-xl px-3.5 py-2.5 text-xs text-slate-800 dark:text-sky-50 min-w-[185px]">
+      <div className="flex items-center justify-between gap-3 pb-1.5 border-b border-sky-100 dark:border-sky-800/50">
+        <span className="font-extrabold text-[#124a8a] dark:text-white">{item.fullLabel}</span>
+        <span className="text-[10.5px] font-bold text-sky-600 dark:text-sky-300 tabular-nums">
           ส่งมอบ {deliveryPct}%
         </span>
       </div>
       <div className="pt-1.5 space-y-1 text-[11px] tabular-nums">
         <div className="flex items-center justify-between gap-3">
-          <span className="inline-flex items-center gap-1.5 text-indigo-600 dark:text-indigo-300 font-semibold">
-            <span className="w-2 h-2 rounded-full bg-indigo-500" />
+          <span className="inline-flex items-center gap-1.5 text-blue-600 dark:text-blue-300 font-semibold">
+            <span className="w-2 h-2 rounded-full bg-blue-500" />
             เคสทั้งหมด
           </span>
           <span className="font-extrabold">{item.total} เคส</span>
         </div>
         <div className="flex items-center justify-between gap-3">
-          <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-300 font-semibold">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+          <span className="inline-flex items-center gap-1.5 text-sky-600 dark:text-sky-300 font-semibold">
+            <span className="w-2 h-2 rounded-full bg-sky-400" />
             รับรถแล้ว
           </span>
           <span className="font-extrabold">{item.delivered} คัน</span>
         </div>
-        <div className="flex items-center justify-between gap-3 pt-1 border-t border-slate-100 dark:border-slate-800">
-          <span className="text-slate-500 dark:text-slate-400">ยอดจัดรวม</span>
-          <span className="font-extrabold text-slate-900 dark:text-white">
+        <div className="flex items-center justify-between gap-3 pt-1 border-t border-sky-100 dark:border-sky-800/50">
+          <span className="text-slate-500 dark:text-sky-200/75">ยอดจัดรวม</span>
+          <span className="font-extrabold text-[#124a8a] dark:text-white">
             {formatCompactBaht(item.finance)}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const HeroTrendTooltip: React.FC<{
+  active?: boolean;
+  payload?: ReadonlyArray<{ payload?: StatBarDatum }>;
+}> = ({ active, payload }) => {
+  if (!active || !payload || payload.length === 0) return null;
+  const item = payload[0]?.payload;
+  if (!item) return null;
+
+  return (
+    <div className="rounded-xl bg-white/95 dark:bg-[#0c2444]/95 backdrop-blur-md border border-sky-200/90 dark:border-sky-400/35 shadow-xl px-3.5 py-2.5 text-xs min-w-[175px]">
+      <div className="font-extrabold text-[#124a8a] dark:text-sky-50 pb-1 border-b border-sky-100 dark:border-sky-800/60">
+        {item.fullLabel}
+      </div>
+      <div className="pt-1.5 space-y-1 text-[11px] tabular-nums">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-slate-600 dark:text-sky-200/75">ยอดจัดรวม</span>
+          <span className="font-extrabold text-[#1a6fc4] dark:text-sky-300">
+            {formatCompactBaht(item.finance)}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-slate-600 dark:text-sky-200/75">เคสทั้งหมด</span>
+          <span className="font-bold text-slate-800 dark:text-white">{item.total} เคส</span>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-slate-600 dark:text-sky-200/75">รับรถแล้ว</span>
+          <span className="font-bold text-sky-600 dark:text-sky-300">
+            {item.delivered} คัน
           </span>
         </div>
       </div>
@@ -739,6 +798,7 @@ const Performance3DBarShape: React.FC<Performance3DBarShapeProps> = ({
 
 export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
   isTablet: _isTablet = false,
+  officerName = '',
   savedCases,
   recentCases,
   selectedMonth,
@@ -1102,79 +1162,441 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
 
   return (
     <div className="space-y-3.5 animate-tab-fade">
-      {/* Compact Period & Summary Header Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="min-w-0">
-          <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">
-            แดชบอร์ดภาพรวมผลงาน
-          </h2>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            สรุปทุกฟังก์ชันสำคัญในหน้าเดียว · งวด {formatMonthLabel(selectedMonth)}
-          </p>
-        </div>
+      {/* =====================================================================
+          HERO GREETING ROW (Sky-Blue Frosted Workspace)
+         ===================================================================== */}
+      {(() => {
+        const firstName = (officerName || '').trim().split(/\s+/)[0] || '';
+        const greetingText = firstName
+          ? `${getThaiGreeting()}, ${firstName}`
+          : 'แดชบอร์ดภาพรวมผลงาน';
+        const goalPct = Math.min(
+          100,
+          Math.max(
+            0,
+            Math.round(
+              commissionSummary.achievementPercent > 0
+                ? commissionSummary.achievementPercent
+                : deliveryRate
+            )
+          )
+        );
+        const gaugeRadius = 78;
+        const gaugeArcLength = Math.PI * gaugeRadius;
+        const gaugeDashOffset = gaugeArcLength * (1 - goalPct / 100);
+        const gaugeTheta = Math.PI * (1 - goalPct / 100);
+        const tipX = 110 + gaugeRadius * Math.cos(gaugeTheta);
+        const tipY = 108 - gaugeRadius * Math.sin(gaugeTheta);
+        const maxTrendFinance = Math.max(...activeBarData.map((d) => d.finance), 0);
 
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <div className="flex items-center gap-0.5 saas-control-pill px-1 py-0.5 rounded-xl">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onShiftMonth(-1);
-              }}
-              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer transition-colors"
-              aria-label="เดือนก่อนหน้า"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-            <div className="relative">
-              <select
-                aria-label="เลือกงวดเดือนของแดชบอร์ด"
-                value={selectedMonth}
-                onChange={(e) => {
-                  triggerHaptic('light');
-                  onSelectMonth(e.target.value);
-                }}
-                className="appearance-none bg-transparent pl-2 pr-6 py-1 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-none cursor-pointer"
-              >
-                <option value="all" className="dark:bg-slate-900">
-                  ทุกช่วงเวลา (ทั้งหมด)
-                </option>
-                {availableMonths.map((ym) => (
-                  <option key={ym} value={ym} className="dark:bg-slate-900">
-                    {formatMonthLabel(ym)}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2" />
+        return (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+              <div className="min-w-0">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-[#124a8a] dark:text-sky-50 tracking-tight leading-snug">
+                  {greetingText}
+                </h2>
+                <p className="text-xs text-slate-600/90 dark:text-sky-100/80 tabular-nums mt-0.5">
+                  งวด {formatMonthLabel(selectedMonth)} · เคสทั้งหมด {stats.totalCases} เคส · รับรถแล้ว{' '}
+                  {stats.deliveredCount} คัน
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <div className="flex items-center gap-0.5 saas-control-pill px-1.5 py-1 rounded-full">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onShiftMonth(-1);
+                    }}
+                    className="p-1.5 rounded-full hover:bg-sky-500/12 text-[#124a8a] dark:text-sky-100 cursor-pointer transition-colors"
+                    aria-label="เดือนก่อนหน้า"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <div className="relative">
+                    <select
+                      aria-label="เลือกงวดเดือนของแดชบอร์ด"
+                      value={selectedMonth}
+                      onChange={(e) => {
+                        triggerHaptic('light');
+                        onSelectMonth(e.target.value);
+                      }}
+                      className="appearance-none bg-transparent pl-2.5 pr-6 py-1 text-xs font-bold text-[#124a8a] dark:text-sky-50 focus:outline-none cursor-pointer"
+                    >
+                      <option value="all" className="dark:bg-[#0c2444]">
+                        ทุกช่วงเวลา (ทั้งหมด)
+                      </option>
+                      {availableMonths.map((ym) => (
+                        <option key={ym} value={ym} className="dark:bg-[#0c2444]">
+                          {formatMonthLabel(ym)}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-sky-600/75 dark:text-sky-300/75 pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2" />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onShiftMonth(1);
+                    }}
+                    className="p-1.5 rounded-full hover:bg-sky-500/12 text-[#124a8a] dark:text-sky-100 cursor-pointer transition-colors"
+                    aria-label="เดือนถัดไป"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {selectedMonth !== currentMonthKey && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onSelectMonth(currentMonthKey);
+                    }}
+                    className="p-2.5 rounded-full saas-control-pill text-sky-600 dark:text-sky-300 hover:brightness-95 cursor-pointer transition-all"
+                    title="กลับไปยังเดือนปัจจุบัน"
+                    aria-label="กลับไปยังเดือนปัจจุบัน"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    if (onStartNewCase) {
+                      onStartNewCase();
+                    } else {
+                      onNavigateToCaseForm();
+                    }
+                  }}
+                  className="btn-emerald-tablet rounded-full px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>คำนวณเคสใหม่</span>
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onShiftMonth(1);
-              }}
-              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer transition-colors"
-              aria-label="เดือนถัดไป"
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
 
-          {selectedMonth !== currentMonthKey && (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onSelectMonth(currentMonthKey);
-              }}
-              className="p-2 rounded-xl saas-control-pill text-indigo-600 dark:text-sky-400 hover:brightness-98 cursor-pointer transition-all"
-              title="กลับไปยังเดือนปัจจุบัน"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
+            {/* =====================================================================
+                HERO GLASS BENTO ROW: Wide Trend Area Chart + Semicircular Goal Gauge
+               ===================================================================== */}
+            <section className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
+              {/* Left 8 cols: Frosted Trend Area Chart */}
+              <div className="lg:col-span-8 saas-surface-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3 relative overflow-hidden">
+                <span
+                  className="pointer-events-none inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/95 dark:via-sky-300/35 to-transparent absolute"
+                  aria-hidden="true"
+                />
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-500 dark:text-sky-200/75">
+                      ภาพรวมยอดจัด &amp; เคส
+                    </div>
+                    <div className="flex items-baseline gap-2.5 mt-0.5 flex-wrap">
+                      <span className="text-2xl sm:text-3xl font-black text-[#124a8a] dark:text-white tracking-tight tabular-nums">
+                        {formatCompactBaht(stats.approvedTotalFinance)}
+                      </span>
+                      <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-300 tabular-nums">
+                        อนุมัติ {stats.approvalRate.toFixed(0)}% · {stats.approvedTotalCount} เคส
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="inline-flex items-center p-0.5 rounded-full bg-sky-500/[0.08] dark:bg-white/[0.07] border border-sky-500/15 dark:border-sky-300/18 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setStatGraphTab('monthly');
+                      }}
+                      className={`px-3 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
+                        statGraphTab === 'monthly'
+                          ? 'bg-[#1a6fc4] text-white dark:bg-sky-300 dark:text-[#08203c] shadow-xs'
+                          : 'text-slate-600 dark:text-sky-100/75 hover:text-[#124a8a] dark:hover:text-white'
+                      }`}
+                    >
+                      รายเดือน
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setStatGraphTab('weekly');
+                      }}
+                      className={`px-3 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
+                        statGraphTab === 'weekly'
+                          ? 'bg-[#1a6fc4] text-white dark:bg-sky-300 dark:text-[#08203c] shadow-xs'
+                          : 'text-slate-600 dark:text-sky-100/75 hover:text-[#124a8a] dark:hover:text-white'
+                      }`}
+                    >
+                      7 วัน
+                    </button>
+                  </div>
+                </div>
+
+                <div className="h-[190px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart
+                      data={activeBarData}
+                      margin={{ top: 10, right: 12, left: -12, bottom: 0 }}
+                    >
+                      <defs>
+                        <linearGradient id="tsdHeroAreaFill" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#38bdf8" stopOpacity={0.42} />
+                          <stop offset="62%" stopColor="#93c5fd" stopOpacity={0.18} />
+                          <stop offset="100%" stopColor="#e0f2fe" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid
+                        vertical={false}
+                        strokeDasharray="3 4"
+                        stroke="rgba(26, 111, 196, 0.12)"
+                      />
+                      <XAxis
+                        dataKey="label"
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fontSize: 11, fill: '#4e6f91' }}
+                        dy={6}
+                      />
+                      <YAxis
+                        axisLine={false}
+                        tickLine={false}
+                        width={54}
+                        tick={{ fontSize: 10.5, fill: '#5f7e9e' }}
+                        tickFormatter={(val: number) => {
+                          if (!val) return '0';
+                          if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}M`;
+                          if (val >= 1_000) return `${Math.round(val / 1_000)}K`;
+                          return String(val);
+                        }}
+                        domain={[0, maxTrendFinance > 0 ? Math.ceil(maxTrendFinance * 1.15) : 100000]}
+                      />
+                      <Tooltip
+                        content={<HeroTrendTooltip />}
+                        cursor={{
+                          stroke: 'rgba(56, 189, 248, 0.55)',
+                          strokeWidth: 1.5,
+                          strokeDasharray: '4 4',
+                        }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="finance"
+                        stroke="#1d7de2"
+                        strokeWidth={2.5}
+                        fill="url(#tsdHeroAreaFill)"
+                        activeDot={{
+                          r: 5,
+                          fill: '#38bdf8',
+                          stroke: '#ffffff',
+                          strokeWidth: 2,
+                        }}
+                        isAnimationActive={true}
+                        animationDuration={550}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+
+                {/* Bottom 4-column unboxed summary strip */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-sky-500/12 dark:border-sky-300/15 tabular-nums">
+                  <div className="min-w-0">
+                    <div className="text-[10.5px] font-semibold text-slate-500 dark:text-sky-200/70">
+                      ยอดจัดรวม
+                    </div>
+                    <div className="text-sm font-extrabold text-[#124a8a] dark:text-white mt-0.5 truncate">
+                      {formatCompactBaht(stats.totalFinance)}
+                    </div>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10.5px] font-semibold text-slate-500 dark:text-sky-200/70">
+                      อนุมัติแล้ว
+                    </div>
+                    <div className="text-sm font-extrabold text-[#124a8a] dark:text-white mt-0.5 truncate">
+                      {stats.approvedTotalCount} เคส
+                    </div>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10.5px] font-semibold text-slate-500 dark:text-sky-200/70">
+                      เฉลี่ยต่อเคส
+                    </div>
+                    <div className="text-sm font-extrabold text-[#124a8a] dark:text-white mt-0.5 truncate">
+                      {formatCompactBaht(stats.avgFinance)}
+                    </div>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10.5px] font-semibold text-slate-500 dark:text-sky-200/70">
+                      ค่าคอมฯ PA
+                    </div>
+                    <div className="text-sm font-extrabold text-sky-600 dark:text-sky-300 mt-0.5 truncate">
+                      {formatCompactBaht(commissionSummary.totalCommissionBaht)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right 4 cols: Semicircular Monthly Goal Arc Gauge */}
+              <div className="lg:col-span-4 saas-surface-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3 relative overflow-hidden">
+                <span
+                  className="pointer-events-none inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/95 dark:via-sky-300/35 to-transparent absolute"
+                  aria-hidden="true"
+                />
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-extrabold text-[#124a8a] dark:text-white tracking-tight">
+                      เป้าหมายประจำเดือน
+                    </h3>
+                    <p className="text-[11px] text-slate-500 dark:text-sky-200/75 mt-0.5 truncate">
+                      อิงจากเคสรับรถแล้ว · {commissionSummary.tierRule.label}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      onNavigateToCheckerCommission();
+                    }}
+                    className="p-1.5 rounded-full bg-sky-500/[0.08] hover:bg-sky-500/[0.15] dark:bg-white/[0.08] dark:hover:bg-white/[0.15] text-[#1a6fc4] dark:text-sky-200 cursor-pointer transition-colors shrink-0"
+                    title="เปิดสรุปค่าคอมฯ PA"
+                    aria-label="เปิดสรุปค่าคอมฯ PA"
+                  >
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {/* Semicircular Arc Gauge SVG */}
+                <div className="flex flex-col items-center justify-center py-1">
+                  <svg
+                    viewBox="0 0 220 128"
+                    className="w-full max-w-[235px] h-auto overflow-visible"
+                    role="img"
+                    aria-label={`ความคืบหน้าเป้าหมายประจำเดือน ${goalPct}%`}
+                  >
+                    <defs>
+                      <linearGradient id="tsdGoalArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                        <stop offset="0%" stopColor="#1a6fc4" />
+                        <stop offset="55%" stopColor="#38bdf8" />
+                        <stop offset="100%" stopColor="#7dd3fc" />
+                      </linearGradient>
+                    </defs>
+                    {/* Track Arc */}
+                    <path
+                      d="M 32 108 A 78 78 0 0 1 188 108"
+                      fill="none"
+                      stroke="rgba(56, 189, 248, 0.2)"
+                      strokeWidth={14}
+                      strokeLinecap="round"
+                    />
+                    {/* Active Progress Arc */}
+                    {goalPct > 0 && (
+                      <path
+                        d="M 32 108 A 78 78 0 0 1 188 108"
+                        fill="none"
+                        stroke="url(#tsdGoalArcGrad)"
+                        strokeWidth={14}
+                        strokeLinecap="round"
+                        strokeDasharray={gaugeArcLength}
+                        strokeDashoffset={gaugeDashOffset}
+                        style={{
+                          transition: 'stroke-dashoffset 0.7s cubic-bezier(0.22, 1, 0.36, 1)',
+                        }}
+                      />
+                    )}
+                    {/* Crisp Indicator Dot */}
+                    <circle
+                      cx={tipX}
+                      cy={tipY}
+                      r={7}
+                      fill="#ffffff"
+                      stroke="#1d7de2"
+                      strokeWidth={3.5}
+                      style={{
+                        transition: 'cx 0.7s cubic-bezier(0.22, 1, 0.36, 1), cy 0.7s cubic-bezier(0.22, 1, 0.36, 1)',
+                      }}
+                    />
+                    {/* Center Percentage */}
+                    <text
+                      x="110"
+                      y="93"
+                      textAnchor="middle"
+                      className="fill-[#124a8a] dark:fill-white font-black tabular-nums"
+                      style={{ fontSize: '34px' }}
+                    >
+                      {goalPct}%
+                    </text>
+                    <text
+                      x="110"
+                      y="112"
+                      textAnchor="middle"
+                      className="fill-slate-500 dark:fill-sky-200/75 font-semibold"
+                      style={{ fontSize: '11px' }}
+                    >
+                      {commissionSummary.achievementPercent > 0 ? 'Achievement PA' : 'อัตราส่งมอบสำเร็จ'}
+                    </text>
+                  </svg>
+                </div>
+
+                {/* Bottom 3 Compact Frosted Mini Cells */}
+                <div className="grid grid-cols-3 gap-2 tabular-nums">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      onOpenSavedCases();
+                    }}
+                    className="rounded-xl bg-white/75 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-sky-500/15 dark:border-sky-300/18 px-2.5 py-2 text-left transition-colors cursor-pointer min-w-0"
+                  >
+                    <div className="text-[10px] font-semibold text-slate-500 dark:text-sky-200/75 truncate">
+                      รับรถแล้ว
+                    </div>
+                    <div className="text-sm font-extrabold text-[#124a8a] dark:text-white mt-0.5 truncate">
+                      {stats.deliveredCount} คัน
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      onNavigateToDocuments();
+                    }}
+                    className="rounded-xl bg-white/75 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-sky-500/15 dark:border-sky-300/18 px-2.5 py-2 text-left transition-colors cursor-pointer min-w-0"
+                  >
+                    <div className="text-[10px] font-semibold text-slate-500 dark:text-sky-200/75 truncate">
+                      รอรับรถ
+                    </div>
+                    <div className="text-sm font-extrabold text-[#124a8a] dark:text-white mt-0.5 truncate">
+                      {stats.approvedPendingDeliveryCount} คัน
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      onNavigateToCheckerCommission();
+                    }}
+                    className="rounded-xl bg-[#1a6fc4] hover:bg-[#1560ad] dark:bg-sky-300 dark:hover:bg-sky-200 text-white dark:text-[#08203c] border border-sky-200/45 px-2.5 py-2 text-left shadow-sm transition-colors cursor-pointer min-w-0"
+                  >
+                    <div className="text-[10px] font-semibold text-sky-100/95 dark:text-[#08203c]/75 truncate">
+                      ค่าคอมฯ
+                    </div>
+                    <div className="text-sm font-extrabold mt-0.5 truncate">
+                      {formatCompactBaht(commissionSummary.totalCommissionBaht)}
+                    </div>
+                  </button>
+                </div>
+              </div>
+            </section>
+          </>
+        );
+      })()}
 
       {/* =====================================================================
           ROW 1: 4 Dimensional KPI Cards with Interactive 3D Mini Charts & Rings
@@ -1203,22 +1625,22 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
               onMouseLeave={() =>
                 setHoveredKpiSlot((prev) => (prev?.card === 'cases' ? null : prev))
               }
-              className="group relative overflow-hidden text-left h-full rounded-2xl saas-kpi-indigo hover:border-indigo-300/90 dark:hover:border-indigo-600/80 hover:-translate-y-0.5 active:scale-[0.99] p-3.5 flex flex-col justify-between gap-2.5 transition-all duration-200 cursor-pointer min-w-0"
+              className="group relative overflow-hidden text-left h-full rounded-2xl saas-kpi-indigo hover:border-sky-300/90 dark:hover:border-sky-500/60 hover:-translate-y-0.5 active:scale-[0.99] p-3.5 flex flex-col justify-between gap-2.5 transition-all duration-200 cursor-pointer min-w-0"
             >
               {/* Top Specular Highlight & Corner Ambient Glow */}
               <span
-                className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-white dark:via-indigo-300/35 to-transparent"
+                className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-white dark:via-sky-300/35 to-transparent"
                 aria-hidden="true"
               />
               <span
-                className="pointer-events-none -right-6 -top-6 absolute w-24 h-24 rounded-full bg-indigo-400/14 dark:bg-indigo-500/15 blur-xl group-hover:bg-indigo-400/24 transition-colors duration-300"
+                className="pointer-events-none -right-6 -top-6 absolute w-24 h-24 rounded-full bg-sky-400/16 dark:bg-sky-500/15 blur-xl group-hover:bg-sky-400/24 transition-colors duration-300"
                 aria-hidden="true"
               />
 
               {/* Top Row: Icon + Primary Stat + Glowing Ring */}
               <div className="relative flex items-start justify-between gap-2">
                 <div className="min-w-0 space-y-1.5">
-                  <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#0875D1] via-[#168FE8] to-[#52D9AE] text-white flex items-center justify-center shadow-sm shadow-[#168FE8]/25 ring-1 ring-white/60 dark:ring-white/15 group-hover:scale-105 transition-transform duration-200">
+                  <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#1a6fc4] via-[#268de8] to-[#38bdf8] text-white flex items-center justify-center shadow-sm shadow-sky-600/25 ring-1 ring-white/70 dark:ring-white/15 group-hover:scale-105 transition-transform duration-200">
                     <FolderArchive className="w-4 h-4" />
                   </span>
                   <div>
@@ -2071,14 +2493,14 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
         {/* Left 6 cols: 2x2 Gradient Wave Metric & Action Cards */}
         <div className="lg:col-span-6 saas-surface-card rounded-2xl p-3.5 flex flex-col justify-between">
           <div className="grid grid-cols-2 gap-3 h-full">
-            {/* Gradient Card 1: Cyan -> Royal Blue */}
+            {/* Gradient Card 1: Clear Noon Sky */}
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 onNavigateToPeriodClosing();
               }}
-              className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-cyan-400 via-sky-500 to-indigo-600 text-white p-4 text-center flex flex-col items-center justify-center min-h-[118px] shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all cursor-pointer"
+              className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#1c72c8] via-[#2b8be6] to-[#4faaf8] text-white p-4 text-center flex flex-col items-center justify-center min-h-[118px] shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all cursor-pointer border border-white/30"
             >
               <AnimatedCardWaterWave
                 frontDuration="5.4s"
@@ -2090,21 +2512,21 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                 <div className="text-xl xl:text-2xl font-black tabular-nums tracking-tight drop-shadow-xs">
                   {formatCompactBaht(stats.approvedTotalFinance)}
                 </div>
-                <div className="text-[11px] font-bold text-white/90">
+                <div className="text-[11px] font-bold text-white/95">
                   ยอดจัดอนุมัติ · {stats.approvedTotalCount} เคส
                 </div>
-                <div className="text-[10px] font-medium text-white/80">แตะเพื่อเปิดสรุปปิดยอด</div>
+                <div className="text-[10px] font-medium text-sky-50/90">แตะเพื่อเปิดสรุปปิดยอด</div>
               </div>
             </button>
 
-            {/* Gradient Card 2: Orchid -> Violet Indigo (Opens Gasoline Allowance Popup) */}
+            {/* Gradient Card 2: Bright Horizon Blue (Opens Gasoline Allowance Popup) */}
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 setShowGasolineModal(true);
               }}
-              className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-fuchsia-400 via-violet-500 to-indigo-600 text-white p-4 text-center flex flex-col items-center justify-center min-h-[118px] shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all cursor-pointer"
+              className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#1c82c7] via-[#2a9ce0] to-[#4dc2f7] text-white p-4 text-center flex flex-col items-center justify-center min-h-[118px] shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all cursor-pointer border border-white/30"
               title="แตะเพื่อเปิดกล่องสรุปยอดค่าน้ำมันและจำลองเป้าหมาย"
             >
               <AnimatedCardWaterWave
@@ -2118,23 +2540,23 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                   <Fuel className="w-4 h-4 shrink-0" />
                   <span>{formatBaht(gasolineSummary.currentTier.allowanceBaht)}</span>
                 </div>
-                <div className="text-[11px] font-bold text-white/90">
+                <div className="text-[11px] font-bold text-white/95">
                   ค่าน้ำมัน Checker · {commissionSummary.totalDeliveredContracts} สัญญา
                 </div>
-                <div className="text-[10px] font-medium text-white/80">
+                <div className="text-[10px] font-medium text-sky-50/90">
                   {gasolineSummary.currentTier.tierName} ({gasolineSummary.currentTier.shortRangeLabel} สัญญา) · แตะดูสรุป
                 </div>
               </div>
             </button>
 
-            {/* Gradient Card 3: Coral Pink -> Crimson */}
+            {/* Gradient Card 3: Soft Twilight Azure */}
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 onNavigateToDocuments();
               }}
-              className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-rose-400 via-pink-500 to-rose-600 text-white p-4 text-center flex flex-col items-center justify-center min-h-[118px] shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all cursor-pointer"
+              className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#3168a8] via-[#3e7ec4] to-[#5a9de0] text-white p-4 text-center flex flex-col items-center justify-center min-h-[118px] shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all cursor-pointer border border-white/25"
             >
               <AnimatedCardWaterWave
                 frontDuration="5.8s"
@@ -2146,23 +2568,23 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                 <div className="text-xl xl:text-2xl font-black tabular-nums tracking-tight drop-shadow-xs">
                   {stats.pendingCount + stats.approvedPendingDeliveryCount} เคส
                 </div>
-                <div className="text-[11px] font-bold text-white/90">
+                <div className="text-[11px] font-bold text-white/95">
                   รออนุมัติ {stats.pendingCount} · รอรับรถ {stats.approvedPendingDeliveryCount}
                 </div>
-                <div className="text-[10px] font-medium text-white/80">
+                <div className="text-[10px] font-medium text-sky-50/90">
                   แตะเพื่อจัดการเอกสาร & DV
                 </div>
               </div>
             </button>
 
-            {/* Gradient Card 4: Peach -> Warm Amber */}
+            {/* Gradient Card 4: Crisp Azure Breeze */}
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 onNavigateToCheckerCommission();
               }}
-              className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-amber-300 via-orange-400 to-rose-500 text-white p-4 text-center flex flex-col items-center justify-center min-h-[118px] shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all cursor-pointer"
+              className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#1967bd] via-[#2782dc] to-[#3fa8f4] text-white p-4 text-center flex flex-col items-center justify-center min-h-[118px] shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all cursor-pointer border border-white/30"
             >
               <AnimatedCardWaterWave
                 frontDuration="6.5s"
@@ -2174,10 +2596,10 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                 <div className="text-xl xl:text-2xl font-black tabular-nums tracking-tight drop-shadow-xs">
                   {formatBaht(commissionSummary.totalCommissionBaht)}
                 </div>
-                <div className="text-[11px] font-bold text-white/90">
+                <div className="text-[11px] font-bold text-white/95">
                   ค่าคอม PA · {commissionSummary.tierRule.label}
                 </div>
-                <div className="text-[10px] font-medium text-white/80">
+                <div className="text-[10px] font-medium text-sky-50/95">
                   Achievement {commissionSummary.achievementPercent.toFixed(1)}%
                 </div>
               </div>
@@ -2202,7 +2624,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                 triggerHaptic('selection');
                 onOpenSavedCases();
               }}
-              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-[11px] font-bold text-indigo-600 dark:text-sky-300 flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              className="px-2.5 py-1 rounded-full bg-sky-500/[0.08] hover:bg-sky-500/[0.15] dark:bg-white/[0.08] dark:hover:bg-white/[0.15] text-[11px] font-bold text-[#1a6fc4] dark:text-sky-300 flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
             >
               <span>ตารางเคส</span>
               <ArrowRight className="w-3 h-3" />

@@ -46,6 +46,14 @@ import {
 import { sanitizeCustomerPhotoDataUrl } from './thaiIdUtils';
 import type { LineOaContactRecord, LineOaGroupRecord } from './lineOaClient';
 import {
+  DailyReportsByDateMap,
+  emitDailyReportsSynced,
+  mergeDailyReportsMaps,
+  readDailyReportsMap,
+  sanitizeDailyReportsByDateMap,
+  writeDailyReportsMap,
+} from './dailyReportStorage';
+import {
   areLineContactListsEqual,
   areLineGroupListsEqual,
   emitLineContactsUpdated,
@@ -234,8 +242,18 @@ function isLineContactCacheNode(val: unknown, nodeKey?: string): boolean {
   );
 }
 
+function isDailyReportCacheNode(val: unknown, nodeKey?: string): boolean {
+  if (nodeKey === 'DAILY_REPORTS_CACHE') return true;
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
+  const obj = val as Record<string, unknown>;
+  return (
+    obj.recordType === 'daily_report_cache' ||
+    obj.id === 'daily-dealer-reports-cache'
+  );
+}
+
 function isDvRequestNode(val: unknown, nodeKey?: string): boolean {
-  if (isLineContactCacheNode(val, nodeKey)) return false;
+  if (isLineContactCacheNode(val, nodeKey) || isDailyReportCacheNode(val, nodeKey)) return false;
   if (typeof nodeKey === 'string' && nodeKey.startsWith('DV - ')) return true;
   if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
   const obj = val as Record<string, unknown>;
@@ -268,7 +286,11 @@ function collectRtdbCaseEntries(rawTree: unknown): RtdbCaseEntry[] {
 
     // 1. Legacy flat structure: users/${userKey}/cases/${caseId}
     if (isCaseObjectNode(level1Val)) {
-      if (isLineContactCacheNode(level1Val, level1Key) || isDvRequestNode(level1Val, level1Key)) {
+      if (
+        isLineContactCacheNode(level1Val, level1Key) ||
+        isDailyReportCacheNode(level1Val, level1Key) ||
+        isDvRequestNode(level1Val, level1Key)
+      ) {
         continue;
       }
       entries.push({
@@ -286,7 +308,11 @@ function collectRtdbCaseEntries(rawTree: unknown): RtdbCaseEntry[] {
         if (!level2Val || typeof level2Val !== 'object') continue;
         for (const [caseKey, caseVal] of Object.entries(level2Val as Record<string, unknown>)) {
           if (!isCaseObjectNode(caseVal)) continue;
-          if (isLineContactCacheNode(caseVal, caseKey) || isDvRequestNode(caseVal, caseKey)) {
+          if (
+            isLineContactCacheNode(caseVal, caseKey) ||
+            isDailyReportCacheNode(caseVal, caseKey) ||
+            isDvRequestNode(caseVal, caseKey)
+          ) {
             continue;
           }
           entries.push({
@@ -2572,5 +2598,120 @@ export async function clearRtdbLineCaches(userOrUid: CloudUserIdentity | string)
   ]);
 }
 
+// =========================================================================
+// Daily Finance Report Dealers Sync (Firebase Realtime Database)
+// Stored at `users/${userKey}/cases/2026/01/DAILY_REPORTS_CACHE`
+// Strictly scoped to the authenticated user so phone & tablet stay in sync
+// immediately under the existing `database.rules.json` validation schema.
+// =========================================================================
 
+const DAILY_REPORTS_RTDB_REL_PATH = '2026/01/DAILY_REPORTS_CACHE';
 
+function parseCloudDailyReportsCacheNode(rawVal: unknown): DailyReportsByDateMap {
+  if (!rawVal || typeof rawVal !== 'object' || Array.isArray(rawVal)) {
+    return {};
+  }
+  const obj = rawVal as Record<string, unknown>;
+  return sanitizeDailyReportsByDateMap(obj.reportsByDate);
+}
+
+function buildDailyReportsCacheRtdbPayload(
+  uid: string,
+  reportsMap: DailyReportsByDateMap
+): Record<string, unknown> {
+  const nowMs = Date.now();
+  const cleanMap = sanitizeDailyReportsByDateMap(reportsMap);
+  return stripUndefinedDeep({
+    ownerUid: uid,
+    id: 'daily-dealer-reports-cache',
+    recordType: 'daily_report_cache',
+    caseTitle: 'Daily Finance Report Cache',
+    proposalKey: 'small_bike',
+    vehiclePrice: 0,
+    term: 1,
+    snapshot: {
+      monthlyInstallment: 0,
+      financeAmount: 0,
+    },
+    recordCreatedAt: 1,
+    recordUpdatedAt: nowMs,
+    updatedAt: nowMs,
+    reportsByDate: cleanMap,
+  });
+}
+
+export async function pushDailyReportsToRtdb(
+  userOrUid: CloudUserIdentity | string,
+  incomingMap?: DailyReportsByDateMap
+): Promise<{ merged: DailyReportsByDateMap; wroteToCloud: boolean }> {
+  const uid = typeof userOrUid === 'string' ? userOrUid : userOrUid.uid;
+  const userKey = getRtdbUserKey(userOrUid);
+  const cachePath = `users/${userKey}/cases/${DAILY_REPORTS_RTDB_REL_PATH}`;
+  const cacheRef = ref(rtdb, cachePath);
+
+  const localMap = incomingMap
+    ? sanitizeDailyReportsByDateMap(incomingMap)
+    : readDailyReportsMap(uid);
+
+  let cloudMap: DailyReportsByDateMap = {};
+  let cloudExists = false;
+
+  const snap = await get(cacheRef);
+  if (snap.exists()) {
+    cloudExists = true;
+    cloudMap = parseCloudDailyReportsCacheNode(snap.val());
+  }
+
+  const { merged, localDiffersFromMerged, cloudDiffersFromMerged } = mergeDailyReportsMaps(
+    localMap,
+    cloudMap
+  );
+
+  if (localDiffersFromMerged || !incomingMap) {
+    writeDailyReportsMap(merged, uid);
+  }
+
+  let wroteToCloud = false;
+  if ((!cloudExists && Object.keys(merged).length > 0) || cloudDiffersFromMerged) {
+    const payload = buildDailyReportsCacheRtdbPayload(uid, merged);
+    await set(cacheRef, payload);
+    wroteToCloud = true;
+  }
+
+  if (localDiffersFromMerged) {
+    emitDailyReportsSynced(merged, uid, 'cloud');
+  }
+
+  return { merged, wroteToCloud };
+}
+
+export function subscribeUserDailyReports(
+  userOrUid: CloudUserIdentity | string,
+  onSynced: (map: DailyReportsByDateMap, cloudExists: boolean) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const uid = typeof userOrUid === 'string' ? userOrUid : userOrUid.uid;
+  const userKey = getRtdbUserKey(userOrUid);
+  const cachePath = `users/${userKey}/cases/${DAILY_REPORTS_RTDB_REL_PATH}`;
+  const cacheRef = ref(rtdb, cachePath);
+
+  return onValue(
+    cacheRef,
+    (snapshot) => {
+      const localMap = readDailyReportsMap(uid);
+      const cloudExists = snapshot.exists();
+      const cloudMap = cloudExists ? parseCloudDailyReportsCacheNode(snapshot.val()) : {};
+      const { merged, localDiffersFromMerged } = mergeDailyReportsMaps(localMap, cloudMap);
+
+      if (localDiffersFromMerged) {
+        writeDailyReportsMap(merged, uid);
+        emitDailyReportsSynced(merged, uid, 'cloud');
+      }
+
+      onSynced(merged, cloudExists);
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
+}

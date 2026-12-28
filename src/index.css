@@ -575,168 +575,174 @@
 }
 
 /* ============================================================================
-   Tablet / SaaS Workspace Theme Surfaces (Light vs Dimensional 3D vs Dark)
+   Tablet / SaaS Workspace Theme Surfaces (Sky-Blue Frosted Glass Shell)
    ============================================================================ */
 :root,
 [data-box-theme="dimensional"] {
-  --saas-canvas-bg: radial-gradient(circle at 12% 0%, rgba(83, 201, 242, 0.34) 0%, transparent 45%),
-    radial-gradient(circle at 90% 10%, rgba(82, 217, 174, 0.26) 0%, transparent 42%),
-    linear-gradient(148deg, #dcf3fc 0%, #eaf8ff 46%, #e1f8f1 100%);
-  --saas-sidebar-bg: linear-gradient(175deg, rgba(255, 255, 255, 0.94) 0%, rgba(234, 248, 255, 0.88) 58%, rgba(221, 249, 240, 0.78) 100%);
-  --saas-sidebar-border: rgba(255, 255, 255, 0.96);
-  --saas-sidebar-shadow: 10px 0 30px -14px rgba(8, 117, 209, 0.18), inset -1px 0 0 rgba(255, 255, 255, 0.96);
-  --saas-topbar-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(236, 249, 255, 0.86) 100%);
-  --saas-topbar-border: rgba(255, 255, 255, 0.96);
-  --saas-topbar-shadow: 0 10px 26px -14px rgba(8, 117, 209, 0.18), inset 0 1.5px 0 rgba(255, 255, 255, 1);
+  --saas-canvas-bg: radial-gradient(circle at 12% 10%, rgba(125, 211, 252, 0.34) 0%, transparent 48%),
+    radial-gradient(circle at 86% 6%, rgba(96, 165, 250, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 68% 92%, rgba(186, 230, 253, 0.42) 0%, transparent 52%),
+    linear-gradient(155deg, #cde7ff 0%, #e6f3ff 48%, #f1f8ff 100%);
+  --saas-sidebar-bg: linear-gradient(
+    180deg,
+    rgba(27, 114, 201, 0.94) 0%,
+    rgba(18, 91, 168, 0.96) 54%,
+    rgba(13, 70, 138, 0.98) 100%
+  );
+  --saas-sidebar-border: rgba(224, 242, 254, 0.32);
+  --saas-sidebar-shadow: 12px 0 34px -12px rgba(15, 68, 130, 0.34), inset -1px 0 0 rgba(255, 255, 255, 0.16);
+  --saas-topbar-bg: linear-gradient(180deg, rgba(250, 253, 255, 0.78) 0%, rgba(235, 246, 255, 0.68) 100%);
+  --saas-topbar-border: rgba(255, 255, 255, 0.88);
+  --saas-topbar-shadow: 0 8px 24px -14px rgba(24, 96, 168, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.96);
 
-  --saas-card-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.96) 0%, rgba(238, 249, 255, 0.9) 56%, rgba(228, 249, 244, 0.82) 100%);
-  --saas-card-border: rgba(255, 255, 255, 0.98);
+  --saas-card-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.88) 0%, rgba(242, 249, 255, 0.78) 58%, rgba(232, 244, 255, 0.74) 100%);
+  --saas-card-border: rgba(255, 255, 255, 0.94);
   --saas-card-shadow:
-    0 16px 34px -14px rgba(8, 117, 209, 0.2),
-    0 5px 14px -5px rgba(25, 59, 100, 0.06),
-    inset 0 2px 2px 0 rgba(255, 255, 255, 1),
-    inset 0 -3px 10px 0 rgba(83, 201, 242, 0.1);
+    0 14px 32px -14px rgba(24, 96, 168, 0.14),
+    0 3px 10px -4px rgba(24, 96, 168, 0.05),
+    inset 0 1.5px 1px 0 rgba(255, 255, 255, 0.98);
 
-  --saas-pill-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(234, 248, 255, 0.9) 100%);
-  --saas-pill-border: rgba(255, 255, 255, 0.98);
-  --saas-pill-shadow: 0 8px 18px -6px rgba(8, 117, 209, 0.16), inset 0 1.5px 1px rgba(255, 255, 255, 1);
+  --saas-pill-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(238, 247, 255, 0.84) 100%);
+  --saas-pill-border: rgba(255, 255, 255, 0.96);
+  --saas-pill-shadow: 0 6px 16px -6px rgba(24, 96, 168, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.98);
 
-  --saas-kpi-indigo-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.97) 0%, rgba(232, 244, 255, 0.92) 56%, rgba(208, 234, 255, 0.84) 100%);
-  --saas-kpi-indigo-border: rgba(255, 255, 255, 0.98);
-  --saas-kpi-indigo-shadow: 0 16px 34px -12px rgba(22, 143, 232, 0.22), 0 4px 10px -4px rgba(25, 59, 100, 0.05), inset 0 2px 2px rgba(255, 255, 255, 1);
+  --saas-kpi-indigo-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.9) 0%, rgba(234, 246, 255, 0.82) 100%);
+  --saas-kpi-indigo-border: rgba(255, 255, 255, 0.94);
+  --saas-kpi-indigo-shadow: 0 12px 28px -12px rgba(24, 96, 168, 0.14), inset 0 1.5px 1px rgba(255, 255, 255, 0.98);
 
-  --saas-kpi-emerald-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.97) 0%, rgba(229, 251, 244, 0.92) 56%, rgba(203, 244, 229, 0.84) 100%);
-  --saas-kpi-emerald-border: rgba(255, 255, 255, 0.98);
-  --saas-kpi-emerald-shadow: 0 16px 34px -12px rgba(20, 184, 148, 0.2), 0 4px 10px -4px rgba(25, 59, 100, 0.05), inset 0 2px 2px rgba(255, 255, 255, 1);
+  --saas-kpi-emerald-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.9) 0%, rgba(232, 248, 255, 0.82) 100%);
+  --saas-kpi-emerald-border: rgba(255, 255, 255, 0.94);
+  --saas-kpi-emerald-shadow: 0 12px 28px -12px rgba(2, 132, 199, 0.14), inset 0 1.5px 1px rgba(255, 255, 255, 0.98);
 
-  --saas-kpi-amber-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.97) 0%, rgba(255, 250, 234, 0.92) 56%, rgba(254, 233, 190, 0.82) 100%);
-  --saas-kpi-amber-border: rgba(255, 255, 255, 0.98);
-  --saas-kpi-amber-shadow: 0 16px 34px -12px rgba(245, 168, 28, 0.2), 0 4px 10px -4px rgba(25, 59, 100, 0.05), inset 0 2px 2px rgba(255, 255, 255, 1);
+  --saas-kpi-amber-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.9) 0%, rgba(240, 248, 255, 0.82) 100%);
+  --saas-kpi-amber-border: rgba(255, 255, 255, 0.94);
+  --saas-kpi-amber-shadow: 0 12px 28px -12px rgba(24, 96, 168, 0.13), inset 0 1.5px 1px rgba(255, 255, 255, 0.98);
 
-  --saas-kpi-violet-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.97) 0%, rgba(228, 246, 255, 0.92) 56%, rgba(206, 243, 246, 0.84) 100%);
-  --saas-kpi-violet-border: rgba(255, 255, 255, 0.98);
-  --saas-kpi-violet-shadow: 0 16px 34px -12px rgba(22, 143, 232, 0.18), 0 4px 10px -4px rgba(25, 59, 100, 0.05), inset 0 2px 2px rgba(255, 255, 255, 1);
+  --saas-kpi-violet-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.9) 0%, rgba(234, 244, 255, 0.82) 100%);
+  --saas-kpi-violet-border: rgba(255, 255, 255, 0.94);
+  --saas-kpi-violet-shadow: 0 12px 28px -12px rgba(37, 99, 235, 0.13), inset 0 1.5px 1px rgba(255, 255, 255, 0.98);
 
-  /* Tablet Sidebar 3D Crystal Tokens (Next Capital Liquid Blue-Mint) */
+  /* Tablet Sky Glass Sidebar Tokens */
   --sidebar-aurora-opacity: 0.72;
-  --sidebar-profile-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.96) 0%, rgba(234, 248, 255, 0.88) 65%, rgba(221, 249, 240, 0.8) 100%);
-  --sidebar-profile-border: rgba(255, 255, 255, 0.98);
-  --sidebar-profile-shadow: 0 10px 24px -10px rgba(8, 117, 209, 0.2), 0 3px 8px -3px rgba(25, 59, 100, 0.05), inset 0 1.5px 1.5px rgba(255, 255, 255, 1);
-  --sidebar-nav-active-bg: linear-gradient(135deg, #0875d1 0%, #168fe8 46%, #52d9ae 100%);
-  --sidebar-nav-active-border: rgba(255, 255, 255, 0.65);
-  --sidebar-nav-active-shadow: 0 12px 24px -6px rgba(22, 143, 232, 0.42), 0 4px 12px -2px rgba(82, 217, 174, 0.28), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.72);
-  --sidebar-icon-socket-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.98) 0%, rgba(234, 248, 255, 0.88) 100%);
-  --sidebar-icon-socket-border: rgba(255, 255, 255, 0.95);
-  --sidebar-icon-socket-shadow: 0 4px 10px -4px rgba(8, 117, 209, 0.16), inset 0 1px 1px rgba(255, 255, 255, 1);
-  --sidebar-shortcut-hover-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.94) 0%, rgba(234, 248, 255, 0.88) 100%);
-  --sidebar-shortcut-hover-shadow: 0 8px 18px -8px rgba(8, 117, 209, 0.18), inset 0 1px 1px rgba(255, 255, 255, 0.98);
-  --sidebar-dock-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.94) 0%, rgba(234, 248, 255, 0.84) 100%);
-  --sidebar-dock-border: rgba(255, 255, 255, 0.98);
-  --sidebar-dock-shadow: 0 8px 20px -10px rgba(8, 117, 209, 0.16), inset 0 1.5px 1px rgba(255, 255, 255, 1);
+  --sidebar-profile-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.09) 100%);
+  --sidebar-profile-border: rgba(224, 242, 254, 0.34);
+  --sidebar-profile-shadow: 0 10px 24px -10px rgba(10, 50, 102, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  --sidebar-nav-active-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.28) 0%, rgba(186, 230, 253, 0.22) 100%);
+  --sidebar-nav-active-border: rgba(240, 249, 255, 0.84);
+  --sidebar-nav-active-shadow: 0 8px 22px -6px rgba(12, 74, 145, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.58);
+  --sidebar-icon-socket-bg: rgba(255, 255, 255, 0.14);
+  --sidebar-icon-socket-border: rgba(255, 255, 255, 0.22);
+  --sidebar-icon-socket-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --sidebar-shortcut-hover-bg: rgba(255, 255, 255, 0.14);
+  --sidebar-shortcut-hover-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --sidebar-dock-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.08) 100%);
+  --sidebar-dock-border: rgba(224, 242, 254, 0.3);
+  --sidebar-dock-shadow: 0 8px 20px -10px rgba(10, 50, 102, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.24);
 }
 
 [data-box-theme="light"] {
-  --saas-canvas-bg: #f3faff;
-  --saas-sidebar-bg: #ffffff;
-  --saas-sidebar-border: #dfeef8;
-  --saas-sidebar-shadow: none;
-  --saas-topbar-bg: rgba(255, 255, 255, 0.96);
-  --saas-topbar-border: #dfeef8;
-  --saas-topbar-shadow: 0 1px 3px rgba(25, 59, 100, 0.04);
+  --saas-canvas-bg: #f4f9ff;
+  --saas-sidebar-bg: linear-gradient(180deg, #1b72c9 0%, #1256a0 100%);
+  --saas-sidebar-border: rgba(186, 230, 253, 0.35);
+  --saas-sidebar-shadow: 6px 0 22px -10px rgba(15, 68, 130, 0.22);
+  --saas-topbar-bg: rgba(255, 255, 255, 0.94);
+  --saas-topbar-border: #d9eafd;
+  --saas-topbar-shadow: 0 1px 3px rgba(24, 96, 168, 0.04);
 
   --saas-card-bg: #ffffff;
-  --saas-card-border: rgba(221, 236, 247, 0.95);
-  --saas-card-shadow: 0 2px 8px rgba(25, 59, 100, 0.04);
+  --saas-card-border: #d9eafd;
+  --saas-card-shadow: 0 2px 10px rgba(24, 96, 168, 0.05);
 
   --saas-pill-bg: #ffffff;
-  --saas-pill-border: rgba(221, 236, 247, 0.95);
-  --saas-pill-shadow: 0 1px 3px rgba(25, 59, 100, 0.04);
+  --saas-pill-border: #d9eafd;
+  --saas-pill-shadow: 0 1px 3px rgba(24, 96, 168, 0.04);
 
   --saas-kpi-indigo-bg: #ffffff;
-  --saas-kpi-indigo-border: rgba(221, 236, 247, 0.95);
-  --saas-kpi-indigo-shadow: 0 2px 8px rgba(25, 59, 100, 0.04);
+  --saas-kpi-indigo-border: #d9eafd;
+  --saas-kpi-indigo-shadow: 0 2px 10px rgba(24, 96, 168, 0.05);
 
   --saas-kpi-emerald-bg: #ffffff;
-  --saas-kpi-emerald-border: rgba(221, 236, 247, 0.95);
-  --saas-kpi-emerald-shadow: 0 2px 8px rgba(25, 59, 100, 0.04);
+  --saas-kpi-emerald-border: #d9eafd;
+  --saas-kpi-emerald-shadow: 0 2px 10px rgba(24, 96, 168, 0.05);
 
   --saas-kpi-amber-bg: #ffffff;
-  --saas-kpi-amber-border: rgba(221, 236, 247, 0.95);
-  --saas-kpi-amber-shadow: 0 2px 8px rgba(25, 59, 100, 0.04);
+  --saas-kpi-amber-border: #d9eafd;
+  --saas-kpi-amber-shadow: 0 2px 10px rgba(24, 96, 168, 0.05);
 
   --saas-kpi-violet-bg: #ffffff;
-  --saas-kpi-violet-border: rgba(221, 236, 247, 0.95);
-  --saas-kpi-violet-shadow: 0 2px 8px rgba(25, 59, 100, 0.04);
+  --saas-kpi-violet-border: #d9eafd;
+  --saas-kpi-violet-shadow: 0 2px 10px rgba(24, 96, 168, 0.05);
 
-  /* Tablet Sidebar Tokens (Crisp Flat Light) */
-  --sidebar-aurora-opacity: 0;
-  --sidebar-profile-bg: #f3faff;
-  --sidebar-profile-border: #dfeef8;
-  --sidebar-profile-shadow: 0 1px 2px rgba(25, 59, 100, 0.03);
-  --sidebar-nav-active-bg: linear-gradient(135deg, #0875d1 0%, #168fe8 60%, #53c9f2 100%);
-  --sidebar-nav-active-border: rgba(22, 143, 232, 0.35);
-  --sidebar-nav-active-shadow: 0 8px 16px -6px rgba(22, 143, 232, 0.32);
-  --sidebar-icon-socket-bg: #eaf6fd;
-  --sidebar-icon-socket-border: #d8eaf7;
+  /* Tablet Sidebar Tokens (Bright Sky Light Theme) */
+  --sidebar-aurora-opacity: 0.34;
+  --sidebar-profile-bg: rgba(255, 255, 255, 0.14);
+  --sidebar-profile-border: rgba(224, 242, 254, 0.3);
+  --sidebar-profile-shadow: 0 4px 12px -6px rgba(10, 50, 102, 0.22);
+  --sidebar-nav-active-bg: rgba(255, 255, 255, 0.24);
+  --sidebar-nav-active-border: rgba(240, 249, 255, 0.78);
+  --sidebar-nav-active-shadow: 0 6px 16px -6px rgba(12, 74, 145, 0.26);
+  --sidebar-icon-socket-bg: rgba(255, 255, 255, 0.12);
+  --sidebar-icon-socket-border: rgba(255, 255, 255, 0.2);
   --sidebar-icon-socket-shadow: none;
-  --sidebar-shortcut-hover-bg: #eef7fc;
+  --sidebar-shortcut-hover-bg: rgba(255, 255, 255, 0.12);
   --sidebar-shortcut-hover-shadow: none;
-  --sidebar-dock-bg: #f4faff;
-  --sidebar-dock-border: #dfeef8;
+  --sidebar-dock-bg: rgba(255, 255, 255, 0.12);
+  --sidebar-dock-border: rgba(224, 242, 254, 0.26);
   --sidebar-dock-shadow: none;
 }
 
 [data-box-theme="dark"],
 :root.dark {
-  --saas-canvas-bg: radial-gradient(circle at 14% 0%, rgba(22, 143, 232, 0.14) 0%, transparent 45%),
-    rgba(6, 17, 34, 0.96);
-  --saas-sidebar-bg: rgba(9, 21, 39, 0.96);
-  --saas-sidebar-border: rgba(83, 201, 242, 0.14);
-  --saas-sidebar-shadow: 6px 0 24px -10px rgba(0, 0, 0, 0.65);
-  --saas-topbar-bg: rgba(9, 21, 39, 0.92);
-  --saas-topbar-border: rgba(83, 201, 242, 0.14);
+  --saas-canvas-bg: radial-gradient(circle at 14% 0%, rgba(96, 165, 250, 0.2) 0%, transparent 45%),
+    radial-gradient(circle at 86% 92%, rgba(56, 189, 248, 0.15) 0%, transparent 48%),
+    linear-gradient(155deg, #09182e 0%, #0e2444 52%, #08162b 100%);
+  --saas-sidebar-bg: linear-gradient(180deg, rgba(13, 38, 74, 0.96) 0%, rgba(9, 26, 52, 0.98) 100%);
+  --saas-sidebar-border: rgba(147, 197, 253, 0.2);
+  --saas-sidebar-shadow: 10px 0 30px -10px rgba(0, 0, 0, 0.68);
+  --saas-topbar-bg: rgba(12, 34, 66, 0.84);
+  --saas-topbar-border: rgba(147, 197, 253, 0.18);
   --saas-topbar-shadow: 0 4px 16px -6px rgba(0, 0, 0, 0.5);
 
-  --saas-card-bg: linear-gradient(145deg, rgba(13, 28, 51, 0.96) 0%, rgba(10, 22, 41, 0.95) 100%);
-  --saas-card-border: rgba(83, 201, 242, 0.14);
-  --saas-card-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --saas-card-bg: linear-gradient(145deg, rgba(17, 45, 84, 0.88) 0%, rgba(12, 33, 64, 0.92) 100%);
+  --saas-card-border: rgba(147, 197, 253, 0.18);
+  --saas-card-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
-  --saas-pill-bg: #0c1b33;
-  --saas-pill-border: rgba(83, 201, 242, 0.2);
-  --saas-pill-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  --saas-pill-bg: rgba(16, 43, 80, 0.92);
+  --saas-pill-border: rgba(147, 197, 253, 0.26);
+  --saas-pill-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
 
-  --saas-kpi-indigo-bg: linear-gradient(135deg, #0c1b33 0%, #0d213d 55%, rgba(22, 143, 232, 0.2) 100%);
-  --saas-kpi-indigo-border: rgba(83, 201, 242, 0.18);
-  --saas-kpi-indigo-shadow: 0 8px 22px -8px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --saas-kpi-indigo-bg: linear-gradient(135deg, rgba(16, 43, 80, 0.92) 0%, rgba(21, 56, 102, 0.88) 100%);
+  --saas-kpi-indigo-border: rgba(147, 197, 253, 0.2);
+  --saas-kpi-indigo-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.07);
 
-  --saas-kpi-emerald-bg: linear-gradient(135deg, #0c1b33 0%, #0c2235 55%, rgba(82, 217, 174, 0.18) 100%);
-  --saas-kpi-emerald-border: rgba(82, 217, 174, 0.18);
-  --saas-kpi-emerald-shadow: 0 8px 22px -8px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --saas-kpi-emerald-bg: linear-gradient(135deg, rgba(14, 46, 82, 0.92) 0%, rgba(15, 68, 114, 0.56) 100%);
+  --saas-kpi-emerald-border: rgba(125, 211, 252, 0.24);
+  --saas-kpi-emerald-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.07);
 
-  --saas-kpi-amber-bg: linear-gradient(135deg, #0c1b33 0%, #151e31 55%, rgba(245, 168, 28, 0.18) 100%);
-  --saas-kpi-amber-border: rgba(245, 168, 28, 0.2);
-  --saas-kpi-amber-shadow: 0 8px 22px -8px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --saas-kpi-amber-bg: linear-gradient(135deg, rgba(16, 43, 80, 0.92) 0%, rgba(20, 52, 94, 0.88) 100%);
+  --saas-kpi-amber-border: rgba(147, 197, 253, 0.2);
+  --saas-kpi-amber-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.07);
 
-  --saas-kpi-violet-bg: linear-gradient(135deg, #0c1b33 0%, #0c233a 55%, rgba(83, 201, 242, 0.18) 100%);
-  --saas-kpi-violet-border: rgba(83, 201, 242, 0.18);
-  --saas-kpi-violet-shadow: 0 8px 22px -8px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --saas-kpi-violet-bg: linear-gradient(135deg, rgba(15, 42, 82, 0.92) 0%, rgba(23, 60, 110, 0.86) 100%);
+  --saas-kpi-violet-border: rgba(147, 197, 253, 0.22);
+  --saas-kpi-violet-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.07);
 
-  /* Tablet Sidebar Tokens (Obsidian Liquid Dark) */
-  --sidebar-aurora-opacity: 0.52;
-  --sidebar-profile-bg: linear-gradient(145deg, rgba(16, 34, 62, 0.92) 0%, rgba(10, 22, 41, 0.94) 100%);
-  --sidebar-profile-border: rgba(83, 201, 242, 0.18);
-  --sidebar-profile-shadow: 0 10px 22px -10px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  --sidebar-nav-active-bg: linear-gradient(135deg, #0875d1 0%, #168fe8 52%, #52d9ae 100%);
-  --sidebar-nav-active-border: rgba(83, 201, 242, 0.45);
-  --sidebar-nav-active-shadow: 0 10px 24px -6px rgba(22, 143, 232, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.34);
-  --sidebar-icon-socket-bg: rgba(18, 38, 68, 0.88);
-  --sidebar-icon-socket-border: rgba(83, 201, 242, 0.22);
-  --sidebar-icon-socket-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --sidebar-shortcut-hover-bg: rgba(18, 38, 68, 0.78);
-  --sidebar-shortcut-hover-shadow: 0 6px 14px -8px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  --sidebar-dock-bg: linear-gradient(160deg, rgba(16, 34, 62, 0.76) 0%, rgba(10, 22, 41, 0.9) 100%);
-  --sidebar-dock-border: rgba(83, 201, 242, 0.18);
-  --sidebar-dock-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  /* Tablet Sidebar Tokens (Starry Night Sky Dark) */
+  --sidebar-aurora-opacity: 0.6;
+  --sidebar-profile-bg: rgba(255, 255, 255, 0.08);
+  --sidebar-profile-border: rgba(147, 197, 253, 0.22);
+  --sidebar-profile-shadow: 0 10px 22px -10px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --sidebar-nav-active-bg: linear-gradient(135deg, rgba(96, 165, 250, 0.3) 0%, rgba(56, 189, 248, 0.18) 100%);
+  --sidebar-nav-active-border: rgba(186, 230, 253, 0.62);
+  --sidebar-nav-active-shadow: 0 8px 22px -6px rgba(56, 189, 248, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  --sidebar-icon-socket-bg: rgba(255, 255, 255, 0.07);
+  --sidebar-icon-socket-border: rgba(147, 197, 253, 0.19);
+  --sidebar-icon-socket-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --sidebar-shortcut-hover-bg: rgba(255, 255, 255, 0.07);
+  --sidebar-shortcut-hover-shadow: 0 6px 14px -8px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --sidebar-dock-bg: rgba(255, 255, 255, 0.06);
+  --sidebar-dock-border: rgba(147, 197, 253, 0.19);
+  --sidebar-dock-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .saas-workspace-canvas {
@@ -794,6 +800,32 @@
   background: var(--saas-kpi-violet-bg);
   border: 1.5px solid var(--saas-kpi-violet-border);
   box-shadow: var(--saas-kpi-violet-shadow);
+}
+
+.btn-emerald-tablet {
+  background: linear-gradient(135deg, #1a6fc4 0%, #268de8 58%, #38bdf8 100%);
+  color: #ffffff;
+  border: 1px solid rgba(224, 242, 254, 0.55);
+  box-shadow: 0 8px 20px -6px rgba(26, 111, 196, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s ease, filter 0.18s ease;
+}
+
+.btn-emerald-tablet:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px -6px rgba(26, 111, 196, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+
+.btn-emerald-tablet:active {
+  transform: translateY(0) scale(0.985);
+}
+
+[data-box-theme="dark"] .btn-emerald-tablet,
+:root.dark .btn-emerald-tablet {
+  background: linear-gradient(135deg, #7dd3fc 0%, #38bdf8 100%);
+  color: #08203c;
+  border-color: rgba(224, 242, 254, 0.65);
+  box-shadow: 0 8px 22px -6px rgba(56, 189, 248, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
 /* Tablet Sidebar Interactive 3D Components & Motion */

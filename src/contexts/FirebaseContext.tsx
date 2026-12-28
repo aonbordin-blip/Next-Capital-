@@ -11,8 +11,10 @@ import {
   deleteCloudDvRequest,
   ensureUserProfileDoc,
   pushAllLocalCasesToCloud,
+  pushDailyReportsToRtdb,
   pushLocalDvRequestsToCloud,
   subscribeUserCases,
+  subscribeUserDailyReports,
   subscribeUserDvRequests,
   subscribeUserLineContacts,
   subscribeUserLineGroups,
@@ -21,6 +23,15 @@ import {
   upsertCloudDvRequest,
   UserProfilePrefs,
 } from '../utils/cloudSync';
+import {
+  DailyReportDateRecord,
+  DailyReportDealerEntry,
+  isValidDailyReportDateKey,
+  migrateLegacyDailyReportsToUserIfUnclaimed,
+  readDailyReportsMap,
+  sanitizeDailyReportDealersArray,
+  writeDailyReportsMap,
+} from '../utils/dailyReportStorage';
 import {
   fetchLineOaContacts,
   fetchLineOaGroups,
@@ -45,6 +56,7 @@ import {
 } from '../data/proposals';
 
 export type CloudSyncStatus = 'signed_out' | 'syncing' | 'synced' | 'error';
+export type DailyReportSyncState = 'local' | 'syncing' | 'synced' | 'error';
 
 interface FirebaseContextValue {
   user: User | null;
@@ -56,6 +68,9 @@ interface FirebaseContextValue {
   syncNotice: string | null;
   approvalDocSkippedCount: number;
   cloudCaseCount: number;
+  dailyReportSyncState: DailyReportSyncState;
+  dailyReportLastSyncedAt: number | null;
+  saveDailyReportDate: (dateStr: string, dealers: DailyReportDealerEntry[], updatedAt: number) => void;
   dvRequests: SavedDvRequestRecord[];
   saveDvRequest: (record: SavedDvRequestRecord) => Promise<{ savedToCloud: boolean; error?: string }>;
   updateDvRequestStatus: (id: string, status: DvRequestStatus) => Promise<void>;
@@ -127,16 +142,21 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [approvalDocSkippedCount, setApprovalDocSkippedCount] = useState(0);
   const [cloudCaseCount, setCloudCaseCount] = useState(0);
+  const [dailyReportSyncState, setDailyReportSyncState] = useState<DailyReportSyncState>('local');
+  const [dailyReportLastSyncedAt, setDailyReportLastSyncedAt] = useState<number | null>(null);
   const [dvRequests, setDvRequests] = useState<SavedDvRequestRecord[]>(() => getSavedDvRequests());
 
   const cloudCreatedAtMapRef = useRef<Map<string, number>>(new Map());
   const cloudRecordCreatedAtMapRef = useRef<Map<string, number>>(new Map());
   const profileDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dailyReportsDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingDailyReportDatesRef = useRef<Map<string, DailyReportDateRecord>>(new Map());
   const activeUserRef = useRef<User | null>(null);
   const unsubscribeCasesRef = useRef<(() => void) | null>(null);
   const unsubscribeDvRequestsRef = useRef<(() => void) | null>(null);
   const unsubscribeLineContactsRef = useRef<(() => void) | null>(null);
   const unsubscribeLineGroupsRef = useRef<(() => void) | null>(null);
+  const unsubscribeDailyReportsRef = useRef<(() => void) | null>(null);
 
   const attachBridgeAndSubscription = useCallback(
     async (targetUser: User, forceTokenRefresh = false) => {
@@ -241,6 +261,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         unsubscribeLineGroupsRef.current();
         unsubscribeLineGroupsRef.current = null;
       }
+      if (unsubscribeDailyReportsRef.current) {
+        unsubscribeDailyReportsRef.current();
+        unsubscribeDailyReportsRef.current = null;
+      }
 
       // Attach real-time RTDB listener (only when auth is ready & authenticated)
       unsubscribeCasesRef.current = subscribeUserCases(
@@ -279,6 +303,34 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       unsubscribeLineContactsRef.current = subscribeUserLineContacts(targetUser, () => {});
       unsubscribeLineGroupsRef.current = subscribeUserLineGroups(targetUser, () => {});
 
+      // Sync daily finance report dealers strictly under this authenticated user's RTDB node
+      migrateLegacyDailyReportsToUserIfUnclaimed(targetUser.uid);
+      setDailyReportSyncState('syncing');
+      unsubscribeDailyReportsRef.current = subscribeUserDailyReports(
+        targetUser,
+        (_map, cloudExists) => {
+          setDailyReportSyncState('synced');
+          if (cloudExists) {
+            setDailyReportLastSyncedAt(Date.now());
+          }
+        },
+        (err) => {
+          console.error('Daily reports RTDB listener error:', err);
+          setDailyReportSyncState('error');
+        }
+      );
+      pushDailyReportsToRtdb(targetUser, readDailyReportsMap(targetUser.uid))
+        .then((res) => {
+          setDailyReportSyncState('synced');
+          if (res.wroteToCloud || Object.keys(res.merged).length > 0) {
+            setDailyReportLastSyncedAt(Date.now());
+          }
+        })
+        .catch((err) => {
+          console.error('Failed to push daily reports to RTDB:', err);
+          setDailyReportSyncState('error');
+        });
+
       if (pushErr) {
         throw pushErr;
       }
@@ -306,6 +358,15 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         unsubscribeLineGroupsRef.current();
         unsubscribeLineGroupsRef.current = null;
       }
+      if (unsubscribeDailyReportsRef.current) {
+        unsubscribeDailyReportsRef.current();
+        unsubscribeDailyReportsRef.current = null;
+      }
+      if (dailyReportsDebounceRef.current) {
+        clearTimeout(dailyReportsDebounceRef.current);
+        dailyReportsDebounceRef.current = null;
+      }
+      pendingDailyReportDatesRef.current.clear();
       cloudCreatedAtMapRef.current.clear();
       cloudRecordCreatedAtMapRef.current.clear();
 
@@ -318,6 +379,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setSyncStatus('signed_out');
         setSyncNotice(null);
         setApprovalDocSkippedCount(0);
+        setDailyReportSyncState('local');
+        setDailyReportLastSyncedAt(null);
         setSyncError(
           nextUser && (!nextUser.email || !nextUser.emailVerified)
             ? 'บัญชี Google นี้ยังไม่ได้ยืนยันอีเมล จึงยังไม่สามารถเข้าสู่ระบบซิงค์ได้'
@@ -335,8 +398,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         resetDvCloudTracking();
         setSyncNotice(null);
         setApprovalDocSkippedCount(0);
+        setDailyReportLastSyncedAt(null);
       }
 
+      migrateLegacyDailyReportsToUserIfUnclaimed(nextUser.uid);
       syncLocalLineCacheOwner(nextUser.uid);
       activeUserRef.current = nextUser;
       setUser(nextUser);
@@ -368,6 +433,15 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         unsubscribeLineGroupsRef.current();
         unsubscribeLineGroupsRef.current = null;
       }
+      if (unsubscribeDailyReportsRef.current) {
+        unsubscribeDailyReportsRef.current();
+        unsubscribeDailyReportsRef.current = null;
+      }
+      if (dailyReportsDebounceRef.current) {
+        clearTimeout(dailyReportsDebounceRef.current);
+        dailyReportsDebounceRef.current = null;
+      }
+      pendingDailyReportDatesRef.current.clear();
       registerCloudSyncBridge(null);
     };
   }, [attachBridgeAndSubscription]);
@@ -509,6 +583,19 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       unsubscribeLineContactsRef.current();
       unsubscribeLineContactsRef.current = null;
     }
+    if (unsubscribeLineGroupsRef.current) {
+      unsubscribeLineGroupsRef.current();
+      unsubscribeLineGroupsRef.current = null;
+    }
+    if (unsubscribeDailyReportsRef.current) {
+      unsubscribeDailyReportsRef.current();
+      unsubscribeDailyReportsRef.current = null;
+    }
+    if (dailyReportsDebounceRef.current) {
+      clearTimeout(dailyReportsDebounceRef.current);
+      dailyReportsDebounceRef.current = null;
+    }
+    pendingDailyReportDatesRef.current.clear();
     registerCloudSyncBridge(null);
     resetCloudSyncTracking();
     resetDvCloudTracking();
@@ -519,6 +606,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setSyncError(null);
     setSyncNotice(null);
     setApprovalDocSkippedCount(0);
+    setDailyReportSyncState('local');
+    setDailyReportLastSyncedAt(null);
     setDvRequests(getSavedDvRequests());
   }, []);
 
@@ -549,6 +638,58 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
     }, 800);
   }, []);
+
+  const saveDailyReportDate = useCallback(
+    (dateStr: string, dealers: DailyReportDealerEntry[], updatedAt: number) => {
+      const currentUser = activeUserRef.current;
+      if (!currentUser || !currentUser.emailVerified || !isValidDailyReportDateKey(dateStr)) {
+        return;
+      }
+
+      const cleanDealers = sanitizeDailyReportDealersArray(dealers);
+      const stamp = Number.isFinite(updatedAt) && updatedAt > 0 ? Math.round(updatedAt) : Date.now();
+      pendingDailyReportDatesRef.current.set(dateStr, {
+        updatedAt: stamp,
+        dealers: cleanDealers,
+      });
+
+      setDailyReportSyncState('syncing');
+
+      if (dailyReportsDebounceRef.current) {
+        clearTimeout(dailyReportsDebounceRef.current);
+      }
+
+      const targetUser = currentUser;
+      dailyReportsDebounceRef.current = setTimeout(() => {
+        dailyReportsDebounceRef.current = null;
+        if (activeUserRef.current?.uid !== targetUser.uid) {
+          pendingDailyReportDatesRef.current.clear();
+          return;
+        }
+        const localMap = readDailyReportsMap(targetUser.uid);
+        pendingDailyReportDatesRef.current.forEach((rec, key) => {
+          localMap[key] = rec;
+        });
+        pendingDailyReportDatesRef.current.clear();
+        writeDailyReportsMap(localMap, targetUser.uid);
+
+        pushDailyReportsToRtdb(targetUser, localMap)
+          .then(() => {
+            if (activeUserRef.current?.uid === targetUser.uid) {
+              setDailyReportSyncState('synced');
+              setDailyReportLastSyncedAt(Date.now());
+            }
+          })
+          .catch((err) => {
+            console.error('Failed to sync daily report dealers to RTDB:', err);
+            if (activeUserRef.current?.uid === targetUser.uid) {
+              setDailyReportSyncState('error');
+            }
+          });
+      }, 900);
+    },
+    []
+  );
 
   const saveDvRequest = useCallback(
     async (record: SavedDvRequestRecord): Promise<{ savedToCloud: boolean; error?: string }> => {
@@ -618,6 +759,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         syncNotice,
         approvalDocSkippedCount,
         cloudCaseCount,
+        dailyReportSyncState,
+        dailyReportLastSyncedAt,
+        saveDailyReportDate,
         dvRequests,
         saveDvRequest,
         updateDvRequestStatus,

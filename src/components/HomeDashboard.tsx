@@ -607,6 +607,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     return (
       <TabletSaasDashboard
         isTablet={isTablet}
+        officerName={officerName}
         savedCases={savedCases}
         periodCases={periodCases}
         recentCases={recentCases}

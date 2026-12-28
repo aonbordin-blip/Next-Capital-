@@ -29,6 +29,10 @@ import {
   X,
   ArrowUpRight,
   Users,
+  Search,
+  Cloud,
+  CloudOff,
+  Loader2,
 } from 'lucide-react';
 import { triggerHaptic } from '../utils/haptics';
 import { DEFAULT_DEALER_LIST, useDealerCatalog } from '../utils/dealerCatalog';
@@ -41,6 +45,16 @@ import {
   parseFinanceCaseTotal,
   type DealerCaseTally,
 } from '../utils/dailyCaseSummary';
+import {
+  DAILY_REPORTS_SYNCED_EVENT,
+  DAILY_REPORT_BY_DATE_KEY,
+  DAILY_REPORT_LEGACY_KEY,
+  readDailyReportsMap,
+  sanitizeDailyReportDealersArray,
+  writeDailyReportsMap,
+  type DailyReportsSyncedEventDetail,
+} from '../utils/dailyReportStorage';
+import { useFirebase } from '../contexts/FirebaseContext';
 import { CardModalOverlay } from './CardModalOverlay';
 import { MarqueeText } from './MarqueeText';
 import { LineReportGroupPushModal } from './LineReportGroupPushModal';
@@ -279,8 +293,8 @@ export function normalizeFinanceName(name: string): string {
 
 export const COMMON_DEALER_SUGGESTIONS: readonly string[] = DEFAULT_DEALER_LIST;
 
-const STORAGE_KEY = 'ncap_daily_dealer_report_v1';
-const REPORTS_BY_DATE_KEY = 'ncap_daily_dealer_report_by_date_v2';
+const STORAGE_KEY = DAILY_REPORT_LEGACY_KEY;
+const REPORTS_BY_DATE_KEY = DAILY_REPORT_BY_DATE_KEY;
 
 function createNcapOnlyFinances(initialCount = '0'): FinanceItem[] {
   return [
@@ -288,44 +302,20 @@ function createNcapOnlyFinances(initialCount = '0'): FinanceItem[] {
   ];
 }
 
-function readReportsByDateMap(): Record<string, DealerReport[]> {
-  try {
-    const raw = localStorage.getItem(REPORTS_BY_DATE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, DealerReport[]>;
-    }
-  } catch {
-    // ignore corrupt storage
-  }
-  return {};
-}
-
-function writeReportsByDateMap(map: Record<string, DealerReport[]>): void {
-  try {
-    localStorage.setItem(REPORTS_BY_DATE_KEY, JSON.stringify(map));
-  } catch {
-    // ignore quota errors
-  }
-}
-
 function normalizeStoredDealers(rawList: unknown): DealerReport[] {
-  if (!Array.isArray(rawList)) return [];
-  return rawList
-    .filter((item): item is DealerReport => Boolean(item && typeof item === 'object'))
-    .map((dealer, idx) => ({
-      ...dealer,
-      id: typeof dealer.id === 'string' && dealer.id ? dealer.id : `d-${Date.now()}-${idx}`,
-      dealerName: typeof dealer.dealerName === 'string' ? dealer.dealerName : '',
-      finances: Array.isArray(dealer.finances) && dealer.finances.length > 0
-        ? dealer.finances.map((f: FinanceItem, fIdx: number) => ({
-            id: typeof f.id === 'string' && f.id ? f.id : `f-${Date.now()}-${idx}-${fIdx}`,
-            name: normalizeFinanceName(String(f.name || '')),
+  return sanitizeDailyReportDealersArray(rawList).map((dealer, idx) => ({
+    ...dealer,
+    id: dealer.id || `d-${Date.now()}-${idx}`,
+    dealerName: dealer.dealerName || '',
+    finances:
+      dealer.finances.length > 0
+        ? dealer.finances.map((f, fIdx) => ({
+            id: f.id || `f-${Date.now()}-${idx}-${fIdx}`,
+            name: normalizeFinanceName(f.name || ''),
             count: typeof f.count === 'string' ? f.count : '0',
           }))
         : createNcapOnlyFinances('0'),
-    }));
+  }));
 }
 
 const DEFAULT_START_DEALER_NAME = 'ป.ยานยนต์ (สนญ.)';
@@ -339,26 +329,37 @@ function createDefaultStartDealer(dateStr: string): DealerReport {
   };
 }
 
-function buildDealersForDate(dateStr: string): {
+function buildDealersForDate(
+  dateStr: string,
+  uid?: string | null
+): {
   dealers: DealerReport[];
   tallies: DealerCaseTally[];
+  hasStoredEntry: boolean;
+  storedUpdatedAt: number;
 } {
   const tallies = aggregateCasesForDate(getSavedCases(), dateStr);
-  const byDateMap = readReportsByDateMap();
-  const hasStoredEntry =
-    Object.prototype.hasOwnProperty.call(byDateMap, dateStr) &&
-    Array.isArray(byDateMap[dateStr]);
+  const byDateMap = readDailyReportsMap(uid);
+  const storedEntry = Object.prototype.hasOwnProperty.call(byDateMap, dateStr)
+    ? byDateMap[dateStr]
+    : undefined;
+  const hasStoredEntry = Boolean(storedEntry && Array.isArray(storedEntry.dealers));
 
   // Every new day starts fresh at 0 with default dealer ป.ยานยนต์ (สนญ.) and NCAP only
   const baseDealers = hasStoredEntry
-    ? normalizeStoredDealers(byDateMap[dateStr])
+    ? normalizeStoredDealers(storedEntry!.dealers)
     : [createDefaultStartDealer(dateStr)];
 
   const { dealers: merged } = mergeDailyCasesIntoReportDealers(baseDealers, tallies, {
     resetMissingAutoDealers: true,
   });
 
-  return { dealers: merged, tallies };
+  return {
+    dealers: merged,
+    tallies,
+    hasStoredEntry,
+    storedUpdatedAt: hasStoredEntry ? storedEntry!.updatedAt : 0,
+  };
 }
 
 // Format date string YYYY-MM-DD to Thai short date DD/MM/YY (e.g. 22/10/69)
@@ -439,27 +440,69 @@ export function DailyFinanceReportCard({
   onToggleExpand,
 }: DailyFinanceReportCardProps) {
   const catalogDealers = useDealerCatalog();
+  const { user, dailyReportSyncState, saveDailyReportDate } = useFirebase();
+  const activeUid = user && user.emailVerified ? user.uid : null;
+  const activeUidRef = React.useRef<string | null>(activeUid);
+  activeUidRef.current = activeUid;
+
   // Load saved dealers for selected date and auto-merge saved cases for that date
   const [reportDate, setReportDate] = useState<string>(() => getLocalTodayDateStr());
   const [loadedDate, setLoadedDate] = useState<string>(() => reportDate);
   const [casesRevision, setCasesRevision] = useState<number>(0);
 
-  const [dealers, setDealers] = useState<DealerReport[]>(() => {
-    const today = getLocalTodayDateStr();
-    return buildDealersForDate(today).dealers;
-  });
+  const initialLoadRef = React.useRef<ReturnType<typeof buildDealersForDate> | null>(null);
+  if (!initialLoadRef.current) {
+    initialLoadRef.current = buildDealersForDate(reportDate, activeUid);
+  }
+
+  const [dealers, setDealers] = useState<DealerReport[]>(() => initialLoadRef.current!.dealers);
+  const loadedUpdatedAtRef = React.useRef<number>(initialLoadRef.current!.storedUpdatedAt);
+  const pendingPersistMetaRef = React.useRef<{ updatedAt: number; pushToCloud: boolean } | null>(null);
+  const prevActiveUidRef = React.useRef<string | null>(activeUid);
 
   const [syncFeedbackMsg, setSyncFeedbackMsg] = useState('');
+
+  const persistCurrentDateLocally = React.useCallback(
+    (dateStr: string, nextDealers: DealerReport[], updatedAt: number, pushToCloud: boolean) => {
+      const uid = activeUidRef.current;
+      const map = readDailyReportsMap(uid);
+      map[dateStr] = { updatedAt, dealers: nextDealers };
+      writeDailyReportsMap(map, uid);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(nextDealers));
+      } catch {
+        // ignore
+      }
+      loadedUpdatedAtRef.current = updatedAt;
+      if (pushToCloud && uid) {
+        saveDailyReportDate(dateStr, nextDealers, updatedAt);
+      }
+    },
+    [saveDailyReportDate]
+  );
 
   // Atomically switch date so dealers from the previous date are never saved under the new date
   const handleReportDateChange = (nextDate: string) => {
     if (!nextDate) return;
     if (nextDate === reportDate) return;
-    const { dealers: nextDealers } = buildDealersForDate(nextDate);
+    const loaded = buildDealersForDate(nextDate, activeUidRef.current);
+    pendingPersistMetaRef.current = null;
+    loadedUpdatedAtRef.current = loaded.storedUpdatedAt;
     setReportDate(nextDate);
     setLoadedDate(nextDate);
-    setDealers(nextDealers);
+    setDealers(loaded.dealers);
   };
+
+  // Reload scoped per-user dealers when signing in, signing out, or switching Google accounts
+  useEffect(() => {
+    if (prevActiveUidRef.current === activeUid) return;
+    prevActiveUidRef.current = activeUid;
+    const loaded = buildDealersForDate(reportDate, activeUid);
+    pendingPersistMetaRef.current = null;
+    loadedUpdatedAtRef.current = loaded.storedUpdatedAt;
+    setLoadedDate(reportDate);
+    setDealers(loaded.dealers);
+  }, [activeUid, reportDate]);
 
   // Live tallies derived from saved cases for the selected date (used for legend & badges)
   const dayCaseTallies = useMemo(
@@ -490,12 +533,38 @@ export function DailyFinanceReportCard({
   // Track last known local "today" so leaving the app open overnight rolls cleanly into the new day
   const lastKnownTodayRef = React.useRef<string>(reportDate);
 
-  // Listen to real-time case saves/edits/status changes/deletes, cross-tab updates, and midnight rollover
+  // Listen to real-time case updates, cloud RTDB daily report updates, cross-tab updates, and midnight rollover
   useEffect(() => {
     const bumpCases = () => setCasesRevision((v) => v + 1);
     const handleStorage = (e: StorageEvent) => {
       if (e.key === 'ncap_saved_cases_v1') {
         bumpCases();
+      } else if (e.key && e.key.startsWith(REPORTS_BY_DATE_KEY)) {
+        const uid = activeUidRef.current;
+        const map = readDailyReportsMap(uid);
+        const rec = map[reportDate];
+        if (rec && rec.updatedAt > loadedUpdatedAtRef.current) {
+          loadedUpdatedAtRef.current = rec.updatedAt;
+          pendingPersistMetaRef.current = null;
+          setDealers(normalizeStoredDealers(rec.dealers));
+        }
+      }
+    };
+    const handleDailyReportsCloudSync = (e: Event) => {
+      const detail = (e as CustomEvent<DailyReportsSyncedEventDetail>).detail;
+      if (!detail || detail.source !== 'cloud') return;
+      if (detail.uid !== activeUidRef.current) return;
+      const rec = detail.map?.[reportDate];
+      if (!rec) return;
+      if (rec.updatedAt > loadedUpdatedAtRef.current) {
+        const tallies = aggregateCasesForDate(getSavedCases(), reportDate);
+        const normalized = normalizeStoredDealers(rec.dealers);
+        const { dealers: merged } = mergeDailyCasesIntoReportDealers(normalized, tallies, {
+          resetMissingAutoDealers: true,
+        });
+        loadedUpdatedAtRef.current = rec.updatedAt;
+        pendingPersistMetaRef.current = null;
+        setDealers(merged);
       }
     };
     const checkDateRollover = () => {
@@ -505,9 +574,11 @@ export function DailyFinanceReportCard({
         lastKnownTodayRef.current = currentToday;
         setReportDate((prevDate) => {
           if (prevDate === prevToday) {
-            const { dealers: nextDealers } = buildDealersForDate(currentToday);
+            const loaded = buildDealersForDate(currentToday, activeUidRef.current);
+            pendingPersistMetaRef.current = null;
+            loadedUpdatedAtRef.current = loaded.storedUpdatedAt;
             setLoadedDate(currentToday);
-            setDealers(nextDealers);
+            setDealers(loaded.dealers);
             return currentToday;
           }
           return prevDate;
@@ -521,16 +592,18 @@ export function DailyFinanceReportCard({
       }
     };
     window.addEventListener('ncap-cases-synced', bumpCases);
+    window.addEventListener(DAILY_REPORTS_SYNCED_EVENT, handleDailyReportsCloudSync);
     window.addEventListener('storage', handleStorage);
     window.addEventListener('focus', checkDateRollover);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.removeEventListener('ncap-cases-synced', bumpCases);
+      window.removeEventListener(DAILY_REPORTS_SYNCED_EVENT, handleDailyReportsCloudSync);
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('focus', checkDateRollover);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, []);
+  }, [reportDate]);
 
   // Sync dealers whenever saved cases change for the currently loaded date
   useEffect(() => {
@@ -541,7 +614,11 @@ export function DailyFinanceReportCard({
         dayCaseTallies,
         { resetMissingAutoDealers: true }
       );
-      return changed ? merged : prev;
+      if (changed) {
+        pendingPersistMetaRef.current = { updatedAt: Date.now(), pushToCloud: true };
+        return merged;
+      }
+      return prev;
     });
   }, [loadedDate, reportDate, dayCaseTallies]);
 
@@ -578,18 +655,30 @@ export function DailyFinanceReportCard({
   const [customFinanceName, setCustomFinanceName] = useState('');
   const [pendingConfirmAction, setPendingConfirmAction] = useState<'reset' | null>(null);
 
-  // Persist current date's dealers whenever changed
+  // Compact slide-down dealer suggestion dropdown state
+  const [openDealerPickerId, setOpenDealerPickerId] = useState<string | null>(null);
+  const [dealerPickerQuery, setDealerPickerQuery] = useState('');
+
+  const suggestedDealerOptions = useMemo(() => {
+    const opts: Array<{ name: string; isFromHome?: boolean }> = [];
+    const trimmedActive = activeDealerName?.trim();
+    if (trimmedActive && !catalogDealers.includes(trimmedActive)) {
+      opts.push({ name: trimmedActive, isFromHome: true });
+    }
+    catalogDealers.forEach((name) => {
+      opts.push({ name });
+    });
+    return opts;
+  }, [activeDealerName, catalogDealers]);
+
+  // Persist ONLY explicit user changes or real case-merge updates so untouched defaults never overwrite cloud data
   useEffect(() => {
     if (loadedDate !== reportDate) return;
-    const map = readReportsByDateMap();
-    map[reportDate] = dealers;
-    writeReportsByDateMap(map);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(dealers));
-    } catch {
-      // ignore
-    }
-  }, [dealers, reportDate, loadedDate]);
+    const meta = pendingPersistMetaRef.current;
+    if (!meta) return;
+    pendingPersistMetaRef.current = null;
+    persistCurrentDateLocally(reportDate, dealers, meta.updatedAt, meta.pushToCloud);
+  }, [dealers, reportDate, loadedDate, persistCurrentDateLocally]);
 
   // Formatted Thai Date: short format DD/MM/YY (e.g. 22/10/69) to prevent line wrapping in LINE chat
   const thaiFormattedDate = useMemo(() => {
@@ -841,6 +930,11 @@ export function DailyFinanceReportCard({
     }
   };
 
+  const updateDealersByUser = (updater: (prev: DealerReport[]) => DealerReport[]) => {
+    pendingPersistMetaRef.current = { updatedAt: Date.now(), pushToCloud: true };
+    setDealers(updater);
+  };
+
   // Add a new dealer (starts with ONLY NCAP — user adds competitors manually)
   const handleAddDealer = (namePreset?: string) => {
     triggerHaptic('selection');
@@ -849,13 +943,13 @@ export function DailyFinanceReportCard({
       dealerName: namePreset || `ดีลเลอร์ใหม่ ${dealers.length + 1}`,
       finances: createNcapOnlyFinances('0'),
     };
-    setDealers((prev) => [...prev, newDealer]);
+    updateDealersByUser((prev) => [...prev, newDealer]);
   };
 
   // Remove a dealer
   const handleRemoveDealer = (dealerId: string) => {
     triggerHaptic('warning');
-    setDealers((prev) => prev.filter((d) => d.id !== dealerId));
+    updateDealersByUser((prev) => prev.filter((d) => d.id !== dealerId));
   };
 
   // Duplicate a dealer
@@ -870,12 +964,12 @@ export function DailyFinanceReportCard({
         count: '0',
       })),
     };
-    setDealers((prev) => [...prev, duplicated]);
+    updateDealersByUser((prev) => [...prev, duplicated]);
   };
 
   // Update dealer name
   const handleUpdateDealerName = (dealerId: string, name: string) => {
-    setDealers((prev) =>
+    updateDealersByUser((prev) =>
       prev.map((d) => (d.id === dealerId ? { ...d, dealerName: name } : d))
     );
   };
@@ -886,7 +980,7 @@ export function DailyFinanceReportCard({
     financeId: string,
     newCount: string
   ) => {
-    setDealers((prev) =>
+    updateDealersByUser((prev) =>
       prev.map((d) => {
         if (d.id !== dealerId) return d;
         return {
@@ -905,7 +999,7 @@ export function DailyFinanceReportCard({
     const normalized = normalizeFinanceName(name);
     if (!normalized) return;
 
-    setDealers((prev) =>
+    updateDealersByUser((prev) =>
       prev.map((d) => {
         if (d.id !== dealerId) return d;
         // Avoid duplicate name in same dealer if possible, or allow it
@@ -928,7 +1022,7 @@ export function DailyFinanceReportCard({
   // Remove finance row from dealer
   const handleRemoveFinance = (dealerId: string, financeId: string) => {
     triggerHaptic('light');
-    setDealers((prev) =>
+    updateDealersByUser((prev) =>
       prev.map((d) => {
         if (d.id !== dealerId) return d;
         return {
@@ -947,7 +1041,7 @@ export function DailyFinanceReportCard({
 
   const executeResetCountsToZero = () => {
     triggerHaptic('success');
-    setDealers((prev) =>
+    updateDealersByUser((prev) =>
       prev.map((d) => ({
         ...d,
         finances: d.finances.map((f) => ({ ...f, count: '0' })),
@@ -961,7 +1055,7 @@ export function DailyFinanceReportCard({
     triggerHaptic('success');
     const latestTallies = aggregateCasesForDate(getSavedCases(), reportDate);
     setCasesRevision((v) => v + 1);
-    setDealers((prev) => {
+    updateDealersByUser((prev) => {
       const { dealers: merged } = mergeDailyCasesIntoReportDealers(prev, latestTallies, {
         resetMissingAutoDealers: true,
       });
@@ -1098,6 +1192,36 @@ export function DailyFinanceReportCard({
                 <div className="flex items-center gap-1.5 bg-white dark:bg-slate-800 px-2.5 py-1 rounded-xl border border-violet-200/80 dark:border-violet-800/70 shadow-2xs text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                   <User className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
                   <span>เจ้าหน้าที่: <strong className="text-indigo-900 dark:text-indigo-200">{formatOfficerShort(officerName, officerCode, officerDisplay)}</strong></span>
+                </div>
+              )}
+
+              {activeUid ? (
+                dailyReportSyncState === 'syncing' ? (
+                  <div className="inline-flex items-center gap-1 bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800/70 px-2 py-0.5 rounded-lg text-[10px] font-semibold text-sky-700 dark:text-sky-300 whitespace-nowrap">
+                    <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                    <span>กำลังซิงค์...</span>
+                  </div>
+                ) : dailyReportSyncState === 'error' ? (
+                  <div className="inline-flex items-center gap-1 bg-rose-50 dark:bg-rose-950/60 border border-rose-200/80 dark:border-rose-800/70 px-2 py-0.5 rounded-lg text-[10px] font-semibold text-rose-700 dark:text-rose-300 whitespace-nowrap">
+                    <CloudOff className="w-3 h-3 shrink-0" />
+                    <span>ซิงค์ไม่สำเร็จ</span>
+                  </div>
+                ) : (
+                  <div
+                    className="inline-flex items-center gap-1 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800/70 px-2 py-0.5 rounded-lg text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap"
+                    title="ซิงค์ข้อมูลดีลเลอร์และยอดประจำวันข้ามอุปกรณ์เฉพาะบัญชีนี้แบบเรียลไทม์"
+                  >
+                    <Cloud className="w-3 h-3 shrink-0" />
+                    <span>ซิงค์ข้ามอุปกรณ์แล้ว</span>
+                  </div>
+                )
+              ) : (
+                <div
+                  className="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 px-2 py-0.5 rounded-lg text-[10px] font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap"
+                  title="เข้าสู่ระบบ Google เพื่อซิงค์ข้อมูลดีลเลอร์ข้ามมือถือและแท็บเล็ต"
+                >
+                  <CloudOff className="w-3 h-3 shrink-0" />
+                  <span>เก็บในเครื่อง</span>
                 </div>
               )}
             </div>
@@ -1293,45 +1417,163 @@ export function DailyFinanceReportCard({
                     )}
                   </div>
 
-                  {/* Dealer Suggestions Quick Pills */}
-                  <div className="flex items-center gap-1 flex-wrap">
-                    <span className="text-[9px] text-slate-400 dark:text-slate-500 font-medium">ชื่อแนะนำ:</span>
-                    {activeDealerName?.trim() &&
-                      !catalogDealers.includes(activeDealerName.trim()) && (
+                  {/* Compact Slide-Down Suggested Dealer Dropdown */}
+                  {(() => {
+                    const isPickerOpen = openDealerPickerId === dealer.id;
+                    const q = isPickerOpen ? dealerPickerQuery.trim().toLowerCase() : '';
+                    const filteredOptions = q
+                      ? suggestedDealerOptions.filter((opt) =>
+                          opt.name.toLowerCase().includes(q)
+                        )
+                      : suggestedDealerOptions;
+
+                    return (
+                      <div className="space-y-1.5">
                         <button
                           type="button"
                           onClick={() => {
                             triggerHaptic('light');
-                            handleUpdateDealerName(dealer.id, activeDealerName.trim());
+                            if (isPickerOpen) {
+                              setOpenDealerPickerId(null);
+                              setDealerPickerQuery('');
+                            } else {
+                              setOpenDealerPickerId(dealer.id);
+                              setDealerPickerQuery('');
+                            }
                           }}
-                          className={`text-[9px] px-1.5 py-0.5 rounded-md border transition-all ${
-                            dealer.dealerName === activeDealerName.trim()
-                              ? 'bg-sky-600 text-white border-sky-600 font-bold'
-                              : 'bg-sky-50 dark:bg-sky-950/70 hover:bg-sky-100 dark:hover:bg-sky-900/70 text-sky-800 dark:text-sky-200 border-sky-300 dark:border-sky-800 font-semibold'
+                          aria-expanded={isPickerOpen}
+                          className={`w-full min-h-[38px] px-3 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
+                            isPickerOpen
+                              ? 'bg-violet-50/90 dark:bg-violet-950/60 border-violet-300 dark:border-violet-700 text-violet-900 dark:text-violet-100'
+                              : 'bg-slate-50/85 hover:bg-violet-50/65 dark:bg-slate-800/65 dark:hover:bg-slate-800 border-slate-200/85 dark:border-slate-700/80 text-slate-700 dark:text-slate-200'
                           }`}
-                          title="ใช้ชื่อดีลเลอร์จากหน้าโฮม"
                         >
-                          {activeDealerName.trim()}
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <Building2
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isPickerOpen
+                                  ? 'text-violet-600 dark:text-violet-400'
+                                  : 'text-slate-400 dark:text-slate-500'
+                              }`}
+                            />
+                            <span className="text-[11px] font-bold truncate">
+                              เลือกรายชื่อสาขาแนะนำ
+                            </span>
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-white/90 dark:bg-slate-900/70 text-slate-500 dark:text-slate-400 border border-slate-200/70 dark:border-slate-700 tabular-nums shrink-0">
+                              {suggestedDealerOptions.length}
+                            </span>
+                          </div>
+                          <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-violet-700 dark:text-violet-300 shrink-0 whitespace-nowrap">
+                            <span>{isPickerOpen ? 'ซ่อน' : 'เลือก'}</span>
+                            <ChevronDown
+                              className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                                isPickerOpen ? 'rotate-180' : 'rotate-0'
+                              }`}
+                            />
+                          </span>
                         </button>
-                      )}
-                    {catalogDealers.map((sug) => (
-                      <button
-                        key={sug}
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('light');
-                          handleUpdateDealerName(dealer.id, sug);
-                        }}
-                        className={`text-[9px] px-1.5 py-0.5 rounded-md border transition-all ${
-                          dealer.dealerName === sug
-                            ? 'bg-violet-600 text-white border-violet-600 font-bold'
-                            : 'bg-white dark:bg-slate-800 hover:bg-violet-50 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                        }`}
-                      >
-                        {sug}
-                      </button>
-                    ))}
-                  </div>
+
+                        <div
+                          className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+                            isPickerOpen
+                              ? 'grid-rows-[1fr] opacity-100'
+                              : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                          }`}
+                          aria-hidden={!isPickerOpen}
+                        >
+                          <div className="overflow-hidden">
+                            <div className="p-2 rounded-xl bg-white dark:bg-slate-900/95 border border-violet-200/90 dark:border-violet-800/70 shadow-sm space-y-1.5">
+                              {/* Search input inside dropdown */}
+                              <div className="relative flex items-center">
+                                <Search className="w-3.5 h-3.5 text-violet-500 dark:text-violet-400 absolute left-2.5 pointer-events-none" />
+                                <input
+                                  type="text"
+                                  value={isPickerOpen ? dealerPickerQuery : ''}
+                                  onChange={(e) => setDealerPickerQuery(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Escape') {
+                                      setOpenDealerPickerId(null);
+                                      setDealerPickerQuery('');
+                                    }
+                                  }}
+                                  placeholder="ค้นหาชื่อสาขาหรือดีลเลอร์..."
+                                  className="w-full h-8 pl-8 pr-7 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11.5px] font-semibold text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20"
+                                />
+                                {isPickerOpen && dealerPickerQuery && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setDealerPickerQuery('')}
+                                    className="absolute right-1.5 w-5 h-5 rounded-full bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
+                                    aria-label="ล้างคำค้นหา"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+
+                              {/* Vertical scrollable dropdown list */}
+                              <div className="max-h-[210px] overflow-y-auto overscroll-contain space-y-1 pr-0.5">
+                                {filteredOptions.length === 0 ? (
+                                  <div className="py-3 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                                    ไม่พบสาขาที่ตรงกับ "{dealerPickerQuery}"
+                                  </div>
+                                ) : (
+                                  filteredOptions.map((opt) => {
+                                    const isSelected =
+                                      normalizeDealerMatchKey(dealer.dealerName) ===
+                                      normalizeDealerMatchKey(opt.name);
+                                    return (
+                                      <button
+                                        key={opt.name}
+                                        type="button"
+                                        onClick={() => {
+                                          triggerHaptic(isSelected ? 'light' : 'success');
+                                          handleUpdateDealerName(dealer.id, opt.name);
+                                          setOpenDealerPickerId(null);
+                                          setDealerPickerQuery('');
+                                        }}
+                                        className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
+                                          isSelected
+                                            ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white border-violet-600 shadow-2xs'
+                                            : 'bg-slate-50/70 hover:bg-violet-50 dark:bg-slate-800/70 dark:hover:bg-slate-700/80 text-slate-800 dark:text-slate-100 border-transparent hover:border-violet-200 dark:hover:border-violet-700'
+                                        }`}
+                                      >
+                                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                                          <span
+                                            className={`text-xs font-bold truncate ${
+                                              isSelected
+                                                ? 'text-white'
+                                                : 'text-slate-800 dark:text-slate-100'
+                                            }`}
+                                          >
+                                            {opt.name}
+                                          </span>
+                                          {opt.isFromHome && (
+                                            <span
+                                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                                                isSelected
+                                                  ? 'bg-white/20 text-white'
+                                                  : 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300'
+                                              }`}
+                                            >
+                                              จากหน้าโฮม
+                                            </span>
+                                          )}
+                                        </div>
+                                        {isSelected && (
+                                          <Check className="w-3.5 h-3.5 text-white shrink-0" />
+                                        )}
+                                      </button>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Finances Table / Rows inside this Dealer */}
                   <div className="space-y-1.5">
