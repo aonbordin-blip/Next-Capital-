@@ -21,6 +21,7 @@ export interface DailyReportFinanceRow {
   id: string;
   name: string;
   count: string;
+  manualCount?: boolean;
 }
 
 export interface DailyReportDealerEntry {
@@ -166,7 +167,7 @@ export function aggregateCasesForDate(
 export function mergeDailyCasesIntoReportDealers(
   existingDealers: readonly DailyReportDealerEntry[],
   tallies: readonly DealerCaseTally[],
-  options?: { resetMissingAutoDealers?: boolean }
+  options?: { resetMissingAutoDealers?: boolean; forceOverwriteManual?: boolean }
 ): { dealers: DailyReportDealerEntry[]; changed: boolean } {
   const tallyByKey = new Map<string, DealerCaseTally>();
   for (const t of tallies) {
@@ -176,6 +177,7 @@ export function mergeDailyCasesIntoReportDealers(
   let changed = false;
   const matchedKeys = new Set<string>();
   const now = Date.now();
+  const forceOverwriteManual = options?.forceOverwriteManual === true;
 
   const updatedExisting: DailyReportDealerEntry[] = existingDealers.map((dealer) => {
     const key = normalizeDealerMatchKey(dealer.dealerName);
@@ -186,11 +188,22 @@ export function mergeDailyCasesIntoReportDealers(
       const ncapIdx = dealer.finances.findIndex((f) => isNcapFinanceName(f.name));
       if (ncapIdx >= 0) {
         const currentNcap = dealer.finances[ncapIdx];
-        if (currentNcap.count.trim() !== tally.formattedCount) {
+        if (currentNcap.manualCount && !forceOverwriteManual) {
+          return dealer;
+        }
+        const needsCountUpdate = currentNcap.count.trim() !== tally.formattedCount;
+        const needsFlagClear = forceOverwriteManual && Boolean(currentNcap.manualCount);
+        if (needsCountUpdate || needsFlagClear) {
           changed = true;
-          const nextFinances = dealer.finances.map((f, idx) =>
-            idx === ncapIdx ? { ...f, count: tally.formattedCount } : f
-          );
+          const nextFinances = dealer.finances.map((f, idx) => {
+            if (idx !== ncapIdx) return f;
+            const nextRow: DailyReportFinanceRow = {
+              id: f.id,
+              name: f.name,
+              count: tally.formattedCount,
+            };
+            return nextRow;
+          });
           return { ...dealer, finances: nextFinances };
         }
         return dealer;
@@ -207,17 +220,25 @@ export function mergeDailyCasesIntoReportDealers(
       };
     }
 
-    // Dealer has no saved cases on this date; if it was auto-added with no competitors, zero NCAP (or keep user data)
+    // Dealer has no saved cases on this date; if it was auto-added with no competitors, zero NCAP (unless manually edited)
     if (options?.resetMissingAutoDealers && dealer.autoAdded) {
       const ncapIdx = dealer.finances.findIndex((f) => isNcapFinanceName(f.name));
-      if (ncapIdx >= 0 && dealer.finances[ncapIdx].count !== '0') {
-        changed = true;
-        return {
-          ...dealer,
-          finances: dealer.finances.map((f, idx) =>
-            idx === ncapIdx ? { ...f, count: '0' } : f
-          ),
-        };
+      if (ncapIdx >= 0) {
+        const currentNcap = dealer.finances[ncapIdx];
+        if (currentNcap.manualCount && !forceOverwriteManual) {
+          return dealer;
+        }
+        const needsZero = currentNcap.count !== '0';
+        const needsFlagClear = forceOverwriteManual && Boolean(currentNcap.manualCount);
+        if (needsZero || needsFlagClear) {
+          changed = true;
+          return {
+            ...dealer,
+            finances: dealer.finances.map((f, idx) =>
+              idx === ncapIdx ? { id: f.id, name: f.name, count: '0' } : f
+            ),
+          };
+        }
       }
     }
 

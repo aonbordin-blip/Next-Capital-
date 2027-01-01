@@ -64,6 +64,7 @@ export interface FinanceItem {
   id: string;
   name: string;
   count: string;
+  manualCount?: boolean;
 }
 
 export interface DealerReport {
@@ -313,6 +314,7 @@ function normalizeStoredDealers(rawList: unknown): DealerReport[] {
             id: f.id || `f-${Date.now()}-${idx}-${fIdx}`,
             name: normalizeFinanceName(f.name || ''),
             count: typeof f.count === 'string' ? f.count : '0',
+            ...(f.manualCount === true ? { manualCount: true } : {}),
           }))
         : createNcapOnlyFinances('0'),
   }));
@@ -556,7 +558,7 @@ export function DailyFinanceReportCard({
       if (detail.uid !== activeUidRef.current) return;
       const rec = detail.map?.[reportDate];
       if (!rec) return;
-      if (rec.updatedAt > loadedUpdatedAtRef.current) {
+      if (rec.updatedAt > loadedUpdatedAtRef.current && !pendingPersistMetaRef.current) {
         const tallies = aggregateCasesForDate(getSavedCases(), reportDate);
         const normalized = normalizeStoredDealers(rec.dealers);
         const { dealers: merged } = mergeDailyCasesIntoReportDealers(normalized, tallies, {
@@ -615,7 +617,10 @@ export function DailyFinanceReportCard({
         { resetMissingAutoDealers: true }
       );
       if (changed) {
-        pendingPersistMetaRef.current = { updatedAt: Date.now(), pushToCloud: true };
+        pendingPersistMetaRef.current = {
+          updatedAt: Math.max(Date.now(), loadedUpdatedAtRef.current + 1),
+          pushToCloud: true,
+        };
         return merged;
       }
       return prev;
@@ -931,7 +936,9 @@ export function DailyFinanceReportCard({
   };
 
   const updateDealersByUser = (updater: (prev: DealerReport[]) => DealerReport[]) => {
-    pendingPersistMetaRef.current = { updatedAt: Date.now(), pushToCloud: true };
+    const nextStamp = Math.max(Date.now(), loadedUpdatedAtRef.current + 1);
+    loadedUpdatedAtRef.current = nextStamp;
+    pendingPersistMetaRef.current = { updatedAt: nextStamp, pushToCloud: true };
     setDealers(updater);
   };
 
@@ -970,11 +977,13 @@ export function DailyFinanceReportCard({
   // Update dealer name
   const handleUpdateDealerName = (dealerId: string, name: string) => {
     updateDealersByUser((prev) =>
-      prev.map((d) => (d.id === dealerId ? { ...d, dealerName: name } : d))
+      prev.map((d) =>
+        d.id === dealerId ? { ...d, dealerName: name, autoAdded: false } : d
+      )
     );
   };
 
-  // Update finance count
+  // Update finance count (marks manualCount so auto-sync will never overwrite user's edit)
   const handleUpdateFinanceCount = (
     dealerId: string,
     financeId: string,
@@ -986,7 +995,25 @@ export function DailyFinanceReportCard({
         return {
           ...d,
           finances: d.finances.map((f) =>
-            f.id === financeId ? { ...f, count: newCount } : f
+            f.id === financeId ? { ...f, count: newCount, manualCount: true } : f
+          ),
+        };
+      })
+    );
+  };
+
+  // Restore a single dealer's NCAP row back to automatic real-case tally
+  const handleResetDealerNcapToAuto = (dealerId: string, tallyCount: string) => {
+    triggerHaptic('selection');
+    updateDealersByUser((prev) =>
+      prev.map((d) => {
+        if (d.id !== dealerId) return d;
+        return {
+          ...d,
+          finances: d.finances.map((f) =>
+            isNcapFinanceName(f.name)
+              ? { id: f.id, name: f.name, count: tallyCount }
+              : f
           ),
         };
       })
@@ -1044,7 +1071,7 @@ export function DailyFinanceReportCard({
     updateDealersByUser((prev) =>
       prev.map((d) => ({
         ...d,
-        finances: d.finances.map((f) => ({ ...f, count: '0' })),
+        finances: d.finances.map((f) => ({ ...f, count: '0', manualCount: true })),
       }))
     );
     setPendingConfirmAction(null);
@@ -1058,6 +1085,7 @@ export function DailyFinanceReportCard({
     updateDealersByUser((prev) => {
       const { dealers: merged } = mergeDailyCasesIntoReportDealers(prev, latestTallies, {
         resetMissingAutoDealers: true,
+        forceOverwriteManual: true,
       });
       return merged;
     });
@@ -1404,17 +1432,36 @@ export function DailyFinanceReportCard({
                       </div>
                     </div>
 
-                    {matchedTally && (
-                      <div className="pl-8 flex items-center gap-1.5 flex-wrap">
-                        <span className="inline-flex items-center gap-1 text-[9.5px] font-bold px-1.5 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/80 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800/70 whitespace-nowrap">
-                          <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
-                          <span>ลิงก์เคสจริง</span>
-                        </span>
-                        <span className="text-[9.5px] font-semibold text-[#71869D] dark:text-slate-400 tabular-nums">
-                          A:{matchedTally.approved} · P:{matchedTally.pending} · R:{matchedTally.rejected}
-                        </span>
-                      </div>
-                    )}
+                    {matchedTally && (() => {
+                      const ncapRow = dealer.finances.find((f) => isNcapFinanceName(f.name));
+                      const isManuallyOverridden = Boolean(
+                        ncapRow?.manualCount &&
+                          ncapRow.count.trim() !== matchedTally.formattedCount
+                      );
+                      return (
+                        <div className="pl-8 flex items-center gap-1.5 flex-wrap">
+                          <span className="inline-flex items-center gap-1 text-[9.5px] font-bold px-1.5 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/80 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800/70 whitespace-nowrap">
+                            <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
+                            <span>ลิงก์เคสจริง</span>
+                          </span>
+                          <span className="text-[9.5px] font-semibold text-[#71869D] dark:text-slate-400 tabular-nums">
+                            A:{matchedTally.approved} · P:{matchedTally.pending} · R:{matchedTally.rejected}
+                          </span>
+                          {isManuallyOverridden && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleResetDealerNcapToAuto(dealer.id, matchedTally.formattedCount)
+                              }
+                              className="inline-flex items-center gap-1 text-[9.5px] font-bold px-1.5 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/70 dark:hover:bg-amber-900/70 text-amber-700 dark:text-amber-300 border border-amber-200/90 dark:border-amber-800/70 whitespace-nowrap cursor-pointer transition-colors"
+                              title={`กดเพื่อดึงยอดอัตโนมัติ ${matchedTally.formattedCount} กลับมา`}
+                            >
+                              <span>แก้ไขเอง · กลับเป็น {matchedTally.formattedCount}</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Compact Slide-Down Suggested Dealer Dropdown */}
@@ -1603,7 +1650,7 @@ export function DailyFinanceReportCard({
                               value={f.name}
                               onChange={(e) => {
                                 const newName = e.target.value;
-                                setDealers((prev) =>
+                                updateDealersByUser((prev) =>
                                   prev.map((d) =>
                                     d.id === dealer.id
                                       ? {

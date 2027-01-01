@@ -2,6 +2,7 @@ export interface DailyReportFinanceEntry {
   id: string;
   name: string;
   count: string;
+  manualCount?: boolean;
 }
 
 export interface DailyReportDealerEntry {
@@ -58,11 +59,15 @@ export function sanitizeDailyReportDealerEntry(
     const f = rawFinances[i];
     if (!f || typeof f !== 'object' || Array.isArray(f)) continue;
     const fObj = f as Record<string, unknown>;
-    finances.push({
+    const entry: DailyReportFinanceEntry = {
       id: cleanSingleId(fObj.id, `f-${idx}-${i}`),
       name: cleanText(fObj.name, 80).trim(),
       count: cleanText(fObj.count, 40),
-    });
+    };
+    if (fObj.manualCount === true) {
+      entry.manualCount = true;
+    }
+    finances.push(entry);
   }
 
   const sanitized: DailyReportDealerEntry = {
@@ -192,6 +197,7 @@ function canonicalDateRecordJson(rec: DailyReportDateRecord | undefined): string
         id: f.id,
         name: f.name,
         count: f.count,
+        manualCount: f.manualCount === true,
       })),
     })),
   });

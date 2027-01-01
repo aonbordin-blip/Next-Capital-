@@ -5,8 +5,25 @@ export interface FaceBoundingBox {
   xmax: number;
 }
 
+export type ScanSourceType =
+  | 'thai_id_card'
+  | 'driver_license'
+  | 'passport'
+  | 'other_id'
+  | 'document'
+  | 'chat_or_text'
+  | 'portrait_photo';
+
+export interface FacePoint {
+  x: number;
+  y: number;
+}
+
 export interface ThaiIdScanData {
+  sourceType?: ScanSourceType;
+  sourceLabelTh?: string;
   idNumber: string;
+  idNumberValid?: boolean;
   titleTh?: string;
   firstNameTh?: string;
   lastNameTh?: string;
@@ -16,14 +33,21 @@ export interface ThaiIdScanData {
   expiryDateIso?: string;
   isLifetime?: boolean;
   addressTh: string;
+  phone?: string;
+  occupation?: string;
+  income?: string;
+  confidenceNoteTh?: string;
   cardOrientationDeg?: number;
+  faceBoxSource?: 'ai' | 'local' | 'template' | 'none';
   cardBox?: FaceBoundingBox;
   faceBox?: FaceBoundingBox;
   headBox?: FaceBoundingBox;
+  eyeMidpoint?: FacePoint;
 }
 
 export interface PortraitCropOptions {
   headBox?: FaceBoundingBox | null;
+  eyeMidpoint?: FacePoint | null;
   cardOrientationDeg?: number;
   fineRollDeg?: number;
   innerInsetRatio?: number;
@@ -182,11 +206,11 @@ export async function compressImageForIdScan(
     throw new Error('ไม่พบไฟล์ภาพ');
   }
 
-  // 1360px preserves fine Thai vowels, house numbers & 13-digit serials clearly (~140-230KB),
-  // while 1600px keeps extracted face portraits sharp.
-  const MAX_DIMENSION = 1360;
-  const MAX_PORTRAIT_DIMENSION = 1600;
-  const JPEG_QUALITY = 0.84;
+  // 2048px preserves fine Thai vowels, laser text, house numbers & chat screenshots clearly,
+  // while 2200px keeps extracted face portraits razor sharp.
+  const MAX_DIMENSION = 2048;
+  const MAX_PORTRAIT_DIMENSION = 2200;
+  const JPEG_QUALITY = 0.91;
 
   let objectUrl: string | null = null;
   try {
@@ -255,8 +279,8 @@ export async function compressImageForIdScan(
     ctx.filter = 'none';
 
     let previewDataUrl = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
-    if (previewDataUrl.length > 950_000) {
-      previewDataUrl = canvas.toDataURL('image/jpeg', 0.74);
+    if (previewDataUrl.length > 2_200_000) {
+      previewDataUrl = canvas.toDataURL('image/jpeg', 0.82);
     }
 
     let portraitSourceDataUrl = previewDataUrl;
@@ -321,7 +345,8 @@ export async function compressImageForIdScan(
 
 export function captureIdCardFrameFromVideo(
   videoEl: HTMLVideoElement,
-  guideEl?: HTMLElement | null
+  guideEl?: HTMLElement | null,
+  mode: 'card' | 'full' = 'card'
 ): PreparedIdScanImage {
   const vw = videoEl.videoWidth || 1280;
   const vh = videoEl.videoHeight || 720;
@@ -331,7 +356,7 @@ export function captureIdCardFrameFromVideo(
   let sw = vw;
   let sh = vh;
 
-  if (guideEl) {
+  if (mode === 'card' && guideEl) {
     const vRect = videoEl.getBoundingClientRect();
     const gRect = guideEl.getBoundingClientRect();
     if (vRect.width > 20 && vRect.height > 20 && gRect.width > 20 && gRect.height > 20) {
@@ -344,9 +369,9 @@ export function captureIdCardFrameFromVideo(
 
       const gx = gRect.left - vRect.left + offsetX;
       const gy = gRect.top - vRect.top + offsetY;
-      // Add generous 12% padding around the alignment guide so card edges are never clipped
-      const padX = gRect.width * 0.12;
-      const padY = gRect.height * 0.16;
+      // Add generous padding around the alignment guide so card edges & portrait corner are never clipped
+      const padX = gRect.width * 0.18;
+      const padY = gRect.height * 0.22;
 
       const rawSx = Math.floor((gx - padX) / coverScale);
       const rawSy = Math.floor((gy - padY) / coverScale);
@@ -367,7 +392,7 @@ export function captureIdCardFrameFromVideo(
     }
   }
 
-  const MAX_SIDE = 1440;
+  const MAX_SIDE = 1920;
   const outScale = Math.min(1, MAX_SIDE / Math.max(sw, sh));
   const outW = Math.max(1, Math.round(sw * outScale));
   const outH = Math.max(1, Math.round(sh * outScale));
@@ -386,9 +411,9 @@ export function captureIdCardFrameFromVideo(
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, outW, outH);
 
-  let previewDataUrl = canvas.toDataURL('image/jpeg', 0.88);
-  if (previewDataUrl.length > 980_000) {
-    previewDataUrl = canvas.toDataURL('image/jpeg', 0.78);
+  let previewDataUrl = canvas.toDataURL('image/jpeg', 0.91);
+  if (previewDataUrl.length > 1_800_000) {
+    previewDataUrl = canvas.toDataURL('image/jpeg', 0.82);
   }
   const commaIdx = previewDataUrl.indexOf(',');
   const base64 = commaIdx >= 0 ? previewDataUrl.slice(commaIdx + 1) : previewDataUrl;
@@ -423,7 +448,7 @@ export async function prepareDataUrlForIdScan(
   const rotW = swapDims ? natH : natW;
   const rotH = swapDims ? natW : natH;
 
-  const MAX_SIDE = 1440;
+  const MAX_SIDE = 1920;
   const scale = Math.min(1, MAX_SIDE / Math.max(rotW, rotH));
   const outW = Math.max(1, Math.round(rotW * scale));
   const outH = Math.max(1, Math.round(rotH * scale));
@@ -441,7 +466,7 @@ export async function prepareDataUrlForIdScan(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   if (options?.enhanceContrast) {
-    ctx.filter = 'contrast(1.25) brightness(1.06) saturate(0.95)';
+    ctx.filter = 'contrast(1.24) brightness(1.06) saturate(0.96)';
   }
   ctx.translate(outW / 2, outH / 2);
   if (deg !== 0) {
@@ -452,9 +477,9 @@ export async function prepareDataUrlForIdScan(
   ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
   ctx.filter = 'none';
 
-  let previewDataUrl = canvas.toDataURL('image/jpeg', 0.86);
-  if (previewDataUrl.length > 980_000) {
-    previewDataUrl = canvas.toDataURL('image/jpeg', 0.76);
+  let previewDataUrl = canvas.toDataURL('image/jpeg', 0.9);
+  if (previewDataUrl.length > 1_800_000) {
+    previewDataUrl = canvas.toDataURL('image/jpeg', 0.8);
   }
   const commaIdx = previewDataUrl.indexOf(',');
   const base64 = commaIdx >= 0 ? previewDataUrl.slice(commaIdx + 1) : previewDataUrl;
@@ -671,7 +696,8 @@ export async function extractPortraitSearchPatch(
   sourceDataUrl: string,
   cardOrientationDeg?: number,
   cardBox?: FaceBoundingBox | null,
-  faceBox?: FaceBoundingBox | null
+  faceBox?: FaceBoundingBox | null,
+  sourceType?: ScanSourceType
 ): Promise<PortraitSearchPatch | null> {
   if (!sourceDataUrl) return null;
   try {
@@ -707,16 +733,17 @@ export async function extractPortraitSearchPatch(
 
     const uCard = cardBox ? rotateNormBoxClockwise(cardBox, deg) : null;
     const uFace = faceBox ? rotateNormBoxClockwise(faceBox, deg) : null;
+    const isThaiId = !sourceType || sourceType === 'thai_id_card';
 
     let searchBox: FaceBoundingBox | null = null;
-    if (uCard && uCard.xmax - uCard.xmin >= 60 && uCard.ymax - uCard.ymin >= 60) {
+    if (isThaiId && uCard && uCard.xmax - uCard.xmin >= 60 && uCard.ymax - uCard.ymin >= 60) {
       const cw = uCard.xmax - uCard.xmin;
       const ch = uCard.ymax - uCard.ymin;
       searchBox = {
-        xmin: Math.max(0, Math.round(uCard.xmin + cw * 0.58)),
-        xmax: Math.min(1000, Math.round(uCard.xmax + cw * 0.05)),
-        ymin: Math.max(0, Math.round(uCard.ymin + ch * 0.26)),
-        ymax: Math.min(1000, Math.round(uCard.ymax + ch * 0.05)),
+        xmin: Math.max(0, Math.round(uCard.xmin + cw * 0.55)),
+        xmax: Math.min(1000, Math.round(uCard.xmax + cw * 0.06)),
+        ymin: Math.max(0, Math.round(uCard.ymin + ch * 0.22)),
+        ymax: Math.min(1000, Math.round(uCard.ymax + ch * 0.06)),
       };
     }
 
@@ -724,10 +751,10 @@ export async function extractPortraitSearchPatch(
       const fw = uFace.xmax - uFace.xmin;
       const fh = uFace.ymax - uFace.ymin;
       const paddedFace: FaceBoundingBox = {
-        xmin: Math.max(0, Math.round(uFace.xmin - Math.max(30, fw * 0.45))),
-        xmax: Math.min(1000, Math.round(uFace.xmax + Math.max(30, fw * 0.45))),
-        ymin: Math.max(0, Math.round(uFace.ymin - Math.max(30, fh * 0.45))),
-        ymax: Math.min(1000, Math.round(uFace.ymax + Math.max(30, fh * 0.4))),
+        xmin: Math.max(0, Math.round(uFace.xmin - Math.max(42, fw * 0.6))),
+        xmax: Math.min(1000, Math.round(uFace.xmax + Math.max(42, fw * 0.6))),
+        ymin: Math.max(0, Math.round(uFace.ymin - Math.max(42, fh * 0.6))),
+        ymax: Math.min(1000, Math.round(uFace.ymax + Math.max(42, fh * 0.55))),
       };
       searchBox = searchBox
         ? {
@@ -740,7 +767,9 @@ export async function extractPortraitSearchPatch(
     }
 
     if (!searchBox) {
-      searchBox = { xmin: 460, ymin: 240, xmax: 1000, ymax: 1000 };
+      searchBox = isThaiId
+        ? { xmin: 460, ymin: 240, xmax: 1000, ymax: 1000 }
+        : { xmin: 0, ymin: 0, xmax: 1000, ymax: 1000 };
     }
 
     const sx = Math.max(0, Math.floor((searchBox.xmin / 1000) * uW));
@@ -751,10 +780,10 @@ export async function extractPortraitSearchPatch(
     const sh = ey - sy;
     if (sw < 36 || sh < 36) return null;
 
-    const MAX_PATCH_SIDE = 480;
-    const scale = Math.min(1.6, MAX_PATCH_SIDE / Math.max(sw, sh));
-    const outW = Math.max(64, Math.round(sw * scale));
-    const outH = Math.max(64, Math.round(sh * scale));
+    const MAX_PATCH_SIDE = 768;
+    const scale = Math.min(1.8, MAX_PATCH_SIDE / Math.max(sw, sh));
+    const outW = Math.max(96, Math.round(sw * scale));
+    const outH = Math.max(96, Math.round(sh * scale));
 
     const patchCanvas = document.createElement('canvas');
     patchCanvas.width = outW;
@@ -768,7 +797,7 @@ export async function extractPortraitSearchPatch(
     pCtx.imageSmoothingQuality = 'high';
     pCtx.drawImage(uCanvas, sx, sy, sw, sh, 0, 0, outW, outH);
 
-    const dataUrl = patchCanvas.toDataURL('image/jpeg', 0.9);
+    const dataUrl = patchCanvas.toDataURL('image/jpeg', 0.92);
     const commaIdx = dataUrl.indexOf(',');
     const patchBase64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
     if (!patchBase64) return null;
@@ -788,16 +817,32 @@ export async function extractPortraitSearchPatch(
   }
 }
 
+function rotateNormPointClockwise(
+  pt: FacePoint,
+  deg: 0 | 90 | 180 | 270
+): FacePoint {
+  if (deg === 0) return { ...pt };
+  if (deg === 90) {
+    return { x: 1000 - pt.y, y: pt.x };
+  }
+  if (deg === 180) {
+    return { x: 1000 - pt.x, y: 1000 - pt.y };
+  }
+  return { x: pt.y, y: 1000 - pt.x };
+}
+
 export function mapRefinedFaceFromPatch(params: {
   patchPortraitBox?: FaceBoundingBox | null;
   patchHeadBox?: FaceBoundingBox | null;
+  patchEyeMidpoint?: FacePoint | null;
   uSearchBox: FaceBoundingBox;
   cardOrientationDeg?: number;
 }): {
   faceBox?: FaceBoundingBox;
   headBox?: FaceBoundingBox;
+  eyeMidpoint?: FacePoint;
 } {
-  const { patchPortraitBox, patchHeadBox, uSearchBox, cardOrientationDeg } = params;
+  const { patchPortraitBox, patchHeadBox, patchEyeMidpoint, uSearchBox, cardOrientationDeg } = params;
   const deg = normalizeOrientationDeg(cardOrientationDeg);
   const invDeg = ((360 - deg) % 360) as 0 | 90 | 180 | 270;
   const sw = uSearchBox.xmax - uSearchBox.xmin;
@@ -825,10 +870,20 @@ export function mapRefinedFaceFromPatch(params: {
       ? mapBox(patchPortraitBox)
       : undefined;
 
+  const uEye =
+    patchEyeMidpoint &&
+    Number.isFinite(patchEyeMidpoint.x) &&
+    Number.isFinite(patchEyeMidpoint.y)
+      ? {
+          x: Math.max(0, Math.min(1000, Math.round(uSearchBox.xmin + (patchEyeMidpoint.x / 1000) * sw))),
+          y: Math.max(0, Math.min(1000, Math.round(uSearchBox.ymin + (patchEyeMidpoint.y / 1000) * sh))),
+        }
+      : undefined;
+
   if (!uPortrait && uHead) {
     const hw = uHead.xmax - uHead.xmin;
     const hh = uHead.ymax - uHead.ymin;
-    const hcx = (uHead.xmin + uHead.xmax) / 2;
+    const hcx = uEye ? uEye.x : (uHead.xmin + uHead.xmax) / 2;
     const pw = hw * 1.95;
     const ph = hh * 2.15;
     uPortrait = {
@@ -842,6 +897,7 @@ export function mapRefinedFaceFromPatch(params: {
   return {
     ...(uPortrait ? { faceBox: rotateNormBoxClockwise(uPortrait, invDeg) } : {}),
     ...(uHead ? { headBox: rotateNormBoxClockwise(uHead, invDeg) } : {}),
+    ...(uEye ? { eyeMidpoint: rotateNormPointClockwise(uEye, invDeg) } : {}),
   };
 }
 
@@ -892,6 +948,12 @@ export async function cropIdCardFacePortrait(
           xmax: Math.max(0, Math.min(1000, options.headBox.xmax)),
         }
       : undefined;
+    let uEyeNorm: FacePoint | undefined = options?.eyeMidpoint
+      ? {
+          x: Math.max(0, Math.min(1000, options.eyeMidpoint.x)),
+          y: Math.max(0, Math.min(1000, options.eyeMidpoint.y)),
+        }
+      : undefined;
 
     if (deg !== 0) {
       const rotCanvas = document.createElement('canvas');
@@ -910,6 +972,9 @@ export async function cropIdCardFacePortrait(
         if (uHeadNorm) {
           uHeadNorm = rotateNormBoxClockwise(uHeadNorm, deg);
         }
+        if (uEyeNorm) {
+          uEyeNorm = rotateNormPointClockwise(uEyeNorm, deg);
+        }
       } else {
         uW = natW;
         uH = natH;
@@ -925,9 +990,8 @@ export async function cropIdCardFacePortrait(
     const bh = by2 - by1;
     if (bw < 12 || bh < 12) return undefined;
 
-    // Trim slightly inside the detected portrait slot / red border line
-    // so annotation strokes or outer card text never leak into the avatar
-    const inset = Math.max(0, Math.min(0.12, options?.innerInsetRatio ?? 0.02));
+    // Trim slightly inside the detected portrait slot so card borders/text never leak into avatar
+    const inset = Math.max(0, Math.min(0.12, options?.innerInsetRatio ?? 0.015));
     const ix1 = bx1 + bw * inset;
     const ix2 = bx2 - bw * inset;
     const iy1 = by1 + bh * inset;
@@ -940,9 +1004,9 @@ export async function cropIdCardFacePortrait(
       uHeadNorm && uHeadNorm.xmax > uHeadNorm.xmin && uHeadNorm.ymax > uHeadNorm.ymin
     );
 
-    let baseSide = Math.min(ibw, ibh);
+    let side = Math.min(ibw, ibh);
     let centerX = (ix1 + ix2) / 2;
-    let sy = iy1 + Math.max(0, (ibh - baseSide) * 0.14);
+    let sy = iy1 + Math.max(0, (ibh - side) * 0.14);
 
     if (hasValidHead && uHeadNorm) {
       const hx1 = (uHeadNorm.xmin / 1000) * uW;
@@ -952,46 +1016,59 @@ export async function cropIdCardFacePortrait(
       const hw = hx2 - hx1;
       const hh = hy2 - hy1;
       const headCx = (hx1 + hx2) / 2;
+      const anchorX = uEyeNorm ? (uEyeNorm.x / 1000) * uW : headCx;
 
       if (hw >= 6 && hh >= 8) {
-        // Balanced passport/avatar framing inside portrait rectangle without over-zooming
-        const idealHeadFramedSide = Math.max(hh * 2.15, hw * 2.05);
-        baseSide = Math.max(
-          Math.min(ibw, ibh) * 0.92,
-          Math.min(Math.max(ibw, ibh), idealHeadFramedSide)
-        );
-        baseSide = Math.min(baseSide, ibw, ibh);
+        // Balanced passport/avatar square framing without clipping hair or chin
+        const idealSide = Math.max(hh * 1.9, hw * 1.85);
+        const minReasonable = Math.min(ibw, ibh) * 0.8;
+        side = Math.max(minReasonable, Math.min(Math.max(ibw, ibh) * 1.05, idealSide));
+        side = Math.min(side, Math.min(uW, uH));
       }
 
-      if (headCx >= ix1 - ibw * 0.1 && headCx <= ix2 + ibw * 0.1) {
-        centerX = headCx * 0.7 + centerX * 0.3;
+      if (anchorX >= bx1 - bw * 0.18 && anchorX <= bx2 + bw * 0.18) {
+        centerX = anchorX;
       }
 
-      const targetSide = Math.max(20, Math.min(Math.min(uW, uH), baseSide / zoom));
-      // Leave clean headroom (~12%) above hair so face, neck & shoulders frame evenly
-      const candidateSy = hy1 - targetSide * 0.12;
-      if (candidateSy >= iy1 - bh * 0.04 && candidateSy <= iy2 - targetSide * 0.45) {
-        sy = candidateSy;
+      side = Math.max(20, Math.min(Math.min(uW, uH), side / zoom));
+
+      // Place eyes around ~38% down from top of avatar (classic portrait rule) when eye midpoint is available
+      if (uEyeNorm) {
+        const eyeY = (uEyeNorm.y / 1000) * uH;
+        const eyeBasedSy = eyeY - side * 0.38;
+        // Also ensure top of hair has breathing room
+        sy = Math.min(eyeBasedSy, hy1 - side * 0.08);
       } else {
-        sy = iy1 + Math.max(0, (ibh - targetSide) * 0.14);
+        sy = hy1 - side * 0.13;
       }
-      baseSide = targetSide * zoom;
+    } else {
+      if (uEyeNorm) {
+        const eyeX = (uEyeNorm.x / 1000) * uW;
+        const eyeY = (uEyeNorm.y / 1000) * uH;
+        if (eyeX >= bx1 - bw * 0.15 && eyeX <= bx2 + bw * 0.15) {
+          centerX = eyeX;
+        }
+        side = Math.max(20, Math.min(Math.min(uW, uH), side / zoom));
+        sy = eyeY - side * 0.38;
+      } else {
+        side = Math.max(20, Math.min(Math.min(uW, uH), side / zoom));
+        sy = iy1 + Math.max(0, (ibh - side) * 0.14);
+      }
     }
-
-    const side = Math.max(20, Math.min(Math.min(uW, uH), baseSide / zoom));
 
     const offsetXRatio = options?.offsetXRatio ?? 0;
     const offsetYRatio = options?.offsetYRatio ?? 0;
     let sx = centerX - side / 2 + offsetXRatio * side;
     sy = sy + offsetYRatio * side;
 
-    if (zoom >= 1 && side <= ibw) {
+    // Clamp cleanly to the image boundary so head-centered framing isn't pushed off-center by a tight box
+    if (zoom >= 1 && !hasValidHead && !uEyeNorm && side <= ibw) {
       sx = Math.max(ix1, Math.min(ix2 - side, sx));
     } else {
       sx = Math.max(0, Math.min(uW - side, sx));
     }
 
-    if (zoom >= 1 && side <= ibh) {
+    if (zoom >= 1 && !hasValidHead && !uEyeNorm && side <= ibh) {
       sy = Math.max(iy1, Math.min(iy2 - side, sy));
     } else {
       sy = Math.max(0, Math.min(uH - side, sy));
@@ -1004,7 +1081,7 @@ export async function cropIdCardFacePortrait(
 
     const rawRoll = Number(options?.fineRollDeg);
     const fineRoll =
-      Number.isFinite(rawRoll) && Math.abs(rawRoll) >= 1.2 && Math.abs(rawRoll) <= 18
+      Number.isFinite(rawRoll) && Math.abs(rawRoll) >= 1.0 && Math.abs(rawRoll) <= 20
         ? rawRoll
         : 0;
 

@@ -550,31 +550,31 @@ const StatBarTooltip: React.FC<{
   const deliveryPct = item.total > 0 ? Math.round((item.delivered / item.total) * 100) : 0;
 
   return (
-    <div className="rounded-xl bg-white/95 dark:bg-[#0c2444]/95 backdrop-blur-md border border-sky-200/90 dark:border-sky-500/40 shadow-xl px-3.5 py-2.5 text-xs text-slate-800 dark:text-sky-50 min-w-[185px]">
-      <div className="flex items-center justify-between gap-3 pb-1.5 border-b border-sky-100 dark:border-sky-800/50">
-        <span className="font-extrabold text-[#124a8a] dark:text-white">{item.fullLabel}</span>
-        <span className="text-[10.5px] font-bold text-sky-600 dark:text-sky-300 tabular-nums">
+    <div className="rounded-xl bg-[#f4f7fb]/95 dark:bg-[#1f2836]/95 backdrop-blur-sm border border-white/80 dark:border-white/10 shadow-lg px-3.5 py-2.5 text-xs text-slate-800 dark:text-slate-100 min-w-[185px]">
+      <div className="flex items-center justify-between gap-3 pb-1.5 border-b border-slate-200/80 dark:border-white/10">
+        <span className="font-extrabold text-slate-800 dark:text-white">{item.fullLabel}</span>
+        <span className="text-[10.5px] font-bold text-[#2563eb] dark:text-blue-400 tabular-nums">
           ส่งมอบ {deliveryPct}%
         </span>
       </div>
       <div className="pt-1.5 space-y-1 text-[11px] tabular-nums">
         <div className="flex items-center justify-between gap-3">
           <span className="inline-flex items-center gap-1.5 text-blue-600 dark:text-blue-300 font-semibold">
-            <span className="w-2 h-2 rounded-full bg-blue-500" />
+            <span className="w-2 h-2 rounded-full bg-[#2563eb]" />
             เคสทั้งหมด
           </span>
           <span className="font-extrabold">{item.total} เคส</span>
         </div>
         <div className="flex items-center justify-between gap-3">
-          <span className="inline-flex items-center gap-1.5 text-sky-600 dark:text-sky-300 font-semibold">
-            <span className="w-2 h-2 rounded-full bg-sky-400" />
+          <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold">
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
             รับรถแล้ว
           </span>
           <span className="font-extrabold">{item.delivered} คัน</span>
         </div>
-        <div className="flex items-center justify-between gap-3 pt-1 border-t border-sky-100 dark:border-sky-800/50">
-          <span className="text-slate-500 dark:text-sky-200/75">ยอดจัดรวม</span>
-          <span className="font-extrabold text-[#124a8a] dark:text-white">
+        <div className="flex items-center justify-between gap-3 pt-1 border-t border-slate-200/80 dark:border-white/10">
+          <span className="text-slate-500 dark:text-slate-400">ยอดจัดรวม</span>
+          <span className="font-extrabold text-slate-800 dark:text-white">
             {formatCompactBaht(item.finance)}
           </span>
         </div>
@@ -592,24 +592,24 @@ const HeroTrendTooltip: React.FC<{
   if (!item) return null;
 
   return (
-    <div className="rounded-xl bg-white/95 dark:bg-[#0c2444]/95 backdrop-blur-md border border-sky-200/90 dark:border-sky-400/35 shadow-xl px-3.5 py-2.5 text-xs min-w-[175px]">
-      <div className="font-extrabold text-[#124a8a] dark:text-sky-50 pb-1 border-b border-sky-100 dark:border-sky-800/60">
+    <div className="rounded-xl bg-[#f4f7fb]/95 dark:bg-[#1f2836]/95 backdrop-blur-sm border border-white/80 dark:border-white/10 shadow-lg px-3.5 py-2.5 text-xs min-w-[175px]">
+      <div className="font-extrabold text-slate-800 dark:text-slate-100 pb-1 border-b border-slate-200/80 dark:border-white/10">
         {item.fullLabel}
       </div>
       <div className="pt-1.5 space-y-1 text-[11px] tabular-nums">
         <div className="flex items-center justify-between gap-3">
-          <span className="text-slate-600 dark:text-sky-200/75">ยอดจัดรวม</span>
-          <span className="font-extrabold text-[#1a6fc4] dark:text-sky-300">
+          <span className="text-slate-500 dark:text-slate-400">ยอดจัดรวม</span>
+          <span className="font-extrabold text-[#2563eb] dark:text-blue-400">
             {formatCompactBaht(item.finance)}
           </span>
         </div>
         <div className="flex items-center justify-between gap-3">
-          <span className="text-slate-600 dark:text-sky-200/75">เคสทั้งหมด</span>
+          <span className="text-slate-500 dark:text-slate-400">เคสทั้งหมด</span>
           <span className="font-bold text-slate-800 dark:text-white">{item.total} เคส</span>
         </div>
         <div className="flex items-center justify-between gap-3">
-          <span className="text-slate-600 dark:text-sky-200/75">รับรถแล้ว</span>
-          <span className="font-bold text-sky-600 dark:text-sky-300">
+          <span className="text-slate-500 dark:text-slate-400">รับรถแล้ว</span>
+          <span className="font-bold text-emerald-600 dark:text-emerald-400">
             {item.delivered} คัน
           </span>
         </div>
@@ -1193,16 +1193,16 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
           <>
             <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
               <div className="min-w-0">
-                <h2 className="text-xl sm:text-2xl font-extrabold text-[#124a8a] dark:text-sky-50 tracking-tight leading-snug">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-800 dark:text-slate-100 tracking-tight leading-snug">
                   {greetingText}
                 </h2>
-                <p className="text-xs text-slate-600/90 dark:text-sky-100/80 tabular-nums mt-0.5">
+                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
                   งวด {formatMonthLabel(selectedMonth)} · เคสทั้งหมด {stats.totalCases} เคส · รับรถแล้ว{' '}
                   {stats.deliveredCount} คัน
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
                 <div className="flex items-center gap-0.5 saas-control-pill px-1.5 py-1 rounded-full">
                   <button
                     type="button"
@@ -1210,7 +1210,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                       triggerHaptic('light');
                       onShiftMonth(-1);
                     }}
-                    className="p-1.5 rounded-full hover:bg-sky-500/12 text-[#124a8a] dark:text-sky-100 cursor-pointer transition-colors"
+                    className="p-1.5 rounded-full hover:bg-blue-500/10 text-slate-600 dark:text-slate-200 hover:text-[#2563eb] cursor-pointer transition-colors"
                     aria-label="เดือนก่อนหน้า"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
@@ -1223,18 +1223,18 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                         triggerHaptic('light');
                         onSelectMonth(e.target.value);
                       }}
-                      className="appearance-none bg-transparent pl-2.5 pr-6 py-1 text-xs font-bold text-[#124a8a] dark:text-sky-50 focus:outline-none cursor-pointer"
+                      className="appearance-none bg-transparent pl-2.5 pr-6 py-1 text-xs font-bold text-slate-700 dark:text-slate-100 focus:outline-none cursor-pointer"
                     >
-                      <option value="all" className="dark:bg-[#0c2444]">
+                      <option value="all" className="dark:bg-[#1e2634]">
                         ทุกช่วงเวลา (ทั้งหมด)
                       </option>
                       {availableMonths.map((ym) => (
-                        <option key={ym} value={ym} className="dark:bg-[#0c2444]">
+                        <option key={ym} value={ym} className="dark:bg-[#1e2634]">
                           {formatMonthLabel(ym)}
                         </option>
                       ))}
                     </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-sky-600/75 dark:text-sky-300/75 pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2" />
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2" />
                   </div>
                   <button
                     type="button"
@@ -1242,7 +1242,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                       triggerHaptic('light');
                       onShiftMonth(1);
                     }}
-                    className="p-1.5 rounded-full hover:bg-sky-500/12 text-[#124a8a] dark:text-sky-100 cursor-pointer transition-colors"
+                    className="p-1.5 rounded-full hover:bg-blue-500/10 text-slate-600 dark:text-slate-200 hover:text-[#2563eb] cursor-pointer transition-colors"
                     aria-label="เดือนถัดไป"
                   >
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -1256,7 +1256,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                       triggerHaptic('light');
                       onSelectMonth(currentMonthKey);
                     }}
-                    className="p-2.5 rounded-full saas-control-pill text-sky-600 dark:text-sky-300 hover:brightness-95 cursor-pointer transition-all"
+                    className="p-2.5 rounded-full saas-control-pill text-[#2563eb] dark:text-blue-400 hover:brightness-97 cursor-pointer transition-all"
                     title="กลับไปยังเดือนปัจจุบัน"
                     aria-label="กลับไปยังเดือนปัจจุบัน"
                   >
@@ -1283,31 +1283,27 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
             </div>
 
             {/* =====================================================================
-                HERO GLASS BENTO ROW: Wide Trend Area Chart + Semicircular Goal Gauge
+                HERO NEUMORPHIC BENTO ROW: Recessed Trend Chart + Sculpted Goal Gauge
                ===================================================================== */}
-            <section className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
-              {/* Left 8 cols: Frosted Trend Area Chart */}
-              <div className="lg:col-span-8 saas-surface-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3 relative overflow-hidden">
-                <span
-                  className="pointer-events-none inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/95 dark:via-sky-300/35 to-transparent absolute"
-                  aria-hidden="true"
-                />
+            <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+              {/* Left 8 cols: Soft Neumorphic Trend Area Chart */}
+              <div className="lg:col-span-8 saas-surface-card rounded-[26px] p-4 sm:p-5 flex flex-col justify-between gap-3.5 relative">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-500 dark:text-sky-200/75">
+                    <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
                       ภาพรวมยอดจัด &amp; เคส
                     </div>
                     <div className="flex items-baseline gap-2.5 mt-0.5 flex-wrap">
-                      <span className="text-2xl sm:text-3xl font-black text-[#124a8a] dark:text-white tracking-tight tabular-nums">
+                      <span className="text-2xl sm:text-3xl font-black text-slate-800 dark:text-white tracking-tight tabular-nums">
                         {formatCompactBaht(stats.approvedTotalFinance)}
                       </span>
-                      <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-300 tabular-nums">
+                      <span className="text-[11px] font-semibold text-[#2563eb] dark:text-blue-400 tabular-nums">
                         อนุมัติ {stats.approvalRate.toFixed(0)}% · {stats.approvedTotalCount} เคส
                       </span>
                     </div>
                   </div>
 
-                  <div className="inline-flex items-center p-0.5 rounded-full bg-sky-500/[0.08] dark:bg-white/[0.07] border border-sky-500/15 dark:border-sky-300/18 shrink-0">
+                  <div className="inline-flex items-center gap-1 p-1 rounded-full neu-inset-well shrink-0">
                     <button
                       type="button"
                       onClick={() => {
@@ -1316,8 +1312,8 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                       }}
                       className={`px-3 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
                         statGraphTab === 'monthly'
-                          ? 'bg-[#1a6fc4] text-white dark:bg-sky-300 dark:text-[#08203c] shadow-xs'
-                          : 'text-slate-600 dark:text-sky-100/75 hover:text-[#124a8a] dark:hover:text-white'
+                          ? 'saas-control-pill text-[#2563eb] dark:text-blue-400'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
                       }`}
                     >
                       รายเดือน
@@ -1330,8 +1326,8 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                       }}
                       className={`px-3 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
                         statGraphTab === 'weekly'
-                          ? 'bg-[#1a6fc4] text-white dark:bg-sky-300 dark:text-[#08203c] shadow-xs'
-                          : 'text-slate-600 dark:text-sky-100/75 hover:text-[#124a8a] dark:hover:text-white'
+                          ? 'saas-control-pill text-[#2563eb] dark:text-blue-400'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
                       }`}
                     >
                       7 วัน
@@ -1339,7 +1335,8 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                   </div>
                 </div>
 
-                <div className="h-[190px] w-full">
+                {/* Recessed Dashed Neumorphic Chart Well (Signature motif from reference) */}
+                <div className="h-[198px] w-full rounded-2xl neu-dashed-well p-2.5">
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart
                       data={activeBarData}
@@ -1347,28 +1344,28 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                     >
                       <defs>
                         <linearGradient id="tsdHeroAreaFill" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#38bdf8" stopOpacity={0.42} />
-                          <stop offset="62%" stopColor="#93c5fd" stopOpacity={0.18} />
-                          <stop offset="100%" stopColor="#e0f2fe" stopOpacity={0.02} />
+                          <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.34} />
+                          <stop offset="65%" stopColor="#93c5fd" stopOpacity={0.14} />
+                          <stop offset="100%" stopColor="#dbeafe" stopOpacity={0.02} />
                         </linearGradient>
                       </defs>
                       <CartesianGrid
                         vertical={false}
                         strokeDasharray="3 4"
-                        stroke="rgba(26, 111, 196, 0.12)"
+                        stroke="rgba(100, 116, 139, 0.14)"
                       />
                       <XAxis
                         dataKey="label"
                         axisLine={false}
                         tickLine={false}
-                        tick={{ fontSize: 11, fill: '#4e6f91' }}
+                        tick={{ fontSize: 11, fill: '#64748b' }}
                         dy={6}
                       />
                       <YAxis
                         axisLine={false}
                         tickLine={false}
                         width={54}
-                        tick={{ fontSize: 10.5, fill: '#5f7e9e' }}
+                        tick={{ fontSize: 10.5, fill: '#64748b' }}
                         tickFormatter={(val: number) => {
                           if (!val) return '0';
                           if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}M`;
@@ -1380,7 +1377,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                       <Tooltip
                         content={<HeroTrendTooltip />}
                         cursor={{
-                          stroke: 'rgba(56, 189, 248, 0.55)',
+                          stroke: 'rgba(59, 130, 246, 0.45)',
                           strokeWidth: 1.5,
                           strokeDasharray: '4 4',
                         }}
@@ -1388,12 +1385,12 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                       <Area
                         type="monotone"
                         dataKey="finance"
-                        stroke="#1d7de2"
+                        stroke="#2563eb"
                         strokeWidth={2.5}
                         fill="url(#tsdHeroAreaFill)"
                         activeDot={{
                           r: 5,
-                          fill: '#38bdf8',
+                          fill: '#2563eb',
                           stroke: '#ffffff',
                           strokeWidth: 2,
                         }}
@@ -1405,54 +1402,50 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                 </div>
 
                 {/* Bottom 4-column unboxed summary strip */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-sky-500/12 dark:border-sky-300/15 tabular-nums">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2.5 border-t border-slate-300/45 dark:border-white/10 tabular-nums">
                   <div className="min-w-0">
-                    <div className="text-[10.5px] font-semibold text-slate-500 dark:text-sky-200/70">
+                    <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
                       ยอดจัดรวม
                     </div>
-                    <div className="text-sm font-extrabold text-[#124a8a] dark:text-white mt-0.5 truncate">
+                    <div className="text-sm font-extrabold text-slate-800 dark:text-white mt-0.5 truncate">
                       {formatCompactBaht(stats.totalFinance)}
                     </div>
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[10.5px] font-semibold text-slate-500 dark:text-sky-200/70">
+                    <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
                       อนุมัติแล้ว
                     </div>
-                    <div className="text-sm font-extrabold text-[#124a8a] dark:text-white mt-0.5 truncate">
+                    <div className="text-sm font-extrabold text-slate-800 dark:text-white mt-0.5 truncate">
                       {stats.approvedTotalCount} เคส
                     </div>
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[10.5px] font-semibold text-slate-500 dark:text-sky-200/70">
+                    <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
                       เฉลี่ยต่อเคส
                     </div>
-                    <div className="text-sm font-extrabold text-[#124a8a] dark:text-white mt-0.5 truncate">
+                    <div className="text-sm font-extrabold text-slate-800 dark:text-white mt-0.5 truncate">
                       {formatCompactBaht(stats.avgFinance)}
                     </div>
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[10.5px] font-semibold text-slate-500 dark:text-sky-200/70">
+                    <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
                       ค่าคอมฯ PA
                     </div>
-                    <div className="text-sm font-extrabold text-sky-600 dark:text-sky-300 mt-0.5 truncate">
+                    <div className="text-sm font-extrabold text-[#2563eb] dark:text-blue-400 mt-0.5 truncate">
                       {formatCompactBaht(commissionSummary.totalCommissionBaht)}
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Right 4 cols: Semicircular Monthly Goal Arc Gauge */}
-              <div className="lg:col-span-4 saas-surface-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3 relative overflow-hidden">
-                <span
-                  className="pointer-events-none inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/95 dark:via-sky-300/35 to-transparent absolute"
-                  aria-hidden="true"
-                />
+              {/* Right 4 cols: Sculpted Neumorphic Monthly Goal Arc Gauge */}
+              <div className="lg:col-span-4 saas-surface-card rounded-[26px] p-4 sm:p-5 flex flex-col justify-between gap-3 relative">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <h3 className="text-sm font-extrabold text-[#124a8a] dark:text-white tracking-tight">
+                    <h3 className="text-sm font-extrabold text-slate-800 dark:text-white tracking-tight">
                       เป้าหมายประจำเดือน
                     </h3>
-                    <p className="text-[11px] text-slate-500 dark:text-sky-200/75 mt-0.5 truncate">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                       อิงจากเคสรับรถแล้ว · {commissionSummary.tierRule.label}
                     </p>
                   </div>
@@ -1462,7 +1455,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                       triggerHaptic('selection');
                       onNavigateToCheckerCommission();
                     }}
-                    className="p-1.5 rounded-full bg-sky-500/[0.08] hover:bg-sky-500/[0.15] dark:bg-white/[0.08] dark:hover:bg-white/[0.15] text-[#1a6fc4] dark:text-sky-200 cursor-pointer transition-colors shrink-0"
+                    className="p-2 rounded-full saas-control-pill text-[#2563eb] dark:text-blue-400 hover:scale-105 active:scale-95 cursor-pointer transition-all shrink-0"
                     title="เปิดสรุปค่าคอมฯ PA"
                     aria-label="เปิดสรุปค่าคอมฯ PA"
                   >
@@ -1471,25 +1464,25 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                 </div>
 
                 {/* Semicircular Arc Gauge SVG */}
-                <div className="flex flex-col items-center justify-center py-1">
+                <div className="flex flex-col items-center justify-center py-1 rounded-2xl neu-inset-well">
                   <svg
                     viewBox="0 0 220 128"
-                    className="w-full max-w-[235px] h-auto overflow-visible"
+                    className="w-full max-w-[232px] h-auto overflow-visible"
                     role="img"
                     aria-label={`ความคืบหน้าเป้าหมายประจำเดือน ${goalPct}%`}
                   >
                     <defs>
                       <linearGradient id="tsdGoalArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-                        <stop offset="0%" stopColor="#1a6fc4" />
-                        <stop offset="55%" stopColor="#38bdf8" />
-                        <stop offset="100%" stopColor="#7dd3fc" />
+                        <stop offset="0%" stopColor="#1d4ed8" />
+                        <stop offset="55%" stopColor="#2563eb" />
+                        <stop offset="100%" stopColor="#60a5fa" />
                       </linearGradient>
                     </defs>
                     {/* Track Arc */}
                     <path
                       d="M 32 108 A 78 78 0 0 1 188 108"
                       fill="none"
-                      stroke="rgba(56, 189, 248, 0.2)"
+                      stroke="rgba(148, 163, 184, 0.24)"
                       strokeWidth={14}
                       strokeLinecap="round"
                     />
@@ -1514,7 +1507,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                       cy={tipY}
                       r={7}
                       fill="#ffffff"
-                      stroke="#1d7de2"
+                      stroke="#2563eb"
                       strokeWidth={3.5}
                       style={{
                         transition: 'cx 0.7s cubic-bezier(0.22, 1, 0.36, 1), cy 0.7s cubic-bezier(0.22, 1, 0.36, 1)',
@@ -1525,7 +1518,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                       x="110"
                       y="93"
                       textAnchor="middle"
-                      className="fill-[#124a8a] dark:fill-white font-black tabular-nums"
+                      className="fill-slate-800 dark:fill-white font-black tabular-nums"
                       style={{ fontSize: '34px' }}
                     >
                       {goalPct}%
@@ -1534,7 +1527,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                       x="110"
                       y="112"
                       textAnchor="middle"
-                      className="fill-slate-500 dark:fill-sky-200/75 font-semibold"
+                      className="fill-slate-500 dark:fill-slate-400 font-semibold"
                       style={{ fontSize: '11px' }}
                     >
                       {commissionSummary.achievementPercent > 0 ? 'Achievement PA' : 'อัตราส่งมอบสำเร็จ'}
@@ -1542,7 +1535,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                   </svg>
                 </div>
 
-                {/* Bottom 3 Compact Frosted Mini Cells */}
+                {/* Bottom 3 Compact Neumorphic Mini Cells */}
                 <div className="grid grid-cols-3 gap-2 tabular-nums">
                   <button
                     type="button"
@@ -1550,12 +1543,12 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                       triggerHaptic('selection');
                       onOpenSavedCases();
                     }}
-                    className="rounded-xl bg-white/75 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-sky-500/15 dark:border-sky-300/18 px-2.5 py-2 text-left transition-colors cursor-pointer min-w-0"
+                    className="rounded-xl saas-control-pill hover:-translate-y-0.5 active:scale-[0.98] px-2.5 py-2 text-left transition-all cursor-pointer min-w-0"
                   >
-                    <div className="text-[10px] font-semibold text-slate-500 dark:text-sky-200/75 truncate">
+                    <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate">
                       รับรถแล้ว
                     </div>
-                    <div className="text-sm font-extrabold text-[#124a8a] dark:text-white mt-0.5 truncate">
+                    <div className="text-sm font-extrabold text-slate-800 dark:text-white mt-0.5 truncate">
                       {stats.deliveredCount} คัน
                     </div>
                   </button>
@@ -1566,12 +1559,12 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                       triggerHaptic('selection');
                       onNavigateToDocuments();
                     }}
-                    className="rounded-xl bg-white/75 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-sky-500/15 dark:border-sky-300/18 px-2.5 py-2 text-left transition-colors cursor-pointer min-w-0"
+                    className="rounded-xl saas-control-pill hover:-translate-y-0.5 active:scale-[0.98] px-2.5 py-2 text-left transition-all cursor-pointer min-w-0"
                   >
-                    <div className="text-[10px] font-semibold text-slate-500 dark:text-sky-200/75 truncate">
+                    <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate">
                       รอรับรถ
                     </div>
-                    <div className="text-sm font-extrabold text-[#124a8a] dark:text-white mt-0.5 truncate">
+                    <div className="text-sm font-extrabold text-slate-800 dark:text-white mt-0.5 truncate">
                       {stats.approvedPendingDeliveryCount} คัน
                     </div>
                   </button>
@@ -1582,9 +1575,9 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                       triggerHaptic('selection');
                       onNavigateToCheckerCommission();
                     }}
-                    className="rounded-xl bg-[#1a6fc4] hover:bg-[#1560ad] dark:bg-sky-300 dark:hover:bg-sky-200 text-white dark:text-[#08203c] border border-sky-200/45 px-2.5 py-2 text-left shadow-sm transition-colors cursor-pointer min-w-0"
+                    className="rounded-xl btn-emerald-tablet px-2.5 py-2 text-left cursor-pointer min-w-0"
                   >
-                    <div className="text-[10px] font-semibold text-sky-100/95 dark:text-[#08203c]/75 truncate">
+                    <div className="text-[10px] font-semibold text-blue-100 truncate">
                       ค่าคอมฯ
                     </div>
                     <div className="text-sm font-extrabold mt-0.5 truncate">
@@ -2489,117 +2482,118 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
       {/* =====================================================================
           ROW 2: Left 2x2 Gradient Wave Cards + Right Deal Breakdown & Donut
          ===================================================================== */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
-        {/* Left 6 cols: 2x2 Gradient Wave Metric & Action Cards */}
-        <div className="lg:col-span-6 saas-surface-card rounded-2xl p-3.5 flex flex-col justify-between">
-          <div className="grid grid-cols-2 gap-3 h-full">
-            {/* Gradient Card 1: Clear Noon Sky */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        {/* Left 6 cols: 2x2 Sculpted Neumorphic Action & Metric Tiles */}
+        <div className="lg:col-span-6 saas-surface-card rounded-[26px] p-4 flex flex-col justify-between">
+          <div className="grid grid-cols-2 gap-3.5 h-full">
+            {/* Tile 1: Approved Finance (Soft Blue Icon Socket) */}
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 onNavigateToPeriodClosing();
               }}
-              className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#1c72c8] via-[#2b8be6] to-[#4faaf8] text-white p-4 text-center flex flex-col items-center justify-center min-h-[118px] shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all cursor-pointer border border-white/30"
+              className="group relative rounded-2xl saas-control-pill hover:-translate-y-0.5 active:scale-[0.985] p-4 text-left flex flex-col justify-between gap-3 min-h-[124px] transition-all cursor-pointer"
             >
-              <AnimatedCardWaterWave
-                frontDuration="5.4s"
-                backDuration="8.2s"
-                swellDuration="3.6s"
-                delay="0s"
-              />
-              <div className="relative z-10 space-y-1">
-                <div className="text-xl xl:text-2xl font-black tabular-nums tracking-tight drop-shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="w-10 h-10 rounded-xl bg-blue-100/90 dark:bg-blue-500/20 text-[#2563eb] dark:text-blue-300 flex items-center justify-center shrink-0">
+                  <Banknote className="w-5 h-5" />
+                </span>
+                <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-[#2563eb] group-hover:translate-x-0.5 transition-all" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-xl xl:text-2xl font-black text-slate-800 dark:text-white tabular-nums tracking-tight">
                   {formatCompactBaht(stats.approvedTotalFinance)}
                 </div>
-                <div className="text-[11px] font-bold text-white/95">
+                <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
                   ยอดจัดอนุมัติ · {stats.approvedTotalCount} เคส
                 </div>
-                <div className="text-[10px] font-medium text-sky-50/90">แตะเพื่อเปิดสรุปปิดยอด</div>
+                <div className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                  แตะเพื่อเปิดสรุปปิดยอด
+                </div>
               </div>
             </button>
 
-            {/* Gradient Card 2: Bright Horizon Blue (Opens Gasoline Allowance Popup) */}
+            {/* Tile 2: Gasoline Allowance (Soft Mint-Green Icon Socket) */}
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 setShowGasolineModal(true);
               }}
-              className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#1c82c7] via-[#2a9ce0] to-[#4dc2f7] text-white p-4 text-center flex flex-col items-center justify-center min-h-[118px] shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all cursor-pointer border border-white/30"
+              className="group relative rounded-2xl saas-control-pill hover:-translate-y-0.5 active:scale-[0.985] p-4 text-left flex flex-col justify-between gap-3 min-h-[124px] transition-all cursor-pointer"
               title="แตะเพื่อเปิดกล่องสรุปยอดค่าน้ำมันและจำลองเป้าหมาย"
             >
-              <AnimatedCardWaterWave
-                frontDuration="6.2s"
-                backDuration="9.0s"
-                swellDuration="4.1s"
-                delay="-1.7s"
-              />
-              <div className="relative z-10 space-y-1">
-                <div className="text-xl xl:text-2xl font-black tabular-nums tracking-tight drop-shadow-xs flex items-center justify-center gap-1.5">
-                  <Fuel className="w-4 h-4 shrink-0" />
-                  <span>{formatBaht(gasolineSummary.currentTier.allowanceBaht)}</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="w-10 h-10 rounded-xl bg-emerald-100/90 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                  <Fuel className="w-5 h-5" />
+                </span>
+                <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 group-hover:translate-x-0.5 transition-all" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-xl xl:text-2xl font-black text-slate-800 dark:text-white tabular-nums tracking-tight">
+                  {formatBaht(gasolineSummary.currentTier.allowanceBaht)}
                 </div>
-                <div className="text-[11px] font-bold text-white/95">
+                <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
                   ค่าน้ำมัน Checker · {commissionSummary.totalDeliveredContracts} สัญญา
                 </div>
-                <div className="text-[10px] font-medium text-sky-50/90">
-                  {gasolineSummary.currentTier.tierName} ({gasolineSummary.currentTier.shortRangeLabel} สัญญา) · แตะดูสรุป
+                <div className="text-[10px] font-medium text-slate-400 dark:text-slate-500 truncate">
+                  {gasolineSummary.currentTier.tierName} ({gasolineSummary.currentTier.shortRangeLabel} สัญญา)
                 </div>
               </div>
             </button>
 
-            {/* Gradient Card 3: Soft Twilight Azure */}
+            {/* Tile 3: Pending / Documents (Soft Amber Icon Socket) */}
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 onNavigateToDocuments();
               }}
-              className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#3168a8] via-[#3e7ec4] to-[#5a9de0] text-white p-4 text-center flex flex-col items-center justify-center min-h-[118px] shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all cursor-pointer border border-white/25"
+              className="group relative rounded-2xl saas-control-pill hover:-translate-y-0.5 active:scale-[0.985] p-4 text-left flex flex-col justify-between gap-3 min-h-[124px] transition-all cursor-pointer"
             >
-              <AnimatedCardWaterWave
-                frontDuration="5.8s"
-                backDuration="8.6s"
-                swellDuration="3.8s"
-                delay="-3.1s"
-              />
-              <div className="relative z-10 space-y-1">
-                <div className="text-xl xl:text-2xl font-black tabular-nums tracking-tight drop-shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="w-10 h-10 rounded-xl bg-amber-100/90 dark:bg-amber-500/20 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+                  <FileText className="w-5 h-5" />
+                </span>
+                <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-amber-600 group-hover:translate-x-0.5 transition-all" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-xl xl:text-2xl font-black text-slate-800 dark:text-white tabular-nums tracking-tight">
                   {stats.pendingCount + stats.approvedPendingDeliveryCount} เคส
                 </div>
-                <div className="text-[11px] font-bold text-white/95">
+                <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
                   รออนุมัติ {stats.pendingCount} · รอรับรถ {stats.approvedPendingDeliveryCount}
                 </div>
-                <div className="text-[10px] font-medium text-sky-50/90">
+                <div className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
                   แตะเพื่อจัดการเอกสาร & DV
                 </div>
               </div>
             </button>
 
-            {/* Gradient Card 4: Crisp Azure Breeze */}
+            {/* Tile 4: PA Commission (Soft Sky-Indigo Icon Socket) */}
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 onNavigateToCheckerCommission();
               }}
-              className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#1967bd] via-[#2782dc] to-[#3fa8f4] text-white p-4 text-center flex flex-col items-center justify-center min-h-[118px] shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all cursor-pointer border border-white/30"
+              className="group relative rounded-2xl saas-control-pill hover:-translate-y-0.5 active:scale-[0.985] p-4 text-left flex flex-col justify-between gap-3 min-h-[124px] transition-all cursor-pointer"
             >
-              <AnimatedCardWaterWave
-                frontDuration="6.5s"
-                backDuration="9.4s"
-                swellDuration="4.3s"
-                delay="-2.4s"
-              />
-              <div className="relative z-10 space-y-1">
-                <div className="text-xl xl:text-2xl font-black tabular-nums tracking-tight drop-shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="w-10 h-10 rounded-xl bg-sky-100/90 dark:bg-sky-500/20 text-sky-600 dark:text-sky-300 flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-5 h-5" />
+                </span>
+                <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-[#2563eb] group-hover:translate-x-0.5 transition-all" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-xl xl:text-2xl font-black text-slate-800 dark:text-white tabular-nums tracking-tight">
                   {formatBaht(commissionSummary.totalCommissionBaht)}
                 </div>
-                <div className="text-[11px] font-bold text-white/95">
+                <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
                   ค่าคอม PA · {commissionSummary.tierRule.label}
                 </div>
-                <div className="text-[10px] font-medium text-sky-50/95">
+                <div className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
                   Achievement {commissionSummary.achievementPercent.toFixed(1)}%
                 </div>
               </div>
@@ -2608,10 +2602,10 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
         </div>
 
         {/* Right 6 cols: Deal Details Breakdown Table + Stepped Variable-Radius Gradient Donut */}
-        <div className="lg:col-span-6 saas-surface-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3">
+        <div className="lg:col-span-6 saas-surface-card rounded-[26px] p-4 sm:p-5 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white tracking-tight">
+              <h3 className="text-sm font-extrabold text-slate-800 dark:text-white tracking-tight">
                 รายละเอียดสถานะดีล & ยอดจัด
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -2624,7 +2618,7 @@ export const TabletSaasDashboard: React.FC<TabletSaasDashboardProps> = ({
                 triggerHaptic('selection');
                 onOpenSavedCases();
               }}
-              className="px-2.5 py-1 rounded-full bg-sky-500/[0.08] hover:bg-sky-500/[0.15] dark:bg-white/[0.08] dark:hover:bg-white/[0.15] text-[11px] font-bold text-[#1a6fc4] dark:text-sky-300 flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              className="px-3 py-1.5 rounded-full saas-control-pill text-[11px] font-bold text-[#2563eb] dark:text-blue-400 flex items-center gap-1 cursor-pointer transition-all hover:scale-[1.02] whitespace-nowrap shrink-0"
             >
               <span>ตารางเคส</span>
               <ArrowRight className="w-3 h-3" />

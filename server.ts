@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import path from 'path';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import {
   registerLineWebhookRoute,
   registerLineApiRoutes,
@@ -80,18 +80,18 @@ function parseValidatedScanImage(
   }
 
   const approxBytes = Math.floor((base64Data.length * 3) / 4);
-  if (approxBytes < 100 || approxBytes > 6 * 1024 * 1024) {
+  if (approxBytes < 100 || approxBytes > 8 * 1024 * 1024) {
     return {
       ok: false,
-      error: 'ขนาดไฟล์ภาพไม่เหมาะสม (ต้องไม่เกิน 6MB)',
+      error: 'ขนาดไฟล์ภาพไม่เหมาะสม (ต้องไม่เกิน 8MB)',
     };
   }
 
   const buf = Buffer.from(base64Data, 'base64');
-  if (buf.length < 100 || buf.length > 6 * 1024 * 1024) {
+  if (buf.length < 100 || buf.length > 8 * 1024 * 1024) {
     return {
       ok: false,
-      error: 'ขนาดไฟล์ภาพไม่เหมาะสม (ต้องไม่เกิน 6MB)',
+      error: 'ขนาดไฟล์ภาพไม่เหมาะสม (ต้องไม่เกิน 8MB)',
     };
   }
 
@@ -172,14 +172,33 @@ type NormalizedBox = {
   xmax: number;
 };
 
+type ScanSourceType =
+  | 'thai_id_card'
+  | 'driver_license'
+  | 'passport'
+  | 'other_id'
+  | 'document'
+  | 'chat_or_text'
+  | 'portrait_photo';
+
 interface RawScanResult {
+  isRelevant?: boolean;
   isThaiNationalId?: boolean;
+  sourceType?: string;
+  sourceLabelTh?: string;
+  idNumberRaw?: string;
   idNumber?: string;
   fullNameTh?: string;
+  dateOfBirthText?: string;
   dateOfBirthIso?: string;
+  expiryDateText?: string;
   expiryDateIso?: string;
   isLifetime?: boolean;
   addressTh?: string;
+  phone?: string;
+  occupation?: string;
+  income?: string;
+  confidenceNoteTh?: string;
   cardOrientationDeg?: number;
   cardBox?: RawBoundingBox;
   faceBox?: RawBoundingBox;
@@ -203,7 +222,7 @@ function getGeminiClient(): GoogleGenAI {
       headers: {
         'User-Agent': 'aistudio-build',
       },
-      timeout: 25000,
+      timeout: 38000,
     },
   });
   cachedGeminiClient = { apiKey, client };
@@ -224,11 +243,26 @@ function isValidThaiMod11(digits: string): boolean {
   return check === Number(digits[12]);
 }
 
-function isValidIsoDate(val?: string): string {
+function isValidIsoDate(val?: string, opts?: { mustBePast?: boolean }): string {
   const s = String(val || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
   const [y, m, d] = s.split('-').map(Number);
   if (y < 1900 || y > 2150 || m < 1 || m > 12 || d < 1 || d > 31) return '';
+  const probe = new Date(Date.UTC(y, m - 1, d));
+  if (
+    probe.getUTCFullYear() !== y ||
+    probe.getUTCMonth() !== m - 1 ||
+    probe.getUTCDate() !== d
+  ) {
+    return '';
+  }
+  if (opts?.mustBePast) {
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+      now.getDate()
+    ).padStart(2, '0')}`;
+    if (s > todayIso || now.getFullYear() - y > 115) return '';
+  }
   return s;
 }
 
@@ -238,6 +272,60 @@ function normalizeWhitespace(val?: string, maxLen = 500): string {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, maxLen);
+}
+
+function cleanPhoneDigits(raw?: string): string {
+  const digits = String(raw || '').replace(/[^\d+]/g, '');
+  const normalized = digits.startsWith('+66') ? `0${digits.slice(3)}` : digits.replace(/\D/g, '');
+  const onlyDigits = normalized.replace(/\D/g, '');
+  if (onlyDigits.length >= 9 && onlyDigits.length <= 10 && onlyDigits.startsWith('0')) {
+    return onlyDigits;
+  }
+  return '';
+}
+
+function cleanIncomeDigits(raw?: string): string {
+  const s = String(raw || '').replace(/,/g, '').replace(/\.\d+/, '');
+  const match = s.match(/\d{4,8}/);
+  if (!match) return '';
+  const val = Number(match[0]);
+  if (!Number.isFinite(val) || val < 1000 || val > 50_000_000) return '';
+  return String(val);
+}
+
+function normalizeSourceType(raw?: string, isThaiNationalId?: boolean): ScanSourceType {
+  const val = String(raw || '').trim().toLowerCase();
+  if (
+    val === 'thai_id_card' ||
+    val === 'driver_license' ||
+    val === 'passport' ||
+    val === 'other_id' ||
+    val === 'document' ||
+    val === 'chat_or_text' ||
+    val === 'portrait_photo'
+  ) {
+    return val;
+  }
+  return isThaiNationalId ? 'thai_id_card' : 'document';
+}
+
+function defaultSourceLabelTh(sourceType: ScanSourceType): string {
+  switch (sourceType) {
+    case 'thai_id_card':
+      return 'บัตรประจำตัวประชาชนไทย';
+    case 'driver_license':
+      return 'ใบขับขี่';
+    case 'passport':
+      return 'หนังสือเดินทาง (Passport)';
+    case 'other_id':
+      return 'บัตรประจำตัว / เอกสารราชการ';
+    case 'chat_or_text':
+      return 'แชท LINE / ข้อความข้อมูลลูกค้า';
+    case 'portrait_photo':
+      return 'รูปถ่ายบุคคล';
+    default:
+      return 'เอกสาร / ข้อมูลลูกค้า';
+  }
 }
 
 function cleanVehicleSerial(raw?: string, maxLen = 60): string {
@@ -290,57 +378,88 @@ function isTransientError(error: unknown): boolean {
 }
 
 const ID_SCAN_SYSTEM_INSTRUCTION = [
-  'High-accuracy Thai National ID Card OCR & portrait locator (supports physical cards, angled/skewed cards, B&W photocopies, mild glare, and ThaiD screenshots).',
-  'Rules:',
-  '- Extract every legible field even if other parts of the card have glare or fingers; return "" for unreadable text fields rather than failing.',
-  '- idNumber: Exactly 13 digits after "เลขประจำตัวประชาชน" / "Identification Number" (verify Thai Mod-11 checksum when possible; distinguish 0/8, 1/7, 3/8, 5/6, 2/7, 4/9).',
-  '- fullNameTh: Thai title + first + last name after "ชื่อตัวและชื่อสกุล" (e.g. "น.ส. สกาวเดือน อินคง").',
-  '- dateOfBirthIso: Birth date after "เกิดวันที่", convert Buddhist Era (BE - 543) to YYYY-MM-DD (use 01 if day/month missing).',
-  '- expiryDateIso & isLifetime: "ตลอดชีพ" -> isLifetime=true, expiryDateIso=""; else YYYY-MM-DD (BE - 543).',
-  '- addressTh: Clean single-line Thai address after "ที่อยู่".',
-  '- cardOrientationDeg: 0, 90, 180, or 270 clockwise deg needed to make the card upright (0=upright, 90=card top is on left edge, 180=upside down, 270=card top is on right edge).',
-  '- cardBox: 0-1000 {ymin,xmin,ymax,xmax} framing whole ID card rectangle in input orientation.',
-  '- faceBox: 0-1000 {ymin,xmin,ymax,xmax} framing ONLY the solid bottom-right rectangular portrait photo block (from just above the 170 height line / hair down to shoulders/collar, strictly ABOVE bottom laser digits and cleanly INSIDE height-scale frame; NEVER overlap "เกิดวันที่"/"Date of Birth" text or center ghost watermark).',
-  '- headBox: 0-1000 {ymin,xmin,ymax,xmax} tight head/hair-to-chin box inside faceBox.',
-  '- isThaiNationalId: true if this shows a Thai National ID card (front), photocopy, or ThaiD; false ONLY when clearly not a Thai ID card at all.',
+  'You are an ultra-accurate Thai customer identity & document extraction AI bot for motorcycle leasing.',
+  'You extract structured customer details AND exact human portrait coordinates from ANY relevant source:',
+  '- Thai National ID cards (physical, angled/skewed, B&W photocopies, mild glare, shadows, stickers, or ThaiD app screenshots)',
+  '- Thai Driver Licenses, Passports, Government/Employee/Student IDs, Alien/Work cards',
+  '- House registrations (ทะเบียนบ้าน), utility bills, contracts, salary slips, application forms',
+  '- LINE/Facebook chat screenshots, business cards, handwritten notes, or raw pasted Thai/English text',
+  '- Standalone human portrait photos / selfies (extract faceBox & headBox accurately even with NO text)',
+  'CRITICAL Accuracy Rules:',
+  '- Read EVERY legible field carefully without guessing or hallucinating; return "" ONLY for fields genuinely absent or completely illegible.',
+  '- sourceType: classify accurately as thai_id_card, driver_license, passport, other_id, document, chat_or_text, or portrait_photo.',
+  '- sourceLabelTh: short natural Thai label for the detected source.',
+  '- idNumberRaw: Copy the EXACT printed 13-digit ID string including spaces/dashes first (e.g. "1 1002 00345 67 8"). Do NOT confuse with laser serial on back or phone numbers.',
+  '- idNumber: Strip spaces/dashes to 13 digits only. Double-check visually ambiguous digits (0/8, 1/7, 3/8, 5/6, 2/7, 4/9, 6/8) AND verify the Thai Mod-11 check digit!',
+  '- fullNameTh: Exact Thai title + first + last name printed on the card (e.g. "น.ส. สกาวเดือน อินคง"), NEVER the registrar signature at the bottom in parentheses. Check every Thai vowel and tone mark carefully. Use English name only if no Thai name exists.',
+  '- dateOfBirthText: Copy the EXACT printed Date of Birth text first (e.g. "8 มี.ค. 2525" or "8 Mar. 1982"). On Thai ID cards, cross-check BOTH the Thai line ("เกิดวันที่") AND English line ("Date of Birth") — NEVER use Issue Date ("วันออกบัตร")!',
+  '- dateOfBirthIso: Convert dateOfBirthText accurately to Gregorian YYYY-MM-DD (BE year - 543; keep CE year as-is).',
+  '- expiryDateText: Copy the EXACT printed Expiry Date text (e.g. "7 ม.ค. 2573" or "ตลอดชีพ"). Cross-check BOTH Thai ("วันบัตรหมดอายุ") AND English ("Date of Expiry") — NEVER use Issue Date ("วันออกบัตร")!',
+  '- expiryDateIso & isLifetime: "ตลอดชีพ" -> isLifetime=true, expiryDateIso=""; else Gregorian YYYY-MM-DD (BE - 543).',
+  '- addressTh: Exact clean single-line Thai address (บ้านเลขที่ หมู่ ซอย ถนน ตำบล/แขวง อำเภอ/เขต จังหวัด) without trailing dates or signatures.',
+  '- phone: Thai phone number digits only (9-10 digits starting with 0) if present.',
+  '- occupation: Short Thai occupation / role if present.',
+  '- income: Monthly income numeric digits only if present.',
+  '- confidenceNoteTh: Brief 1-sentence Thai note summarizing what was read and flagging any blurry digit/character to double-check.',
+  '- cardOrientationDeg: 0, 90, 180, or 270 clockwise degrees needed to rotate the input image so the main text/face is upright left-to-right.',
+  '- cardBox: 0-1000 {ymin,xmin,ymax,xmax} tightly framing the physical card/document edges in the INPUT orientation (omit if pure text or full-frame photo).',
+  '- faceBox: 0-1000 {ymin,xmin,ymax,xmax} in the INPUT orientation framing ONLY the clearest SOLID real human portrait photo (head + hair + shoulders). On Thai National ID cards this is ALWAYS the solid photo in the bottom-right corner — NEVER the faded translucent ghost watermark in the center, NEVER the Garuda emblem, NEVER the chip!',
+  '- headBox: 0-1000 {ymin,xmin,ymax,xmax} in the INPUT orientation framing tightly from top edge of hair to bottom of chin inside faceBox.',
+  '- isRelevant: true if the image/text has ANY useful customer data OR a clear human portrait photo; false ONLY if totally unrelated/blank.',
 ].join('\n');
 
 const BOUNDING_BOX_SCHEMA = {
-  type: Type.OBJECT,
+  type: 'object',
   properties: {
-    ymin: { type: Type.NUMBER, description: '0-1000 top' },
-    xmin: { type: Type.NUMBER, description: '0-1000 left' },
-    ymax: { type: Type.NUMBER, description: '0-1000 bottom' },
-    xmax: { type: Type.NUMBER, description: '0-1000 right' },
+    ymin: { type: 'number', description: '0-1000 top' },
+    xmin: { type: 'number', description: '0-1000 left' },
+    ymax: { type: 'number', description: '0-1000 bottom' },
+    xmax: { type: 'number', description: '0-1000 right' },
   },
   required: ['ymin', 'xmin', 'ymax', 'xmax'],
 };
 
 const ID_SCAN_RESPONSE_SCHEMA = {
-  type: Type.OBJECT,
+  type: 'object',
   properties: {
-    isThaiNationalId: { type: Type.BOOLEAN },
-    idNumber: { type: Type.STRING, description: '13 digits only or empty if obscured' },
-    fullNameTh: { type: Type.STRING, description: 'Thai title + first + last name' },
-    dateOfBirthIso: { type: Type.STRING, description: 'YYYY-MM-DD (Gregorian) or empty' },
-    expiryDateIso: { type: Type.STRING, description: 'YYYY-MM-DD or empty if lifetime' },
-    isLifetime: { type: Type.BOOLEAN },
-    addressTh: { type: Type.STRING },
+    isRelevant: { type: 'boolean' },
+    isThaiNationalId: { type: 'boolean' },
+    sourceType: {
+      type: 'string',
+      enum: [
+        'thai_id_card',
+        'driver_license',
+        'passport',
+        'other_id',
+        'document',
+        'chat_or_text',
+        'portrait_photo',
+      ],
+    },
+    sourceLabelTh: { type: 'string' },
+    idNumberRaw: { type: 'string', description: 'Exact printed ID text with spaces/dashes before stripping' },
+    idNumber: { type: 'string', description: '13 digits only or empty if not found/obscured' },
+    fullNameTh: { type: 'string', description: 'Exact title + first + last name (exclude registrar signature)' },
+    dateOfBirthText: { type: 'string', description: 'Exact printed DOB text (cross-checked Thai & English)' },
+    dateOfBirthIso: { type: 'string', description: 'YYYY-MM-DD (Gregorian, BE - 543) or empty' },
+    expiryDateText: { type: 'string', description: 'Exact printed expiry text or ตลอดชีพ' },
+    expiryDateIso: { type: 'string', description: 'YYYY-MM-DD (Gregorian) or empty if lifetime/absent' },
+    isLifetime: { type: 'boolean' },
+    addressTh: { type: 'string' },
+    phone: { type: 'string', description: 'Digits only e.g. 0891234567 or empty' },
+    occupation: { type: 'string' },
+    income: { type: 'string', description: 'Numeric monthly income string or empty' },
+    confidenceNoteTh: { type: 'string' },
     cardOrientationDeg: {
-      type: Type.INTEGER,
-      description: '0, 90, 180, or 270 clockwise',
+      type: 'integer',
+      description: '0, 90, 180, or 270 clockwise degrees to make image upright',
     },
     cardBox: BOUNDING_BOX_SCHEMA,
     faceBox: BOUNDING_BOX_SCHEMA,
     headBox: BOUNDING_BOX_SCHEMA,
-    unreadableReason: { type: Type.STRING, description: 'Short Thai reason only if unreadable' },
+    unreadableReason: { type: 'string', description: 'Short Thai reason only if unreadable' },
   },
-  required: [
-    'isThaiNationalId',
-    'idNumber',
-    'fullNameTh',
-    'cardOrientationDeg',
-  ],
+  required: ['isRelevant', 'sourceType', 'idNumber', 'fullNameTh', 'cardOrientationDeg'],
 };
 
 interface RawVehicleBarcodeResult {
@@ -364,30 +483,30 @@ const VEHICLE_BARCODE_SYSTEM_INSTRUCTION = [
 ].join('\n');
 
 const VEHICLE_BARCODE_RESPONSE_SCHEMA = {
-  type: Type.OBJECT,
+  type: 'object',
   properties: {
     isReadable: {
-      type: Type.BOOLEAN,
+      type: 'boolean',
       description: 'True if at least one barcode, engine number, or chassis/VIN number is readable.',
     },
     engineNumber: {
-      type: Type.STRING,
+      type: 'string',
       description: 'Extracted motorcycle engine number (เลขเครื่อง), uppercase without spaces, or empty string if not present.',
     },
     chassisNumber: {
-      type: Type.STRING,
+      type: 'string',
       description: 'Extracted motorcycle chassis / frame / VIN number (เลขถัง/เลขตัวถัง), uppercase without spaces, or empty string if not present.',
     },
     detectedBarcodeText: {
-      type: Type.STRING,
+      type: 'string',
       description: 'Raw decoded text from the clearest barcode in the image if unlabeled.',
     },
     confidenceNote: {
-      type: Type.STRING,
+      type: 'string',
       description: 'Brief Thai note describing what was detected (e.g. อ่านจากสติ๊กเกอร์บาร์โค้ดคู่).',
     },
     unreadableReason: {
-      type: Type.STRING,
+      type: 'string',
       description: 'Short Thai explanation if the barcode/serial text cannot be read clearly.',
     },
   },
@@ -421,26 +540,101 @@ const THAI_MONTH_MAP: Record<string, string> = {
   'ธันวาคม': '12',
 };
 
-function parseThaiDateFallback(rawThaiDate?: string): string {
-  const s = normalizeWhitespace(rawThaiDate, 80);
+const ENG_MONTH_MAP: Record<string, string> = {
+  jan: '01',
+  january: '01',
+  feb: '02',
+  february: '02',
+  mar: '03',
+  march: '03',
+  apr: '04',
+  april: '04',
+  may: '05',
+  jun: '06',
+  june: '06',
+  jul: '07',
+  july: '07',
+  aug: '08',
+  august: '08',
+  sep: '09',
+  sept: '09',
+  september: '09',
+  oct: '10',
+  october: '10',
+  nov: '11',
+  november: '11',
+  dec: '12',
+  december: '12',
+};
+
+const THAI_NUMERAL_TO_ARABIC: Record<string, string> = {
+  '๐': '0',
+  '๑': '1',
+  '๒': '2',
+  '๓': '3',
+  '๔': '4',
+  '๕': '5',
+  '๖': '6',
+  '๗': '7',
+  '๘': '8',
+  '๙': '9',
+};
+
+function parseFlexibleDateFallback(rawDate?: string, opts?: { mustBePast?: boolean }): string {
+  const s = normalizeWhitespace(rawDate, 100).replace(/[๐-๙]/g, (c) => THAI_NUMERAL_TO_ARABIC[c] ?? c);
   if (!s) return '';
+
+  // 1) Exact ISO YYYY-MM-DD (or BE year YYYY-MM-DD)
+  const isoMatch = s.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+  if (isoMatch) {
+    let y = Number(isoMatch[1]);
+    if (y >= 2400 && y <= 2699) y -= 543;
+    const candidate = `${y}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+    const valid = isValidIsoDate(candidate, opts);
+    if (valid) return valid;
+  }
+
+  // 2) Numeric DD/MM/YYYY or DD-MM-YYYY
+  const slashMatch = s.match(/\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/);
+  if (slashMatch) {
+    let y = Number(slashMatch[3]);
+    if (y >= 2400 && y <= 2699) y -= 543;
+    const candidate = `${y}-${slashMatch[2].padStart(2, '0')}-${slashMatch[1].padStart(2, '0')}`;
+    const valid = isValidIsoDate(candidate, opts);
+    if (valid) return valid;
+  }
+
+  // 3) English date (e.g. "8 Mar. 1982", "22 Feb 2022")
+  const engMatch = s.match(/\b(\d{1,2})\s+([A-Za-z]{3,9})\.?\s*,?\s*((?:19|20)\d{2})\b/);
+  if (engMatch) {
+    const mm = ENG_MONTH_MAP[engMatch[2].toLowerCase()];
+    if (mm) {
+      const candidate = `${engMatch[3]}-${mm}-${engMatch[1].padStart(2, '0')}`;
+      const valid = isValidIsoDate(candidate, opts);
+      if (valid) return valid;
+    }
+  }
+
+  // 4) Thai BE date (e.g. "8 มี.ค. 2525", "7 มกราคม 2573")
   const yearMatch = s.match(/(24\d{2}|25\d{2}|26\d{2})/);
   if (!yearMatch) return '';
   const beYear = Number(yearMatch[1]);
   const ceYear = beYear - 543;
   if (ceYear < 1900 || ceYear > 2150) return '';
 
-  let month = '01';
+  let month = '';
   for (const [label, mm] of Object.entries(THAI_MONTH_MAP)) {
-    if (s.includes(label)) {
+    const bare = label.replace(/\.$/, '');
+    if (s.includes(label) || (bare.length >= 3 && s.includes(bare))) {
       month = mm;
       break;
     }
   }
+  if (!month) return '';
 
   const dayMatch = s.match(/(?:^|\s)(\d{1,2})(?=\s)/);
   const dayNum = dayMatch ? Math.min(31, Math.max(1, Number(dayMatch[1]))) : 1;
-  return `${ceYear}-${month}-${String(dayNum).padStart(2, '0')}`;
+  return isValidIsoDate(`${ceYear}-${month}-${String(dayNum).padStart(2, '0')}`, opts);
 }
 
 function normalizeCardOrientation(rawDeg?: unknown): 0 | 90 | 180 | 270 {
@@ -503,87 +697,71 @@ function rotateBoxClockwise(box: NormalizedBox, deg: 0 | 90 | 180 | 270): Normal
   };
 }
 
-function refineThaiIdGeometry(parsed: RawScanResult): {
+function refineDocumentGeometry(
+  parsed: RawScanResult,
+  sourceType: ScanSourceType
+): {
   cardOrientationDeg: 0 | 90 | 180 | 270;
   cardBox?: NormalizedBox;
   faceBox?: NormalizedBox;
   headBox?: NormalizedBox;
+  faceBoxSource: 'ai' | 'template' | 'none';
 } {
   const deg = normalizeCardOrientation(parsed.cardOrientationDeg);
   const invDeg = ((360 - deg) % 360) as 0 | 90 | 180 | 270;
 
-  // Vertical mobile camera photos (3:4 or 9:16) holding a horizontal ID card can have
-  // normalized cardHeight ~110..240, so keep minSize permissive while filtering tiny noise.
+  const isThaiIdCard = sourceType === 'thai_id_card';
   const rawCardBox = sanitizeBox(parsed.cardBox, 80, true);
-  const rawFaceBox = sanitizeBox(parsed.faceBox, 14, false);
-  const rawHeadBox = sanitizeBox(parsed.headBox, 10, false);
+  // Allow full portrait frames for standalone photos/selfies
+  const rawFaceBox = sanitizeBox(parsed.faceBox, 14, !isThaiIdCard);
+  const rawHeadBox = sanitizeBox(parsed.headBox, 10, !isThaiIdCard);
 
   const uCard = rawCardBox ? rotateBoxClockwise(rawCardBox, deg) : undefined;
   let uFace = rawFaceBox ? rotateBoxClockwise(rawFaceBox, deg) : undefined;
   let uHead = rawHeadBox ? rotateBoxClockwise(rawHeadBox, deg) : undefined;
+  let faceBoxSource: 'ai' | 'template' | 'none' = uFace ? 'ai' : 'none';
 
-  // Cross-validate against physical Thai National ID bottom-right portrait rectangle
-  // (Portrait photo block sits cleanly in 74.4%..97.8% width and 48.0%..91.6% height of the upright card)
-  if (uCard) {
+  // Non-destructive Thai National ID check:
+  // TRUST AI's actual faceBox on tilted/photocopied/screenshot cards!
+  // Only reject obvious ghost-watermark / wrong-side hallucinations or fall back if AI missed faceBox completely.
+  if (isThaiIdCard && uCard) {
     const cardW = uCard.xmax - uCard.xmin;
     const cardH = uCard.ymax - uCard.ymin;
-    if (cardW >= 80 && cardH >= 80 && Math.max(cardW, cardH) >= 140) {
-      const tmpl: NormalizedBox = {
-        xmin: Math.round(uCard.xmin + cardW * 0.744),
-        xmax: Math.round(uCard.xmin + cardW * 0.978),
-        ymin: Math.round(uCard.ymin + cardH * 0.48),
-        ymax: Math.round(uCard.ymin + cardH * 0.916),
-      };
+    const cardAspect = cardH > 0 ? cardW / cardH : 0;
+    const looksLikeFlatThaiCard =
+      cardW >= 100 && cardH >= 65 && Math.max(cardW, cardH) >= 150 && cardAspect >= 1.25 && cardAspect <= 1.98;
 
-      const isFaceInPortraitZone = (b: NormalizedBox): boolean => {
-        const cx = (b.xmin + b.xmax) / 2;
-        const cy = (b.ymin + b.ymax) / 2;
-        const bw = b.xmax - b.xmin;
-        const bh = b.ymax - b.ymin;
-        // Reject ghost watermark face (center-left of card) or whole-card mistakes
-        return (
-          cx >= uCard.xmin + cardW * 0.68 &&
-          cx <= uCard.xmax + cardW * 0.03 &&
-          cy >= uCard.ymin + cardH * 0.36 &&
-          cy <= uCard.ymax + cardH * 0.03 &&
-          bw <= cardW * 0.36 &&
-          bh <= cardH * 0.62
-        );
-      };
+    const tmpl: NormalizedBox = {
+      xmin: Math.round(uCard.xmin + cardW * 0.742),
+      xmax: Math.round(uCard.xmin + cardW * 0.982),
+      ymin: Math.round(uCard.ymin + cardH * 0.468),
+      ymax: Math.round(uCard.ymin + cardH * 0.922),
+    };
 
-      if (!uFace || !isFaceInPortraitZone(uFace)) {
-        uFace = tmpl;
-        if (uHead && !isFaceInPortraitZone(uHead)) {
-          uHead = undefined;
-        }
-      } else {
-        // Strictly prevent leaking left into "Date of Birth", up into text, or down into laser digits
-        const minLeft = Math.round(uCard.xmin + cardW * 0.728);
-        const maxRight = Math.round(uCard.xmin + cardW * 0.988);
-        const minTop = Math.round(uCard.ymin + cardH * 0.462);
-        const maxBottom = Math.round(uCard.ymin + cardH * 0.928);
+    const isClearlyWrongSide = (b: NormalizedBox): boolean => {
+      const cx = (b.xmin + b.xmax) / 2;
+      const cy = (b.ymin + b.ymax) / 2;
+      const bw = b.xmax - b.xmin;
+      const bh = b.ymax - b.ymin;
+      // Reject ghost watermark / left half / top header / giant whole-card box
+      return (
+        cx < uCard.xmin + cardW * 0.56 ||
+        cx > uCard.xmax + cardW * 0.08 ||
+        cy < uCard.ymin + cardH * 0.25 ||
+        cy > uCard.ymax + cardH * 0.08 ||
+        bw > cardW * 0.44 ||
+        bh > cardH * 0.72
+      );
+    };
 
-        const clamped: NormalizedBox = {
-          xmin: Math.max(minLeft, Math.min(Math.round(uCard.xmin + cardW * 0.785), uFace.xmin)),
-          xmax: Math.min(maxRight, Math.max(Math.round(uCard.xmin + cardW * 0.94), uFace.xmax)),
-          ymin: Math.max(minTop, Math.min(Math.round(uCard.ymin + cardH * 0.535), uFace.ymin)),
-          ymax: Math.min(maxBottom, Math.max(Math.round(uCard.ymin + cardH * 0.865), uFace.ymax)),
-        };
-
-        const cw = clamped.xmax - clamped.xmin;
-        const ch = clamped.ymax - clamped.ymin;
-        if (cw < Math.max(14, cardW * 0.14) || ch < Math.max(14, cardH * 0.28)) {
-          uFace = tmpl;
-          uHead = undefined;
-        } else {
-          // Gently stabilize toward physical slot proportions while keeping model's local card-perspective fit
-          uFace = {
-            xmin: Math.round(clamped.xmin * 0.65 + tmpl.xmin * 0.35),
-            xmax: Math.round(clamped.xmax * 0.65 + tmpl.xmax * 0.35),
-            ymin: Math.round(clamped.ymin * 0.65 + tmpl.ymin * 0.35),
-            ymax: Math.round(clamped.ymax * 0.65 + tmpl.ymax * 0.35),
-          };
-        }
+    if (!uFace && looksLikeFlatThaiCard) {
+      uFace = tmpl;
+      faceBoxSource = 'template';
+    } else if (uFace && looksLikeFlatThaiCard && isClearlyWrongSide(uFace)) {
+      uFace = tmpl;
+      faceBoxSource = 'template';
+      if (uHead && isClearlyWrongSide(uHead)) {
+        uHead = undefined;
       }
     }
   }
@@ -595,11 +773,11 @@ function refineThaiIdGeometry(parsed: RawScanResult): {
     const hw = uHead.xmax - uHead.xmin;
     const fw = uFace.xmax - uFace.xmin;
     const insideFace =
-      hcx >= uFace.xmin - 12 &&
-      hcx <= uFace.xmax + 12 &&
-      hcy >= uFace.ymin - 12 &&
-      hcy <= uFace.ymax + 12 &&
-      hw <= fw * 0.95;
+      hcx >= uFace.xmin - 24 &&
+      hcx <= uFace.xmax + 24 &&
+      hcy >= uFace.ymin - 24 &&
+      hcy <= uFace.ymax + 24 &&
+      hw <= fw * 1.15;
     if (!insideFace) {
       uHead = undefined;
     }
@@ -608,8 +786,9 @@ function refineThaiIdGeometry(parsed: RawScanResult): {
   return {
     cardOrientationDeg: deg,
     cardBox: rawCardBox,
-    faceBox: uFace ? sanitizeBox(rotateBoxClockwise(uFace, invDeg), 14, false) : undefined,
-    headBox: uHead ? sanitizeBox(rotateBoxClockwise(uHead, invDeg), 10, false) : undefined,
+    faceBox: uFace ? sanitizeBox(rotateBoxClockwise(uFace, invDeg), 14, !isThaiIdCard) : undefined,
+    headBox: uHead ? sanitizeBox(rotateBoxClockwise(uHead, invDeg), 10, !isThaiIdCard) : undefined,
+    faceBoxSource: uFace ? faceBoxSource : 'none',
   };
 }
 
@@ -629,8 +808,8 @@ async function startServer() {
   // verification reads exact untouched raw request bytes.
   registerLineWebhookRoute(app);
 
-  // Allow larger 10MB JSON payloads only on image-upload endpoints; keep all other JSON routes tighter.
-  const imageJsonParser = express.json({ limit: '10mb' });
+  // Allow larger 12MB JSON payloads only on image-upload endpoints; keep all other JSON routes tighter.
+  const imageJsonParser = express.json({ limit: '12mb' });
   app.use(
     ['/api/scan-id-card', '/api/refine-id-face', '/api/scan-vehicle-barcode', '/api/line/send-document'],
     imageJsonParser
@@ -645,149 +824,340 @@ async function startServer() {
     message: 'มีการสแกนภาพถี่เกินไปชั่วคราว กรุณารอสักครู่แล้วลองใหม่อีกครั้ง',
   });
 
-  app.post('/api/scan-id-card', scanRateLimiter, requireVerifiedFirebaseUser, async (req, res) => {
+  const requireScanAuth: express.RequestHandler = (req, res, next) => {
+    const authHeader = req.get('authorization') || '';
+    if (!/^Bearer\s+\S+/i.test(authHeader)) {
+      res.status(401).json({
+        ok: false,
+        authRequired: true,
+        error: 'กรุณาเข้าสู่ระบบ Google เพื่อใช้งานบอท AI สแกนเอกสารและรูปภาพ',
+      });
+      return;
+    }
+    return requireVerifiedFirebaseUser(req, res, next);
+  };
+
+  app.post('/api/scan-id-card', scanRateLimiter, requireScanAuth, async (req, res) => {
     const reqStart = Date.now();
     try {
       const body = (req.body || {}) as {
         imageBase64?: unknown;
         mimeType?: unknown;
+        rawText?: unknown;
       };
 
-      if (typeof body.imageBase64 !== 'string' || !body.imageBase64.trim()) {
+      const rawTextInput =
+        typeof body.rawText === 'string' ? body.rawText.trim().slice(0, 4000) : '';
+      const hasImage = typeof body.imageBase64 === 'string' && Boolean(body.imageBase64.trim());
+
+      if (!hasImage && !rawTextInput) {
         res.status(400).json({
           ok: false,
-          error: 'ไม่พบข้อมูลรูปภาพสำหรับสแกน กรุณาเลือกรูปหรือถ่ายภาพใหม่อีกครั้ง',
+          error: 'กรุณาแนบรูปภาพหรือวางข้อความข้อมูลลูกค้าเพื่อให้บอท AI วิเคราะห์',
         });
         return;
       }
 
-      const validatedImage = parseValidatedScanImage(body.imageBase64, body.mimeType);
-      if (validatedImage.ok === false) {
-        res.status(400).json({
-          ok: false,
-          error: validatedImage.error,
-        });
-        return;
-      }
+      let base64Data = '';
+      let mimeType = '';
+      let approxBytes = 0;
 
-      const { base64Data, mimeType, approxBytes } = validatedImage;
+      if (hasImage) {
+        const validatedImage = parseValidatedScanImage(body.imageBase64 as string, body.mimeType);
+        if (validatedImage.ok === false) {
+          res.status(400).json({
+            ok: false,
+            error: validatedImage.error,
+          });
+          return;
+        }
+        base64Data = validatedImage.base64Data;
+        mimeType = validatedImage.mimeType;
+        approxBytes = validatedImage.approxBytes;
+      }
 
       const ai = getGeminiClient();
 
+      const promptParts: Array<
+        | { type: 'image'; mime_type: string; data: string }
+        | { type: 'text'; text: string }
+      > = [];
+
+      if (hasImage) {
+        promptParts.push({
+          type: 'image',
+          mime_type: mimeType,
+          data: base64Data,
+        });
+      }
+
+      const instructionText = hasImage
+        ? rawTextInput
+          ? `วิเคราะห์ภาพนี้ร่วมกับข้อความเพิ่มเติมต่อไปนี้ เพื่อดึงข้อมูลลูกค้า (ชื่อ, เลข 13 หลัก, วันเกิด, อายุ/วันหมดอายุ, ที่อยู่, เบอร์โทร, อาชีพ, รายได้) และตำแหน่งภาพบุคคล (cardOrientationDeg, cardBox, faceBox, headBox) ส่งกลับเป็น JSON:\n"""\n${rawTextInput}\n"""`
+          : 'วิเคราะห์ภาพนี้ไม่ว่าจะเป็นบัตรประชาชนไทย ใบขับขี่ พาสปอร์ต ทะเบียนบ้าน แคปแชท LINE เอกสารอื่น หรือรูปถ่ายบุคคล ดึงข้อมูลลูกค้าทั้งหมดที่เห็นและตำแหน่ง cardOrientationDeg, cardBox, faceBox, headBox ส่งกลับเป็น JSON'
+        : `แยกข้อมูลลูกค้าจากข้อความต่อไปนี้ (ชื่อ-นามสกุล, เลขบัตรประชาชน 13 หลัก, วันเกิด ค.ศ., วันหมดอายุ, ที่อยู่, เบอร์โทร, อาชีพ, รายได้) ส่งกลับเป็น JSON:\n"""\n${rawTextInput}\n"""`;
+
+      promptParts.push({
+        type: 'text',
+        text: instructionText,
+      });
+
       const invokeIdScanModel = (
-        model: 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen',
-        thinkingLevel: ThinkingLevel
+        model: 'gemini-helium' | 'gemini-3.5-flash-lite',
+        thinkingLevel: 'high' | 'medium' | 'low' | 'minimal',
+        extraHint?: string
       ) =>
-        ai.models.generateContent({
+        ai.interactions.create({
           model,
-          contents: {
-            parts: [
-              {
-                inlineData: {
-                  mimeType,
-                  data: base64Data,
+          input: extraHint
+            ? [
+                ...promptParts,
+                {
+                  type: 'text',
+                  text: extraHint,
                 },
-              },
-              {
-                text: 'อ่านข้อมูลบัตรประชาชนไทยและตำแหน่ง cardOrientationDeg, cardBox, faceBox (รูปถ่ายมุมขวาล่าง), headBox เป็น JSON',
-              },
-            ],
+              ]
+            : promptParts,
+          system_instruction: ID_SCAN_SYSTEM_INSTRUCTION,
+          generation_config: { thinking_level: thinkingLevel },
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: ID_SCAN_RESPONSE_SCHEMA,
           },
-          config: {
-            systemInstruction: ID_SCAN_SYSTEM_INSTRUCTION,
-            thinkingConfig: { thinkingLevel },
-            responseMimeType: 'application/json',
-            responseSchema: ID_SCAN_RESPONSE_SCHEMA,
-          },
+          store: false,
         });
 
-      const parseScanResult = (rawText: string): RawScanResult | null => {
-        if (!rawText) return null;
+      const parseScanResult = (rawOutput?: string): RawScanResult | null => {
+        const raw = (rawOutput || '').trim();
+        if (!raw) return null;
         try {
-          return JSON.parse(extractJsonText(rawText)) as RawScanResult;
+          return JSON.parse(extractJsonText(raw)) as RawScanResult;
         } catch {
           return null;
         }
       };
 
-      let usedModel: 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite' = 'gemini-4-hydrogen';
+      let usedModel: 'gemini-helium' | 'gemini-3.5-flash-lite' = 'gemini-helium';
       let parsed: RawScanResult | null = null;
 
       try {
-        const resp = await invokeIdScanModel('gemini-4-hydrogen', ThinkingLevel.LOW);
-        parsed = parseScanResult((resp.text || '').trim());
+        const interaction = await invokeIdScanModel('gemini-helium', 'medium');
+        parsed = parseScanResult(interaction.output_text);
       } catch (firstErr) {
-        if (!isTransientError(firstErr) || Date.now() - reqStart > 14000) {
+        if (!isTransientError(firstErr) && getErrorStatus(firstErr) !== 404) {
           throw firstErr;
         }
+        if (Date.now() - reqStart > 22000) {
+          throw firstErr;
+        }
+      }
+
+      // Retry with fast fallback model if first call failed OR returned empty/unparseable JSON
+      if (!parsed && Date.now() - reqStart <= 25000) {
         await new Promise((r) => setTimeout(r, 250));
-        usedModel = 'gemini-3.1-flash-lite';
-        const fallbackResp = await invokeIdScanModel(
-          'gemini-3.1-flash-lite',
-          ThinkingLevel.MINIMAL
-        );
-        parsed = parseScanResult((fallbackResp.text || '').trim());
+        try {
+          usedModel = 'gemini-3.5-flash-lite';
+          const fallbackInteraction = await invokeIdScanModel('gemini-3.5-flash-lite', 'minimal');
+          parsed = parseScanResult(fallbackInteraction.output_text);
+        } catch (secondErr) {
+          if (!isTransientError(secondErr) && getErrorStatus(secondErr) !== 404) {
+            throw secondErr;
+          }
+          // One final helium-low retry if still under budget
+          if (Date.now() - reqStart <= 26000) {
+            await new Promise((r) => setTimeout(r, 300));
+            usedModel = 'gemini-helium';
+            const thirdInteraction = await invokeIdScanModel('gemini-helium', 'low');
+            parsed = parseScanResult(thirdInteraction.output_text);
+          } else {
+            throw secondErr;
+          }
+        }
       }
 
       if (!parsed) {
         res.status(502).json({
           ok: false,
-          error: 'ไม่สามารถอ่านรูปแบบผลลัพธ์จากระบบวิเคราะห์ภาพได้ กรุณาลองใหม่อีกครั้ง',
+          error: 'ไม่สามารถอ่านรูปแบบผลลัพธ์จากบอท AI ได้ กรุณาลองใหม่อีกครั้ง',
         });
         return;
       }
 
-      const idNumber = cleanThaiIdDigits(parsed.idNumber);
-      const fullNameTh = normalizeWhitespace(parsed.fullNameTh, 200);
-      const dateOfBirthIso =
-        isValidIsoDate(parsed.dateOfBirthIso) ||
-        parseThaiDateFallback(parsed.dateOfBirthIso);
-      const expiryDateIso = parsed.isLifetime
-        ? ''
-        : isValidIsoDate(parsed.expiryDateIso) ||
-          parseThaiDateFallback(parsed.expiryDateIso);
-      const addressTh = normalizeWhitespace(parsed.addressTh, 500);
+      const pickIdDigits = (r: RawScanResult): string => {
+        const fromClean = cleanThaiIdDigits(r.idNumber);
+        const fromRaw = cleanThaiIdDigits(r.idNumberRaw);
+        if (isValidThaiMod11(fromClean)) return fromClean;
+        if (isValidThaiMod11(fromRaw)) return fromRaw;
+        return fromClean.length >= fromRaw.length ? fromClean : fromRaw;
+      };
 
-      // Permissive acceptance: if ANY core field was extracted, proceed to review so user never loses partial OCR
-      const hasAnyUsefulExtraction =
-        idNumber.length >= 4 || Boolean(fullNameTh) || Boolean(addressTh) || Boolean(dateOfBirthIso);
+      const pickDobIso = (r: RawScanResult): string => {
+        const fromText = parseFlexibleDateFallback(r.dateOfBirthText, { mustBePast: true });
+        const fromIso =
+          isValidIsoDate(r.dateOfBirthIso, { mustBePast: true }) ||
+          parseFlexibleDateFallback(r.dateOfBirthIso, { mustBePast: true });
+        // Prefer deterministic conversion of raw printed text (avoids BE->CE arithmetic hallucination)
+        return fromText || fromIso;
+      };
 
-      if (parsed.isThaiNationalId === false && !hasAnyUsefulExtraction) {
+      const pickExpiryIso = (r: RawScanResult): string => {
+        if (r.isLifetime || /ตลอดชีพ/.test(String(r.expiryDateText || ''))) return '';
+        const fromText = parseFlexibleDateFallback(r.expiryDateText);
+        const fromIso =
+          isValidIsoDate(r.expiryDateIso) || parseFlexibleDateFallback(r.expiryDateIso);
+        return fromText || fromIso;
+      };
+
+      let sourceType = normalizeSourceType(parsed.sourceType, parsed.isThaiNationalId);
+      let idNumber = pickIdDigits(parsed);
+      let fullNameTh = normalizeWhitespace(parsed.fullNameTh, 200);
+      let dateOfBirthIso = pickDobIso(parsed);
+      let expiryDateIso = pickExpiryIso(parsed);
+      let isLifetime = Boolean(parsed.isLifetime) || /ตลอดชีพ/.test(String(parsed.expiryDateText || ''));
+      let addressTh = normalizeWhitespace(parsed.addressTh, 500);
+      let phone = cleanPhoneDigits(parsed.phone);
+      let occupation = normalizeWhitespace(parsed.occupation, 120);
+      let income = cleanIncomeDigits(parsed.income);
+      let confidenceNoteTh = normalizeWhitespace(parsed.confidenceNoteTh, 240);
+
+      // Targeted high-reasoning verification pass ONLY when Thai ID card came back incomplete or failed Mod-11
+      const needsVerificationPass =
+        hasImage &&
+        sourceType === 'thai_id_card' &&
+        Date.now() - reqStart < 15000 &&
+        (!isValidThaiMod11(idNumber) || !fullNameTh || !dateOfBirthIso || !addressTh);
+
+      if (needsVerificationPass) {
+        try {
+          const issues: string[] = [];
+          if (!isValidThaiMod11(idNumber)) issues.push('เลขประจำตัวประชาชน 13 หลักยังไม่ผ่านสูตร Mod-11 โปรดอ่านทีละหลักซ้ำอย่างละเอียด');
+          if (!fullNameTh) issues.push('ชื่อ-นามสกุลภาษาไทยยังไม่พบ');
+          if (!dateOfBirthIso) issues.push('วันเกิดยังไม่พบ โปรดอ่านทั้งบรรทัดไทยและอังกฤษ');
+          if (!addressTh) issues.push('ที่อยู่ตามบัตรยังไม่พบ');
+
+          const verifyInteraction = await invokeIdScanModel(
+            'gemini-helium',
+            'high',
+            `ตรวจสอบซ้ำเฉพาะจุดที่ยังไม่ครบหรืออาจคลาดเคลื่อน: ${issues.join(' / ')} โดยเทียบเลขบัตร วันเกิด วันหมดอายุ และที่อยู่ใหม่อีกครั้งให้แม่นยำที่สุด`
+          );
+          const verified = parseScanResult(verifyInteraction.output_text);
+          if (verified) {
+            const vId = pickIdDigits(verified);
+            if (
+              (isValidThaiMod11(vId) && !isValidThaiMod11(idNumber)) ||
+              (!idNumber && vId.length >= 6) ||
+              (vId.length === 13 && idNumber.length < 13)
+            ) {
+              idNumber = vId;
+            }
+            const vName = normalizeWhitespace(verified.fullNameTh, 200);
+            if (vName && (!fullNameTh || vName.length > fullNameTh.length + 2)) {
+              fullNameTh = vName;
+            }
+            const vDob = pickDobIso(verified);
+            if (vDob && !dateOfBirthIso) {
+              dateOfBirthIso = vDob;
+            }
+            const vExp = pickExpiryIso(verified);
+            if (vExp && !expiryDateIso && !isLifetime) {
+              expiryDateIso = vExp;
+            }
+            if (verified.isLifetime) {
+              isLifetime = true;
+              expiryDateIso = '';
+            }
+            const vAddr = normalizeWhitespace(verified.addressTh, 500);
+            if (vAddr && (!addressTh || vAddr.length > addressTh.length + 4)) {
+              addressTh = vAddr;
+            }
+            if (!phone) phone = cleanPhoneDigits(verified.phone);
+            if (!occupation) occupation = normalizeWhitespace(verified.occupation, 120);
+            if (!income) income = cleanIncomeDigits(verified.income);
+            if (verified.faceBox && !parsed.faceBox) {
+              parsed.faceBox = verified.faceBox;
+            }
+            if (verified.headBox && !parsed.headBox) {
+              parsed.headBox = verified.headBox;
+            }
+            if (verified.cardBox && !parsed.cardBox) {
+              parsed.cardBox = verified.cardBox;
+            }
+            if (!parsed.cardOrientationDeg && verified.cardOrientationDeg) {
+              parsed.cardOrientationDeg = verified.cardOrientationDeg;
+            }
+            const vNote = normalizeWhitespace(verified.confidenceNoteTh, 240);
+            if (vNote) confidenceNoteTh = vNote;
+            sourceType = normalizeSourceType(verified.sourceType || parsed.sourceType, verified.isThaiNationalId ?? parsed.isThaiNationalId);
+          }
+        } catch (verifyErr) {
+          console.warn(
+            '[scan-id-card] verify pass skipped:',
+            verifyErr instanceof Error ? verifyErr.message : String(verifyErr)
+          );
+        }
+      }
+
+      const sourceLabelTh =
+        normalizeWhitespace(parsed.sourceLabelTh, 80) || defaultSourceLabelTh(sourceType);
+      const idNumberValid = isValidThaiMod11(idNumber);
+
+      const geometry = hasImage
+        ? refineDocumentGeometry(parsed, sourceType)
+        : { cardOrientationDeg: 0 as const, faceBoxSource: 'none' as const };
+
+      const hasAnyUsefulText =
+        idNumber.length >= 4 ||
+        Boolean(fullNameTh) ||
+        Boolean(addressTh) ||
+        Boolean(dateOfBirthIso) ||
+        Boolean(phone) ||
+        Boolean(occupation) ||
+        Boolean(income);
+      const hasPortrait = hasImage && Boolean(geometry.faceBox);
+
+      if (parsed.isRelevant === false && !hasAnyUsefulText && !hasPortrait) {
         res.status(422).json({
           ok: false,
           error:
             normalizeWhitespace(parsed.unreadableReason, 240) ||
-            'ภาพนี้ไม่ใช่บัตรประจำตัวประชาชนไทย หรือภาพไม่ชัดเจนพอ กรุณาขยับบัตรให้พอดีกรอบและแสงสว่างเพียงพอ',
+            'ไม่พบข้อมูลลูกค้าหรือใบหน้าบุคคลที่ชัดเจนในภาพ/ข้อความนี้ กรุณาลองภาพที่สว่างและชัดเจนขึ้น',
         });
         return;
       }
 
-      if (!hasAnyUsefulExtraction) {
+      if (!hasAnyUsefulText && !hasPortrait) {
         res.status(422).json({
           ok: false,
           error:
             normalizeWhitespace(parsed.unreadableReason, 240) ||
-            'ไม่สามารถอ่านข้อมูลสำคัญบนบัตรได้ กรุณาลองกดปุ่ม "เร่งความชัด" หรือถ่ายภาพใหม่อีกครั้ง',
+            'ไม่สามารถดึงข้อมูลจากภาพ/ข้อความได้ กรุณาลองกดปุ่ม "เร่งความชัด" หรือส่งภาพที่ใกล้ขึ้น',
         });
         return;
       }
-
-      const geometry = refineThaiIdGeometry(parsed);
 
       console.log(
-        `[scan-id-card] OK in ${Date.now() - reqStart}ms via ${usedModel} (${Math.round(approxBytes / 1024)}KB, rot=${geometry.cardOrientationDeg}${geometry.cardBox ? ', cardBox' : ''}${geometry.faceBox ? ', faceBox' : ''}${geometry.headBox ? ', headBox' : ''})`
+        `[scan-id-card] OK in ${Date.now() - reqStart}ms via ${usedModel} type=${sourceType} (${Math.round(approxBytes / 1024)}KB, idOk=${idNumberValid}, rot=${geometry.cardOrientationDeg}${needsVerificationPass ? ', verified' : ''}${geometry.cardBox ? ', cardBox' : ''}${geometry.faceBox ? `, face=${geometry.faceBoxSource}` : ''}${geometry.headBox ? ', headBox' : ''})`
       );
 
       res.json({
         ok: true,
         data: {
+          sourceType,
+          sourceLabelTh,
           idNumber,
+          idNumberValid,
           fullNameTh,
           dateOfBirthIso,
           expiryDateIso,
-          isLifetime: Boolean(parsed.isLifetime),
+          isLifetime,
           addressTh,
+          ...(phone ? { phone } : {}),
+          ...(occupation ? { occupation } : {}),
+          ...(income ? { income } : {}),
+          ...(confidenceNoteTh ? { confidenceNoteTh } : {}),
           cardOrientationDeg: geometry.cardOrientationDeg,
+          faceBoxSource: geometry.faceBoxSource,
           ...(geometry.cardBox ? { cardBox: geometry.cardBox } : {}),
           ...(geometry.faceBox ? { faceBox: geometry.faceBox } : {}),
           ...(geometry.headBox ? { headBox: geometry.headBox } : {}),
@@ -802,14 +1172,14 @@ async function startServer() {
       );
 
       let httpStatus = 500;
-      let msg = 'เกิดข้อผิดพลาดในการสแกนบัตรประชาชน กรุณาลองใหม่อีกครั้ง';
+      let msg = 'เกิดข้อผิดพลาดในการวิเคราะห์ข้อมูลด้วยบอท AI กรุณาลองใหม่อีกครั้ง';
 
       if (rawMessage.includes('GEMINI_API_KEY') || status === 401 || status === 403) {
         httpStatus = 503;
-        msg = 'ระบบวิเคราะห์ภาพยังไม่ได้ตั้งค่าคีย์บริการในเซิร์ฟเวอร์ กรุณาติดต่อผู้ดูแลระบบ';
+        msg = 'ระบบบอท AI ยังไม่ได้ตั้งค่าคีย์บริการในเซิร์ฟเวอร์ กรุณาตรวจสอบใน Settings > Secrets';
       } else if (status === 429) {
         httpStatus = 429;
-        msg = 'ขณะนี้มีผู้ใช้งานจำนวนมาก (Quota เต็มชั่วคราว) กรุณารอสักครู่แล้วลองใหม่อีกครั้ง';
+        msg = 'ขณะนี้มีผู้ใช้งานบอท AI จำนวนมากชั่วคราว กรุณารอสักครู่แล้วลองใหม่อีกครั้ง';
       } else if (status === 404 || status === 502) {
         httpStatus = 502;
         msg = 'ไม่พบบริการโมเดลวิเคราะห์ภาพ กรุณาลองใหม่อีกครั้ง';
@@ -823,7 +1193,7 @@ async function startServer() {
         rawMessage.toLowerCase().includes('aborted')
       ) {
         httpStatus = 504;
-        msg = 'การประมวลผลใช้เวลานานเกินกำหนด กรุณาลองถ่ายใหม่หรือเช็กสัญญาณอินเทอร์เน็ต';
+        msg = 'การประมวลผลใช้เวลานานเกินกำหนด กรุณาลองใหม่อีกครั้งหรือเช็กสัญญาณอินเทอร์เน็ต';
       }
 
       res.status(httpStatus).json({ ok: false, error: msg });
@@ -831,18 +1201,18 @@ async function startServer() {
   });
 
   const FACE_POINT_SCHEMA = {
-    type: Type.OBJECT,
+    type: 'object',
     properties: {
-      x: { type: Type.NUMBER, description: '0-1000 horizontal point' },
-      y: { type: Type.NUMBER, description: '0-1000 vertical point' },
+      x: { type: 'number', description: '0-1000 horizontal point' },
+      y: { type: 'number', description: '0-1000 vertical point' },
     },
     required: ['x', 'y'],
   };
 
   const ID_FACE_REFINE_SCHEMA = {
-    type: Type.OBJECT,
+    type: 'object',
     properties: {
-      hasFace: { type: Type.BOOLEAN },
+      hasFace: { type: 'boolean' },
       portraitBox: BOUNDING_BOX_SCHEMA,
       headBox: BOUNDING_BOX_SCHEMA,
       leftEye: FACE_POINT_SCHEMA,
@@ -859,7 +1229,7 @@ async function startServer() {
     rightEye?: { x?: number; y?: number };
   }
 
-  app.post('/api/refine-id-face', scanRateLimiter, requireVerifiedFirebaseUser, async (req, res) => {
+  app.post('/api/refine-id-face', scanRateLimiter, requireScanAuth, async (req, res) => {
     const reqStart = Date.now();
     try {
       const body = (req.body || {}) as {
@@ -881,46 +1251,64 @@ async function startServer() {
       const { base64Data, mimeType } = validatedImage;
       const ai = getGeminiClient();
 
-      const refineResponse = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: {
-          parts: [
+      const callRefine = (
+        model: 'gemini-helium' | 'gemini-3.5-flash-lite',
+        level: 'medium' | 'low' | 'minimal'
+      ) =>
+        ai.interactions.create({
+          model,
+          input: [
             {
-              inlineData: {
-                mimeType,
-                data: base64Data,
-              },
+              type: 'image',
+              mime_type: mimeType,
+              data: base64Data,
             },
             {
-              text: 'Locate exact portraitBox, headBox (hair crown to chin), leftEye, and rightEye of the solid ID photo face in 0-1000 JSON.',
+              type: 'text',
+              text: 'Locate exact portraitBox, headBox (hair crown to chin), leftEye, and rightEye of the clearest solid human portrait face in 0-1000 JSON.',
             },
           ],
-        },
-        config: {
-          systemInstruction: [
-            'You are a precision portrait-crop localizer for Thai National ID card photos.',
-            'This cropped image focuses on the upright portrait region of a Thai ID card.',
+          system_instruction: [
+            'You are a precision portrait-crop localizer for Thai ID cards, driver licenses, passports, documents, screenshots, and standalone human portraits.',
             'Rules:',
-            '- hasFace: true if a clear human portrait photo face is present (ignore translucent ghost watermarks or background digits).',
-            '- headBox: Tight 0-1000 {ymin,xmin,ymax,xmax} enclosing ONLY the person head from top edge of hair/crown to bottom of chin, and outer ear/hair left-to-right.',
-            '- portraitBox: Exact 0-1000 {ymin,xmin,ymax,xmax} framing the full solid rectangular ID portrait block (from just above the 170 height line/hair down to shoulders/collar, keeping the 170/160/150/140 height scale lines neatly inside left/right boundaries, strictly excluding "เกิดวันที่"/"Date of Birth" text, card border, or laser serial text below).',
-            '- leftEye: 0-1000 {x,y} center of eye on the viewer left side.',
-            '- rightEye: 0-1000 {x,y} center of eye on the viewer right side.',
+            '- hasFace: true if a clear SOLID real human portrait photo/face is present (strictly ignore translucent ghost watermarks, Garuda emblems, background text, or laser digits).',
+            '- headBox: Tight 0-1000 {ymin,xmin,ymax,xmax} enclosing ONLY the person head from top edge of hair/crown to bottom of chin, outer ear/hair left-to-right.',
+            '- portraitBox: Exact 0-1000 {ymin,xmin,ymax,xmax} framing the person head, neck, and shoulders cleanly inside the photo rectangle (exclude surrounding ID card text, white border margins, or laser numbers).',
+            '- leftEye: 0-1000 {x,y} center of the eye on the viewer left side.',
+            '- rightEye: 0-1000 {x,y} center of the eye on the viewer right side.',
           ].join('\n'),
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema: ID_FACE_REFINE_SCHEMA,
-        },
-      });
+          generation_config: { thinking_level: level },
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: ID_FACE_REFINE_SCHEMA,
+          },
+          store: false,
+        });
 
-      const rawText = (refineResponse.text || '').trim();
-      let parsed: RawRefineFaceResult | null = null;
-      if (rawText) {
+      const parseRefine = (raw?: string): RawRefineFaceResult | null => {
+        const s = (raw || '').trim();
+        if (!s) return null;
         try {
-          parsed = JSON.parse(extractJsonText(rawText)) as RawRefineFaceResult;
+          return JSON.parse(extractJsonText(s)) as RawRefineFaceResult;
         } catch {
-          parsed = null;
+          return null;
         }
+      };
+
+      let parsed: RawRefineFaceResult | null = null;
+      try {
+        const r1 = await callRefine('gemini-helium', 'medium');
+        parsed = parseRefine(r1.output_text);
+      } catch (firstErr) {
+        if (!isTransientError(firstErr) && getErrorStatus(firstErr) !== 404) {
+          throw firstErr;
+        }
+      }
+
+      if (!parsed && Date.now() - reqStart <= 18000) {
+        const r2 = await callRefine('gemini-3.5-flash-lite', 'minimal');
+        parsed = parseRefine(r2.output_text);
       }
 
       if (!parsed || parsed.hasFace === false) {
@@ -928,14 +1316,15 @@ async function startServer() {
         return;
       }
 
-      const portraitBox = sanitizeBox(parsed.portraitBox, 40, true);
-      const headBox = sanitizeBox(parsed.headBox, 25, false);
+      const portraitBox = sanitizeBox(parsed.portraitBox, 30, true);
+      const headBox = sanitizeBox(parsed.headBox, 18, false);
       if (!portraitBox && !headBox) {
         res.json({ ok: true, data: { hasFace: false } });
         return;
       }
 
       let rollDeg = 0;
+      let eyeMidpoint: { x: number; y: number } | undefined;
       const lx = Number(parsed.leftEye?.x);
       const ly = Number(parsed.leftEye?.y);
       const rx = Number(parsed.rightEye?.x);
@@ -945,7 +1334,7 @@ async function startServer() {
         Number.isFinite(ly) &&
         Number.isFinite(rx) &&
         Number.isFinite(ry) &&
-        rx - lx >= 40 &&
+        rx - lx >= 24 &&
         lx >= 0 &&
         rx <= 1000 &&
         ly >= 0 &&
@@ -953,14 +1342,18 @@ async function startServer() {
         ry >= 0 &&
         ry <= 1000
       ) {
+        eyeMidpoint = {
+          x: Math.round((lx + rx) / 2),
+          y: Math.round((ly + ry) / 2),
+        };
         const angle = -Math.atan2(ry - ly, rx - lx) * (180 / Math.PI);
-        if (Math.abs(angle) >= 1.2 && Math.abs(angle) <= 18) {
+        if (Math.abs(angle) >= 1.0 && Math.abs(angle) <= 20) {
           rollDeg = Math.round(angle * 10) / 10;
         }
       }
 
       console.log(
-        `[refine-id-face] OK in ${Date.now() - reqStart}ms (roll=${rollDeg}deg${portraitBox ? ', portraitBox' : ''}${headBox ? ', headBox' : ''})`
+        `[refine-id-face] OK in ${Date.now() - reqStart}ms (roll=${rollDeg}deg${eyeMidpoint ? ', eyes' : ''}${portraitBox ? ', portraitBox' : ''}${headBox ? ', headBox' : ''})`
       );
 
       res.json({
@@ -969,6 +1362,7 @@ async function startServer() {
           hasFace: true,
           ...(portraitBox ? { portraitBox } : {}),
           ...(headBox ? { headBox } : {}),
+          ...(eyeMidpoint ? { eyeMidpoint } : {}),
           rollDeg,
         },
       });
@@ -985,7 +1379,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/scan-vehicle-barcode', scanRateLimiter, requireVerifiedFirebaseUser, async (req, res) => {
+  app.post('/api/scan-vehicle-barcode', scanRateLimiter, requireScanAuth, async (req, res) => {
     const reqStart = Date.now();
     try {
       const body = (req.body || {}) as {
@@ -1025,44 +1419,47 @@ async function startServer() {
       const ai = getGeminiClient();
 
       const callModel = (
-        model: 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen',
-        level: ThinkingLevel
+        model: 'gemini-3.5-flash-lite' | 'gemini-helium',
+        level: 'minimal' | 'low'
       ) =>
-        ai.models.generateContent({
+        ai.interactions.create({
           model,
-          contents: {
-            parts: [
-              {
-                inlineData: {
-                  mimeType,
-                  data: base64Data,
-                },
-              },
-              {
-                text: `${targetHint} แล้วส่งกลับเป็น JSON ตามสคีมา`,
-              },
-            ],
+          input: [
+            {
+              type: 'image',
+              mime_type: mimeType,
+              data: base64Data,
+            },
+            {
+              type: 'text',
+              text: `${targetHint} แล้วส่งกลับเป็น JSON ตามสคีมา`,
+            },
+          ],
+          system_instruction: VEHICLE_BARCODE_SYSTEM_INSTRUCTION,
+          generation_config: { thinking_level: level },
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: VEHICLE_BARCODE_RESPONSE_SCHEMA,
           },
-          config: {
-            systemInstruction: VEHICLE_BARCODE_SYSTEM_INSTRUCTION,
-            thinkingConfig: { thinkingLevel: level },
-            responseMimeType: 'application/json',
-            responseSchema: VEHICLE_BARCODE_RESPONSE_SCHEMA,
-          },
+          store: false,
         });
 
-      let response;
+      let interaction;
       try {
-        response = await callModel('gemini-3.1-flash-lite', ThinkingLevel.MINIMAL);
+        interaction = await callModel('gemini-3.5-flash-lite', 'minimal');
       } catch (firstErr) {
-        if (!isTransientError(firstErr) || Date.now() - reqStart > 12000) {
+        if (!isTransientError(firstErr) && getErrorStatus(firstErr) !== 404) {
+          throw firstErr;
+        }
+        if (Date.now() - reqStart > 12000) {
           throw firstErr;
         }
         await new Promise((r) => setTimeout(r, 300));
-        response = await callModel('gemini-4-hydrogen', ThinkingLevel.LOW);
+        interaction = await callModel('gemini-helium', 'low');
       }
 
-      const rawText = (response.text || '').trim();
+      const rawText = (interaction.output_text || '').trim();
       if (!rawText) {
         res.status(502).json({
           ok: false,
@@ -1134,7 +1531,7 @@ async function startServer() {
 
       if (rawMessage.includes('GEMINI_API_KEY') || status === 401 || status === 403) {
         httpStatus = 503;
-        msg = 'ระบบวิเคราะห์ภาพยังไม่ได้ตั้งค่าคีย์บริการในเซิร์ฟเวอร์ กรุณาติดต่อผู้ดูแลระบบ';
+        msg = 'ระบบวิเคราะห์ภาพยังไม่ได้ตั้งค่าคีย์บริการในเซิร์ฟเวอร์ กรุณาตรวจสอบใน Settings > Secrets';
       } else if (status === 429) {
         httpStatus = 429;
         msg = 'ขณะนี้มีผู้ใช้งานจำนวนมาก (Quota เต็มชั่วคราว) กรุณารอสักครู่แล้วลองใหม่อีกครั้ง';

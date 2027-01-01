@@ -669,10 +669,53 @@ export default function App() {
     if (typeof window === 'undefined') return false;
     return window.innerWidth >= 768 && window.innerHeight >= 500;
   });
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return window.innerWidth < 1024;
+  const [sidebarMode, setSidebarMode] = useState<'orb' | 'rail' | 'expanded'>(() => {
+    if (typeof window === 'undefined') return 'orb';
+    try {
+      const saved = window.localStorage.getItem('ncap_floating_dock_mode');
+      if (saved === 'orb' || saved === 'rail' || saved === 'expanded') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'orb';
   });
+  const [isRetractingToOrb, setIsRetractingToOrb] = useState<boolean>(false);
+  const retractTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('ncap_floating_dock_mode', sidebarMode);
+    } catch {
+      // ignore storage errors
+    }
+  }, [sidebarMode]);
+
+  useEffect(() => {
+    return () => {
+      if (retractTimerRef.current !== null) {
+        window.clearTimeout(retractTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (sidebarMode === 'orb') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (retractTimerRef.current !== null) {
+          window.clearTimeout(retractTimerRef.current);
+        }
+        setIsRetractingToOrb(true);
+        retractTimerRef.current = window.setTimeout(() => {
+          setIsRetractingToOrb(false);
+          setSidebarMode('orb');
+          retractTimerRef.current = null;
+        }, 260);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sidebarMode]);
 
   useEffect(() => {
     const updateViewportMode = () => {
@@ -1763,284 +1806,689 @@ export default function App() {
         {/* Top Specular Highlight Line */}
         <div className="absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-white to-transparent opacity-90 pointer-events-none z-30" />
 
-        {/* Collapsible Sky-Blue Frosted Glass Sidebar (Tablet & Desktop Dashboard) */}
-        {isSaasWorkspace && (
-          <aside
-            aria-label="เมนูหลักแถบข้าง"
-            className={`relative z-20 shrink-0 saas-sidebar-surface backdrop-blur-xl flex flex-col justify-between select-none text-white ${
-              isSidebarCollapsed ? 'w-[76px]' : 'w-[238px] lg:w-[254px]'
-            }`}
-          >
-            {/* Subtle Ambient Cloud & Sky Glow inside Sidebar */}
-            <div className="pointer-events-none absolute inset-0 overflow-hidden sidebar-aurora-layer" aria-hidden="true">
-              <div className="absolute -top-12 -left-10 w-44 h-44 rounded-full bg-gradient-to-br from-sky-200/38 via-white/18 to-transparent blur-2xl animate-sidebar-aurora" />
-              <div className="absolute -bottom-16 -right-10 w-44 h-44 rounded-full bg-gradient-to-tl from-sky-300/30 via-blue-200/14 to-transparent blur-2xl" />
-              <div className="absolute inset-y-4 right-0 w-[1px] bg-gradient-to-b from-white/55 via-sky-100/18 to-transparent" />
-            </div>
+        {/* Floating Liquid Glass Orb / Drop-down Rail / Bento Panel (Tablet & Desktop Dashboard) */}
+        {isSaasWorkspace && (() => {
+          const isCollapsedRail = sidebarMode === 'rail';
+          const isExpandedPanel = sidebarMode === 'expanded';
+          const gridTabs = NAV_TABS.slice(0, 4);
+          const overflowTabs = NAV_TABS.slice(4);
+          const officerShortName = (officerName || 'เจ้าหน้าที่').split(/\s+/)[0];
+          const progressPct = Math.min(100, Math.max(8, savedCasesCount * 5));
 
-            {/* Circular Collapse Toggle on Sidebar Edge */}
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setIsSidebarCollapsed((prev) => !prev);
-              }}
-              className="group absolute -right-3.5 top-6 w-7 h-7 rounded-full bg-[#1a6fc4] border border-white/55 shadow-md flex items-center justify-center text-white hover:bg-[#1e80df] hover:scale-105 active:scale-95 transition-all cursor-pointer z-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
-              title={isSidebarCollapsed ? 'ขยายเมนูด้านข้าง' : 'ย่อเมนูด้านข้าง'}
-              aria-label={isSidebarCollapsed ? 'ขยายเมนูด้านข้าง' : 'ย่อเมนูด้านข้าง'}
-            >
-              {isSidebarCollapsed ? (
-                <ChevronRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
-              ) : (
-                <ChevronLeft className="w-3.5 h-3.5 transition-transform duration-200 group-hover:-translate-x-0.5" />
+          const clearRetractTimer = () => {
+            if (retractTimerRef.current !== null) {
+              window.clearTimeout(retractTimerRef.current);
+              retractTimerRef.current = null;
+            }
+          };
+
+          const openRailFromOrb = () => {
+            clearRetractTimer();
+            setIsRetractingToOrb(false);
+            triggerHaptic('light');
+            setSidebarMode('rail');
+          };
+
+          const retractToOrb = () => {
+            clearRetractTimer();
+            triggerHaptic('light');
+            setIsRetractingToOrb(true);
+            retractTimerRef.current = window.setTimeout(() => {
+              setIsRetractingToOrb(false);
+              setSidebarMode('orb');
+              retractTimerRef.current = null;
+            }, 260);
+          };
+
+          const switchDockMode = (nextMode: 'rail' | 'expanded') => {
+            clearRetractTimer();
+            setIsRetractingToOrb(false);
+            triggerHaptic('light');
+            setSidebarMode(nextMode);
+          };
+
+          const cycleBoxTheme = () => {
+            triggerHaptic('selection');
+            const next =
+              boxTheme === 'light'
+                ? 'dimensional'
+                : boxTheme === 'dimensional'
+                  ? 'dark'
+                  : 'light';
+            setBoxTheme(next);
+          };
+
+          const openOfficerSetup = () => {
+            triggerHaptic('light');
+            setIsOfficerExpanded(true);
+            setActiveTab('financing');
+            setExpandedCard(null);
+            if (isExpandedPanel) {
+              retractToOrb();
+            }
+            setTimeout(() => {
+              document
+                .querySelector('[data-card-id="officer"]')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }, 120);
+          };
+
+          const handleDockTabClick = (tabId: (typeof NAV_TABS)[number]['id']) => {
+            handleTabChange(tabId);
+            if (isExpandedPanel) {
+              retractToOrb();
+            }
+          };
+
+          const staggerStyle = (index: number): React.CSSProperties =>
+            ({ '--dock-i': index } as React.CSSProperties);
+
+          /* STATE 1: Single Glowing Floating Liquid Glass Orb */
+          if (sidebarMode === 'orb') {
+            return (
+              <div className="no-print absolute top-[6px] left-3 z-40 select-none overflow-visible">
+                <button
+                  type="button"
+                  onClick={openRailFromOrb}
+                  aria-label="เปิดเมนูนำทางลอย"
+                  aria-expanded={false}
+                  title="เปิดเมนูนำทาง"
+                  className="group liquid-dock-orb liquid-dock-orb-enter w-[50px] h-[50px] rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                >
+                  <span className="relative z-10 w-[34px] h-[34px] rounded-full bg-white/90 dark:bg-white/95 shadow-xs border border-white flex items-center justify-center overflow-hidden">
+                    <NextCapitalLogo size={20} className="flex items-center justify-center" />
+                  </span>
+                  <span className="liquid-dock-tooltip liquid-dock-tooltip-spring pointer-events-none absolute left-[calc(100%+12px)] top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 opacity-0 -translate-x-2 scale-95 group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 z-50">
+                    <span>เปิดเมนู</span>
+                    {savedCasesCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-slate-900/10 dark:bg-white/20 text-[10px] font-bold tabular-nums">
+                        {savedCasesCount}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              </div>
+            );
+          }
+
+          /* STATE 2 & 3: Elastic Drop-down Vertical Pill Rail / Morphing Full Bento Glass Panel */
+          return (
+            <>
+              {/* Soft click-outside backdrop when expanded panel is floating over the workspace */}
+              {isExpandedPanel && (
+                <button
+                  type="button"
+                  aria-label="ปิดเมนูลอย"
+                  onClick={retractToOrb}
+                  className={`no-print absolute inset-0 z-30 liquid-dock-scrim cursor-default ${
+                    isRetractingToOrb ? 'opacity-0' : 'opacity-100'
+                  }`}
+                />
               )}
-            </button>
 
-            <div className="relative z-10 flex-1 min-h-0 overflow-y-auto px-3 py-4 space-y-4">
-              {/* Brand Block */}
-              <div
-                className={`flex items-center ${
-                  isSidebarCollapsed ? 'justify-center' : 'gap-2.5 px-1.5'
+              <aside
+                aria-label="เมนูหลักแถบข้าง"
+                className={`no-print absolute left-3 z-40 flex flex-col gap-2.5 select-none text-slate-800 dark:text-slate-100 overflow-visible pointer-events-none ${
+                  isCollapsedRail
+                    ? 'top-[6px] bottom-3 w-[56px] items-center'
+                    : 'top-3 bottom-3 w-[264px] lg:w-[278px]'
                 }`}
               >
-                <div className="relative w-10 h-10 rounded-xl bg-white/18 border border-white/40 shadow-inner flex items-center justify-center shrink-0 overflow-hidden transition-transform duration-200 hover:scale-105">
-                  <div className="w-8 h-8 rounded-lg bg-white flex items-center justify-center relative overflow-hidden">
-                    <NextCapitalLogo size={20} className="relative z-10 flex items-center justify-center" />
-                  </div>
-                </div>
-                {!isSidebarCollapsed && (
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[13px] font-bold tracking-tight text-white uppercase leading-tight">
-                      <MarqueeText>NEXT CAPITAL</MarqueeText>
-                    </div>
-                    <div className="text-[10.5px] font-medium text-sky-100/85 leading-tight mt-0.5">
-                      <MarqueeText>MotoLease Workspace</MarqueeText>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Section: เมนูหลัก */}
-              <div className="space-y-1.5">
-                {!isSidebarCollapsed && (
-                  <div className="px-2.5 pb-0.5 text-[10.5px] font-semibold tracking-wider text-sky-100/75">
-                    เมนูหลัก
-                  </div>
-                )}
-                <nav aria-label="แถบนำทางหลัก" className="relative flex flex-col gap-1.5">
-                  {/* Sliding Cloud-White Bordered Glass Pill */}
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 top-0 h-[44px] rounded-xl sidebar-nav-active-pill overflow-hidden"
-                    style={{
-                      transform: `translate3d(0, ${Math.max(0, NAV_TABS.findIndex((t) => t.id === activeTab)) * 50}px, 0)`,
-                    }}
-                  >
-                    <div className="absolute inset-x-2.5 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/95 to-transparent" />
-                  </div>
-
-                  {NAV_TABS.map((tab) => {
-                    const isActive = activeTab === tab.id;
-                    const isJustTapped = navAnimState.tab === tab.id && navAnimState.key > 0;
-                    const Icon = tab.icon;
-                    const displayLabel = tab.id === 'home' ? 'แดชบอร์ด' : tab.label;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => handleTabChange(tab.id)}
-                        title={displayLabel}
-                        aria-current={isActive ? 'page' : undefined}
-                        className={`group relative z-10 h-[44px] w-full flex items-center rounded-xl font-semibold text-xs transition-colors duration-200 cursor-pointer whitespace-nowrap active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
-                          isSidebarCollapsed
-                            ? 'justify-center px-1'
-                            : 'justify-between gap-2.5 px-2.5 text-left'
-                        } ${
-                          isActive
-                            ? 'text-white'
-                            : 'text-sky-50/88 hover:bg-white/12 hover:text-white'
-                        }`}
-                      >
-                        <span className="inline-flex items-center gap-2.5 min-w-0">
-                          <span
-                            key={isJustTapped ? `${tab.id}-${navAnimState.key}` : tab.id}
-                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-transform duration-200 ${
-                              isActive
-                                ? 'bg-white/25 border border-white/55 text-white'
-                                : 'sidebar-icon-socket text-sky-50/90 group-hover:text-white group-hover:scale-105'
-                            } ${isJustTapped ? 'animate-tab-icon' : ''}`}
-                          >
-                            <Icon className="w-4 h-4 shrink-0" />
-                          </span>
-                          {!isSidebarCollapsed && (
-                            <MarqueeText className="flex-1 min-w-0">
-                              {displayLabel}
-                            </MarqueeText>
-                          )}
+                {/* TOP PART: Detached Brand Orb / Pill + Expand/Collapse Controls */}
+                <div
+                  className={`relative flex items-center gap-2 shrink-0 overflow-visible pointer-events-auto ${
+                    isCollapsedRail ? 'justify-center w-[50px]' : 'w-full'
+                  } ${
+                    isRetractingToOrb
+                      ? 'liquid-dock-retract-exit'
+                      : isCollapsedRail
+                        ? ''
+                        : 'liquid-dock-expand-enter'
+                  }`}
+                >
+                  {isCollapsedRail ? (
+                    <button
+                      type="button"
+                      onClick={retractToOrb}
+                      title="ซ่อนเป็นปุ่มกลมลอย"
+                      aria-label="ซ่อนเป็นปุ่มกลมลอย"
+                      aria-expanded={true}
+                      className="group liquid-dock-orb w-[50px] h-[50px] rounded-full flex items-center justify-center cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                    >
+                      <span className="relative z-10 w-[34px] h-[34px] rounded-full bg-white/95 dark:bg-slate-100 shadow-xs border border-white flex items-center justify-center overflow-hidden">
+                        <NextCapitalLogo size={20} className="flex items-center justify-center" />
+                      </span>
+                      <span className="liquid-dock-tooltip liquid-dock-tooltip-spring pointer-events-none absolute left-[calc(100%+12px)] top-[calc(100%+2px)] px-2.5 py-1 rounded-full text-[10.5px] font-semibold whitespace-nowrap opacity-0 -translate-y-1 scale-95 group-hover:opacity-100 group-hover:translate-y-0 group-hover:scale-100 z-50">
+                        พับเก็บเป็นปุ่มลอย
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleDockTabClick('home')}
+                      title="NEXT CAPITAL · MotoLease Workspace"
+                      className="liquid-dock-pill liquid-dock-sheen liquid-dock-pill-interactive h-[52px] flex-1 min-w-0 gap-2.5 px-2.5 rounded-full flex items-center text-left cursor-pointer overflow-hidden shrink-0"
+                    >
+                      <span className="relative z-10 w-9 h-9 rounded-full bg-white/95 dark:bg-slate-100 shadow-xs border border-white flex items-center justify-center shrink-0 overflow-hidden">
+                        <NextCapitalLogo size={20} className="flex items-center justify-center" />
+                      </span>
+                      <span className="relative z-10 min-w-0 flex-1">
+                        <span className="block text-[12.5px] font-extrabold tracking-tight text-slate-800 dark:text-white uppercase leading-tight truncate">
+                          NEXT CAPITAL
                         </span>
-                        {!isSidebarCollapsed && isActive && (
-                          <ChevronRight className="w-3.5 h-3.5 text-white/95 shrink-0" />
-                        )}
+                        <span className="block text-[10px] font-medium text-slate-500 dark:text-slate-300 leading-tight truncate mt-0.5">
+                          MotoLease Workspace
+                        </span>
+                      </span>
+                    </button>
+                  )}
+
+                  {isCollapsedRail ? (
+                    <button
+                      type="button"
+                      onClick={() => switchDockMode('expanded')}
+                      style={staggerStyle(0)}
+                      className="liquid-dock-circle liquid-dock-item-stagger w-8 h-8 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-100 cursor-pointer shrink-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 absolute -right-10 top-1/2 -translate-y-1/2 z-40"
+                      title="ขยายเมนูแบบเต็ม"
+                      aria-label="ขยายเมนูแบบเต็ม"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => switchDockMode('rail')}
+                        className="liquid-dock-circle w-8 h-8 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-100 cursor-pointer shrink-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                        title="ย่อเป็นแถบไอคอนลอย"
+                        aria-label="ย่อเป็นแถบไอคอนลอย"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
                       </button>
-                    );
-                  })}
-                </nav>
-              </div>
-
-              {/* Section: จัดการข้อมูล */}
-              <div className="pt-2.5 border-t border-white/18 space-y-1">
-                {!isSidebarCollapsed && (
-                  <div className="px-2.5 pb-0.5 text-[10.5px] font-semibold tracking-wider text-sky-100/75">
-                    จัดการข้อมูล
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setShowSavedCases(true);
-                  }}
-                  title={`ตารางเคสทั้งหมด (${savedCasesCount})`}
-                  className={`group sidebar-shortcut-btn h-[40px] w-full flex items-center rounded-xl text-xs font-medium text-sky-50/90 hover:text-white cursor-pointer whitespace-nowrap active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
-                    isSidebarCollapsed
-                      ? 'justify-center px-1'
-                      : 'justify-between gap-2 px-2.5 text-left'
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-2.5 min-w-0 flex-1">
-                    <span className="w-7 h-7 rounded-lg bg-white/14 border border-white/20 flex items-center justify-center shrink-0">
-                      <FolderArchive className="w-3.5 h-3.5 text-sky-50 shrink-0" />
-                    </span>
-                    {!isSidebarCollapsed && <MarqueeText className="flex-1 min-w-0">ตารางเคสทั้งหมด</MarqueeText>}
-                  </span>
-                  {!isSidebarCollapsed && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-white/20 border border-white/30 text-white text-[10px] font-bold tabular-nums">
-                      {savedCasesCount}
-                    </span>
+                      <button
+                        type="button"
+                        onClick={retractToOrb}
+                        className="liquid-dock-circle w-8 h-8 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-100 cursor-pointer shrink-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                        title="พับเก็บเป็นปุ่มกลมลอย"
+                        aria-label="พับเก็บเป็นปุ่มกลมลอย"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   )}
-                </button>
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setShowBikePresets(true);
-                  }}
-                  title="เลือกรุ่นรถจักรยานยนต์"
-                  className={`group sidebar-shortcut-btn h-[40px] w-full flex items-center rounded-xl text-xs font-medium text-sky-50/90 hover:text-white cursor-pointer whitespace-nowrap active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
-                    isSidebarCollapsed
-                      ? 'justify-center px-1'
-                      : 'justify-between gap-2 px-2.5 text-left'
+                {/* MIDDLE PART: Elastic Drop-down Vertical Pill Rail / Full Morphing Bento Glass Panel */}
+                <div
+                  className={`liquid-dock-panel liquid-dock-sheen pointer-events-auto flex flex-col ${
+                    isRetractingToOrb
+                      ? 'liquid-dock-retract-exit'
+                      : isCollapsedRail
+                        ? 'liquid-dock-drop-enter'
+                        : 'liquid-dock-expand-enter'
+                  } ${
+                    isCollapsedRail
+                      ? 'w-[56px] max-h-fit rounded-[30px] px-1.5 py-2 items-center gap-1 overflow-visible'
+                      : 'flex-1 min-h-0 w-full rounded-[28px] p-3 gap-2.5 overflow-y-auto overflow-x-visible'
                   }`}
                 >
-                  <span className="inline-flex items-center gap-2.5 min-w-0 flex-1">
-                    <span className="w-7 h-7 rounded-lg bg-white/14 border border-white/20 flex items-center justify-center shrink-0">
-                      <Bike className="w-3.5 h-3.5 text-sky-50 shrink-0" />
-                    </span>
-                    {!isSidebarCollapsed && <MarqueeText className="flex-1 min-w-0">เลือกรุ่นรถ</MarqueeText>}
-                  </span>
-                  {!isSidebarCollapsed && (
-                    <ChevronRight className="w-3.5 h-3.5 text-white/75 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setShowCloudSyncModal(true);
-                  }}
-                  title="ซิงค์ข้อมูล Cloud"
-                  className={`group sidebar-shortcut-btn h-[40px] w-full flex items-center rounded-xl text-xs font-medium text-sky-50/90 hover:text-white cursor-pointer whitespace-nowrap active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
-                    isSidebarCollapsed
-                      ? 'justify-center px-1'
-                      : 'justify-between gap-2 px-2.5 text-left'
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-2.5 min-w-0 flex-1">
-                    <span className="w-7 h-7 rounded-lg bg-white/14 border border-white/20 flex items-center justify-center shrink-0">
-                      {firebaseUser && syncStatus === 'syncing' ? (
-                        <RefreshCw className="w-3.5 h-3.5 text-white animate-spin shrink-0" />
-                      ) : (
-                        <Cloud className="w-3.5 h-3.5 text-sky-50 shrink-0" />
+                  {/* Search / Model Picker Pill */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setShowBikePresets(true);
+                      if (isExpandedPanel) retractToOrb();
+                    }}
+                    style={isCollapsedRail ? staggerStyle(0) : undefined}
+                    title="ค้นหาหรือเลือกรุ่นรถจักรยานยนต์"
+                    className={`group relative z-10 liquid-dock-search rounded-full flex items-center text-slate-600 dark:text-slate-200 cursor-pointer shrink-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+                      isCollapsedRail
+                        ? 'liquid-dock-item-stagger w-[40px] h-[40px] justify-center'
+                        : 'w-full h-[38px] justify-between gap-2 px-3'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <Search className="w-3.5 h-3.5 shrink-0 text-slate-600 dark:text-slate-200" />
+                      {isExpandedPanel && (
+                        <span className="text-[11.5px] font-medium truncate">
+                          {selectedBike
+                            ? selectedBike.name
+                            : bikeModelCode
+                              ? `รหัส: ${bikeModelCode}`
+                              : 'ค้นหารุ่นรถ...'}
+                        </span>
                       )}
                     </span>
-                    {!isSidebarCollapsed && <MarqueeText className="flex-1 min-w-0">ซิงค์ Cloud</MarqueeText>}
-                  </span>
-                  {!isSidebarCollapsed && firebaseUser && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-white shrink-0">
-                      <CheckCircle2 className="w-3 h-3 shrink-0" />
-                      <span>พร้อม</span>
-                    </span>
-                  )}
-                </button>
-              </div>
-            </div>
+                    {isExpandedPanel && (
+                      <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full bg-white/60 dark:bg-white/10 text-slate-500 dark:text-slate-300 border border-white/70 dark:border-white/15 shrink-0">
+                        เลือกรุ่น
+                      </span>
+                    )}
+                    {isCollapsedRail && (
+                      <span className="liquid-dock-tooltip liquid-dock-tooltip-spring pointer-events-none absolute left-[calc(100%+12px)] top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap opacity-0 -translate-x-2 scale-95 group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 z-50">
+                        ค้นหารุ่นรถ
+                      </span>
+                    )}
+                  </button>
 
-            {/* Bottom Summary Progress Card + Theme Switcher */}
-            <div className="relative z-10 p-3 border-t border-white/18 space-y-2">
-              {isSidebarCollapsed ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    const next =
-                      boxTheme === 'light'
-                        ? 'dimensional'
-                        : boxTheme === 'dimensional'
-                          ? 'dark'
-                          : 'light';
-                    setBoxTheme(next);
-                  }}
-                  title={`เปลี่ยนโหมดสี (ปัจจุบัน: ${
-                    boxTheme === 'light' ? 'สว่าง' : boxTheme === 'dark' ? 'โหมดมืด' : 'มีมิติ'
-                  })`}
-                  className="group w-full h-[42px] rounded-xl sidebar-theme-dock flex items-center justify-center text-white hover:bg-white/20 active:scale-95 cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                  {/* Primary Nav: 2x2 Bento Glass Grid (Expanded) / Slim Vertical Rail (Collapsed) */}
+                  <nav
+                    aria-label="แถบนำทางหลัก"
+                    className={`relative z-10 ${
+                      isCollapsedRail
+                        ? 'flex flex-col items-center gap-1 w-full'
+                        : 'grid grid-cols-2 gap-2 w-full'
+                    }`}
+                  >
+                    {gridTabs.map((tab, idx) => {
+                      const isActive = activeTab === tab.id;
+                      const isJustTapped = navAnimState.tab === tab.id && navAnimState.key > 0;
+                      const Icon = tab.icon;
+                      const displayLabel = tab.id === 'home' ? 'แดชบอร์ด' : tab.label;
+                      const showBadge = tab.id === 'documents' && savedCasesCount > 0;
+
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => handleDockTabClick(tab.id)}
+                          style={isCollapsedRail ? staggerStyle(idx + 1) : undefined}
+                          title={displayLabel}
+                          aria-current={isActive ? 'page' : undefined}
+                          className={`group relative flex cursor-pointer active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+                            isActive
+                              ? 'liquid-dock-tile-active text-[#1d4ed8] dark:text-white'
+                              : 'liquid-dock-tile text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white'
+                          } ${
+                            isCollapsedRail
+                              ? 'liquid-dock-item-stagger w-[40px] h-[40px] rounded-full items-center justify-center'
+                              : 'h-[72px] rounded-[20px] p-2.5 flex-col justify-between items-start text-left'
+                          }`}
+                        >
+                          <span className="relative flex items-center justify-between w-full">
+                            <span
+                              key={isJustTapped ? `${tab.id}-${navAnimState.key}` : tab.id}
+                              className={`inline-flex items-center justify-center shrink-0 ${
+                                isCollapsedRail ? 'w-full' : ''
+                              } ${isJustTapped ? 'animate-tab-icon' : ''}`}
+                            >
+                              <Icon
+                                className={`${
+                                  isCollapsedRail ? 'w-[17px] h-[17px]' : 'w-[19px] h-[19px]'
+                                } shrink-0`}
+                              />
+                            </span>
+                            {isExpandedPanel && showBadge && (
+                              <span className="liquid-dock-badge min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-bold flex items-center justify-center tabular-nums">
+                                {savedCasesCount}
+                              </span>
+                            )}
+                          </span>
+
+                          {isExpandedPanel && (
+                            <span className="text-[11px] font-bold leading-tight truncate w-full">
+                              {displayLabel}
+                            </span>
+                          )}
+
+                          {isCollapsedRail && showBadge && (
+                            <span className="pointer-events-none absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 border-2 border-white dark:border-slate-900 shadow-xs" />
+                          )}
+
+                          {isCollapsedRail && (
+                            <span className="liquid-dock-tooltip liquid-dock-tooltip-spring pointer-events-none absolute left-[calc(100%+12px)] top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 opacity-0 -translate-x-2 scale-95 group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 z-50">
+                              <span>{displayLabel}</span>
+                              {showBadge && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-slate-900/10 dark:bg-white/20 text-[10px] font-bold tabular-nums">
+                                  {savedCasesCount}
+                                </span>
+                              )}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </nav>
+
+                  {/* Glass Divider */}
+                  <div
+                    className={`relative z-10 h-px bg-white/55 dark:bg-white/15 shrink-0 ${
+                      isCollapsedRail ? 'w-7 my-0.5' : 'w-full my-0.5'
+                    }`}
+                  />
+
+                  {/* Secondary Section: List Rows */}
+                  <div
+                    className={`relative z-10 flex flex-col shrink-0 ${
+                      isCollapsedRail ? 'items-center gap-1 w-full' : 'gap-1 w-full'
+                    }`}
+                  >
+                    {isExpandedPanel && (
+                      <div className="px-2 pb-0.5 text-[10.5px] font-semibold tracking-wide text-slate-500/90 dark:text-slate-300/80">
+                        จัดการข้อมูล
+                      </div>
+                    )}
+
+                    {overflowTabs.map((tab, idx) => {
+                      const isActive = activeTab === tab.id;
+                      const Icon = tab.icon;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => handleDockTabClick(tab.id)}
+                          style={isCollapsedRail ? staggerStyle(gridTabs.length + 1 + idx) : undefined}
+                          title={tab.label}
+                          aria-current={isActive ? 'page' : undefined}
+                          className={`group relative flex items-center cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+                            isActive
+                              ? 'liquid-dock-row-active text-[#1d4ed8] dark:text-white'
+                              : 'liquid-dock-row text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white'
+                          } ${
+                            isCollapsedRail
+                              ? 'liquid-dock-item-stagger w-[40px] h-[40px] rounded-full justify-center'
+                              : 'w-full h-[38px] rounded-full px-2.5 justify-between gap-2 text-left'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2.5 min-w-0">
+                            <Icon className="w-[17px] h-[17px] shrink-0" />
+                            {isExpandedPanel && (
+                              <span className="text-[11.5px] font-semibold truncate">
+                                {tab.label}
+                              </span>
+                            )}
+                          </span>
+                          {isExpandedPanel && isActive && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#2563eb] dark:bg-sky-300 shrink-0" />
+                          )}
+                          {isCollapsedRail && (
+                            <span className="liquid-dock-tooltip liquid-dock-tooltip-spring pointer-events-none absolute left-[calc(100%+12px)] top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap opacity-0 -translate-x-2 scale-95 group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 z-50">
+                              {tab.label}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setShowSavedCases(true);
+                        if (isExpandedPanel) retractToOrb();
+                      }}
+                      style={
+                        isCollapsedRail
+                          ? staggerStyle(gridTabs.length + overflowTabs.length + 1)
+                          : undefined
+                      }
+                      title={`ตารางเคสทั้งหมด (${savedCasesCount})`}
+                      className={`group relative liquid-dock-row flex items-center text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+                        isCollapsedRail
+                          ? 'liquid-dock-item-stagger w-[40px] h-[40px] rounded-full justify-center'
+                          : 'w-full h-[38px] rounded-full px-2.5 justify-between gap-2 text-left'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2.5 min-w-0">
+                        <FolderArchive className="w-[17px] h-[17px] shrink-0" />
+                        {isExpandedPanel && (
+                          <span className="text-[11.5px] font-semibold truncate">
+                            ตารางเคสทั้งหมด
+                          </span>
+                        )}
+                      </span>
+                      {isExpandedPanel && (
+                        <span className="liquid-dock-badge min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-bold flex items-center justify-center tabular-nums shrink-0">
+                          {savedCasesCount}
+                        </span>
+                      )}
+                      {isCollapsedRail && (
+                        <span className="liquid-dock-tooltip liquid-dock-tooltip-spring pointer-events-none absolute left-[calc(100%+12px)] top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 opacity-0 -translate-x-2 scale-95 group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 z-50">
+                          <span>ตารางเคสทั้งหมด</span>
+                          <span className="px-1.5 py-0.5 rounded-full bg-slate-900/10 dark:bg-white/20 text-[10px] font-bold tabular-nums">
+                            {savedCasesCount}
+                          </span>
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setShowBikePresets(true);
+                        if (isExpandedPanel) retractToOrb();
+                      }}
+                      style={
+                        isCollapsedRail
+                          ? staggerStyle(gridTabs.length + overflowTabs.length + 2)
+                          : undefined
+                      }
+                      title="เลือกรุ่นรถจักรยานยนต์"
+                      className={`group relative liquid-dock-row flex items-center text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+                        isCollapsedRail
+                          ? 'liquid-dock-item-stagger w-[40px] h-[40px] rounded-full justify-center'
+                          : 'w-full h-[38px] rounded-full px-2.5 justify-between gap-2 text-left'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2.5 min-w-0">
+                        <Bike className="w-[17px] h-[17px] shrink-0" />
+                        {isExpandedPanel && (
+                          <span className="text-[11.5px] font-semibold truncate">
+                            เลือกรุ่นรถ
+                          </span>
+                        )}
+                      </span>
+                      {isExpandedPanel && (
+                        <ChevronRight className="w-3.5 h-3.5 opacity-45 group-hover:opacity-90 shrink-0" />
+                      )}
+                      {isCollapsedRail && (
+                        <span className="liquid-dock-tooltip liquid-dock-tooltip-spring pointer-events-none absolute left-[calc(100%+12px)] top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap opacity-0 -translate-x-2 scale-95 group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 z-50">
+                          เลือกรุ่นรถ
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setShowCloudSyncModal(true);
+                        if (isExpandedPanel) retractToOrb();
+                      }}
+                      style={
+                        isCollapsedRail
+                          ? staggerStyle(gridTabs.length + overflowTabs.length + 3)
+                          : undefined
+                      }
+                      title="ซิงค์ข้อมูล Cloud"
+                      className={`group relative liquid-dock-row flex items-center text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+                        isCollapsedRail
+                          ? 'liquid-dock-item-stagger w-[40px] h-[40px] rounded-full justify-center'
+                          : 'w-full h-[38px] rounded-full px-2.5 justify-between gap-2 text-left'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2.5 min-w-0">
+                        {firebaseUser && syncStatus === 'syncing' ? (
+                          <RefreshCw className="w-[17px] h-[17px] text-[#2563eb] dark:text-sky-300 animate-spin shrink-0" />
+                        ) : (
+                          <Cloud className="w-[17px] h-[17px] shrink-0" />
+                        )}
+                        {isExpandedPanel && (
+                          <span className="text-[11.5px] font-semibold truncate">
+                            ซิงค์ Cloud
+                          </span>
+                        )}
+                      </span>
+                      {isExpandedPanel && firebaseUser && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-300 shrink-0">
+                          <CheckCircle2 className="w-3 h-3 shrink-0" />
+                          <span>พร้อม</span>
+                        </span>
+                      )}
+                      {isCollapsedRail && (
+                        <span className="liquid-dock-tooltip liquid-dock-tooltip-spring pointer-events-none absolute left-[calc(100%+12px)] top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap opacity-0 -translate-x-2 scale-95 group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 z-50">
+                          {firebaseUser ? 'Cloud พร้อมซิงค์' : 'ซิงค์ Cloud'}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Compact Progress Section (Expanded only) */}
+                  {isExpandedPanel && (
+                    <>
+                      <div className="relative z-10 h-px bg-white/55 dark:bg-white/15 shrink-0 w-full mt-auto" />
+                      <div className="relative z-10 px-1.5 pt-1 space-y-2 shrink-0">
+                        <div className="flex items-center justify-between text-[10.5px]">
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">
+                            คลังเคสที่บันทึก
+                          </span>
+                          <span className="font-bold text-[#1d4ed8] dark:text-sky-300 tabular-nums">
+                            {savedCasesCount} เคส
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-white/45 dark:bg-white/10 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#2563eb] via-[#38bdf8] to-[#34d399] transition-all duration-300"
+                            style={{ width: `${progressPct}%` }}
+                          />
+                        </div>
+                        <div className="text-[9.5px] text-slate-500/85 dark:text-slate-400 text-center">
+                          พัฒนาระบบโดย Aonbordin
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* BOTTOM PART: Detached Officer Profile Capsule + Detached Theme Circle */}
+                <div
+                  className={`relative flex items-center gap-2 shrink-0 overflow-visible pointer-events-auto ${
+                    isCollapsedRail ? 'flex-col-reverse gap-2 mt-auto' : 'w-full'
+                  } ${
+                    isRetractingToOrb
+                      ? 'liquid-dock-retract-exit'
+                      : isCollapsedRail
+                        ? ''
+                        : 'liquid-dock-expand-enter'
+                  }`}
                 >
-                  {boxTheme === 'light' ? (
-                    <Sun className="w-4 h-4 text-amber-200" />
-                  ) : boxTheme === 'dark' ? (
-                    <Moon className="w-4 h-4 text-sky-200" />
-                  ) : (
-                    <Layers className="w-4 h-4 text-white" />
-                  )}
-                </button>
-              ) : (
-                <>
-                  <div className="rounded-xl sidebar-theme-dock p-2.5 space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-[10.5px]">
-                      <span className="font-semibold text-white">คลังเคสที่บันทึก</span>
-                      <span className="font-bold text-sky-100 tabular-nums">{savedCasesCount} เคส</span>
-                    </div>
-                    <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-white to-sky-200 transition-all duration-300"
-                        style={{ width: `${Math.min(100, Math.max(8, savedCasesCount * 5))}%` }}
+                  <button
+                    type="button"
+                    onClick={openOfficerSetup}
+                    style={
+                      isCollapsedRail
+                        ? staggerStyle(gridTabs.length + overflowTabs.length + 5)
+                        : undefined
+                    }
+                    title="แก้ไขข้อมูลเจ้าหน้าที่ / ตัวแทน"
+                    className={`group relative liquid-dock-pill liquid-dock-sheen liquid-dock-pill-interactive h-[50px] rounded-full flex items-center cursor-pointer shrink-0 overflow-visible ${
+                      isCollapsedRail
+                        ? 'liquid-dock-item-stagger w-[50px] justify-center p-0'
+                        : 'flex-1 min-w-0 gap-2.5 px-2 text-left'
+                    }`}
+                  >
+                    <span className="relative z-10 w-9 h-9 rounded-full bg-gradient-to-br from-[#2563eb] to-[#60a5fa] text-white text-[11px] font-bold flex items-center justify-center shrink-0 border border-white/80 shadow-xs">
+                      <span className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
+                        {firebaseUser?.photoURL && failedAvatarUrl !== firebaseUser.photoURL ? (
+                          <img
+                            src={firebaseUser.photoURL}
+                            alt={officerShortName}
+                            referrerPolicy="no-referrer"
+                            onError={() => setFailedAvatarUrl(firebaseUser.photoURL || null)}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <span>{(officerName || 'จ').slice(0, 2)}</span>
+                        )}
+                      </span>
+                      <span
+                        className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-slate-900 ${
+                          firebaseUser ? 'bg-emerald-400' : 'bg-slate-400'
+                        }`}
                       />
-                    </div>
-                    <div className="pt-1 border-t border-white/15">
-                      <BoxThemeToggle compact className="w-full justify-center" />
-                    </div>
-                  </div>
-                  <div className="text-[9.5px] text-center text-sky-100/70">
-                    พัฒนาระบบโดย Aonbordin
-                  </div>
-                </>
-              )}
-            </div>
-          </aside>
-        )}
+                    </span>
+                    {isExpandedPanel && (
+                      <span className="relative z-10 min-w-0 flex-1 leading-tight">
+                        <span className="block text-[12px] font-bold text-slate-800 dark:text-white truncate">
+                          {officerShortName}
+                        </span>
+                        <span className="block text-[10px] font-medium text-slate-500 dark:text-slate-300 truncate tabular-nums">
+                          {officerCode ? `รหัส ${officerCode}` : firebaseUser ? 'ออนไลน์' : 'ตั้งค่าบัญชี'}
+                        </span>
+                      </span>
+                    )}
+                    {isCollapsedRail && (
+                      <span className="liquid-dock-tooltip liquid-dock-tooltip-spring pointer-events-none absolute left-[calc(100%+12px)] top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap opacity-0 -translate-x-2 scale-95 group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 z-50">
+                        {officerShortName}
+                      </span>
+                    )}
+                  </button>
 
-        {/* Primary Workspace Column (Frosted Glass Top Command Bar + Main Content) */}
+                  <button
+                    type="button"
+                    onClick={cycleBoxTheme}
+                    style={
+                      isCollapsedRail
+                        ? staggerStyle(gridTabs.length + overflowTabs.length + 4)
+                        : undefined
+                    }
+                    title={`เปลี่ยนโหมดสี (ปัจจุบัน: ${
+                      boxTheme === 'light' ? 'สว่าง' : boxTheme === 'dark' ? 'โหมดมืด' : 'มีมิติ'
+                    })`}
+                    aria-label="เปลี่ยนโหมดสี"
+                    className={`group relative liquid-dock-circle w-[42px] h-[42px] rounded-full flex items-center justify-center text-slate-700 dark:text-slate-100 cursor-pointer shrink-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+                      isCollapsedRail ? 'liquid-dock-item-stagger' : ''
+                    }`}
+                  >
+                    {boxTheme === 'light' ? (
+                      <Sun className="w-[17px] h-[17px] text-amber-500" />
+                    ) : boxTheme === 'dark' ? (
+                      <Moon className="w-[17px] h-[17px] text-sky-300" />
+                    ) : (
+                      <Layers className="w-[17px] h-[17px] text-[#2563eb]" />
+                    )}
+                    {isCollapsedRail && (
+                      <span className="liquid-dock-tooltip liquid-dock-tooltip-spring pointer-events-none absolute left-[calc(100%+12px)] top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap opacity-0 -translate-x-2 scale-95 group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 z-50">
+                        {boxTheme === 'light' ? 'โหมดสว่าง' : boxTheme === 'dark' ? 'โหมดมืด' : 'โหมดมีมิติ'}
+                      </span>
+                    )}
+                  </button>
+                </div>
+              </aside>
+            </>
+          );
+        })()}
+
+        {/* Primary Workspace Column (Soft Neumorphic Top Command Bar + Main Content) */}
         <div
           className={`flex-1 min-w-0 flex flex-col min-h-0 relative ${
-            isSaasWorkspace ? 'saas-workspace-canvas' : ''
+            isSaasWorkspace ? 'saas-workspace-canvas' : 'mobile-glass-stage'
           }`}
         >
-        {/* Top Header: Frosted Glass Command Bar on Tablet/Dashboard OR Fluid Wave Header on Mobile */}
+        {/* Static GPU-safe luminous bokeh orbs & crystal rings (Mobile glass backdrop only) */}
+        {!isSaasWorkspace && (
+          <div className="pointer-events-none absolute inset-0 overflow-hidden z-0 no-print" aria-hidden="true">
+            <div className="mobile-glass-orb-1 absolute -top-12 -left-16 w-72 h-72 rounded-full" />
+            <div className="mobile-glass-orb-2 absolute top-[26%] -right-20 w-80 h-80 rounded-full" />
+            <div className="mobile-glass-orb-3 absolute bottom-[8%] -left-14 w-80 h-80 rounded-full" />
+            <div className="mobile-glass-ring absolute top-[22%] right-5 w-16 h-16 rounded-full" />
+            <div className="mobile-glass-ring absolute top-[54%] left-4 w-12 h-12 rounded-full opacity-80" />
+            <div className="mobile-glass-ring absolute bottom-24 right-8 w-20 h-20 rounded-full opacity-75" />
+            <div className="mobile-glass-ring absolute bottom-10 left-[24%] w-9 h-9 rounded-full opacity-70" />
+          </div>
+        )}
+        {/* Top Header: Soft Neumorphic Command Bar on Tablet/Dashboard OR Fluid Wave Header on Mobile */}
         {isSaasWorkspace ? (
-          <header className="shrink-0 z-10 saas-topbar-surface backdrop-blur-md px-4 lg:px-6 py-2.5 flex items-center justify-between gap-3">
-            {/* Rounded-Pill Frosted Search Bar */}
+          <header
+            className={`shrink-0 z-10 saas-topbar-surface backdrop-blur-sm pr-4 lg:pr-6 py-2.5 min-h-[62px] flex items-center justify-between gap-3 transition-[padding-left] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              sidebarMode === 'rail'
+                ? 'pl-[108px] lg:pl-[112px]'
+                : 'pl-[74px] lg:pl-[76px]'
+            }`}
+          >
+            {/* Recessed Neumorphic Search Bar */}
             <div data-card-id="model-bar" className="flex items-center gap-2 min-w-0 flex-1 max-w-md lg:max-w-lg">
               <button
                 type="button"
@@ -2048,11 +2496,11 @@ export default function App() {
                   triggerHaptic('light');
                   setShowBikePresets(true);
                 }}
-                className="flex-1 min-w-0 rounded-full bg-white/80 hover:bg-white dark:bg-sky-950/60 dark:hover:bg-sky-950/80 border border-white/90 dark:border-sky-300/22 shadow-xs px-4 py-2 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer"
+                className="flex-1 min-w-0 rounded-full neu-inset-well px-4 py-2 flex items-center justify-between gap-2 text-xs transition-all cursor-pointer hover:brightness-[0.985]"
               >
                 <span className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <Search className="w-3.5 h-3.5 text-sky-600/75 dark:text-sky-200/80 shrink-0" />
-                  <MarqueeText className="flex-1 min-w-0 font-medium text-slate-700 dark:text-sky-50">
+                  <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+                  <MarqueeText className="flex-1 min-w-0 font-medium text-slate-600 dark:text-slate-200">
                     {selectedBike
                       ? `รุ่น: ${selectedBike.name}`
                       : bikeModelCode
@@ -2060,7 +2508,7 @@ export default function App() {
                         : 'ค้นหาหรือเลือกรุ่นรถจักรยานยนต์...'}
                   </MarqueeText>
                 </span>
-                <span className="text-[10.5px] font-semibold text-sky-700/85 dark:text-sky-300 shrink-0 hidden sm:inline">
+                <span className="text-[10.5px] font-semibold text-[#2563eb] dark:text-blue-400 shrink-0 hidden sm:inline">
                   เลือกรุ่น
                 </span>
               </button>
@@ -2072,7 +2520,7 @@ export default function App() {
                     setBikeModelCode('');
                     setBikeColor('');
                   }}
-                  className="w-8 h-8 rounded-full bg-white/80 dark:bg-sky-950/60 border border-white/85 dark:border-sky-300/22 hover:bg-rose-50 dark:hover:bg-rose-950/60 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                  className="w-8 h-8 rounded-full saas-control-pill text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer transition-colors shrink-0"
                   title="ล้างรุ่นรถที่เลือก"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -2105,7 +2553,7 @@ export default function App() {
                   triggerHaptic('light');
                   setShowCloudSyncModal(true);
                 }}
-                className="h-9 px-3 rounded-full bg-white/80 hover:bg-white dark:bg-sky-950/60 dark:hover:bg-sky-900/70 border border-white/90 dark:border-sky-300/22 shadow-xs text-xs font-semibold text-slate-700 dark:text-sky-100 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                className="h-9 px-3 rounded-full saas-control-pill text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-[#2563eb] dark:hover:text-blue-300 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                 title={
                   firebaseUser
                     ? `ซิงค์ Cloud: ${firebaseUser.email}`
@@ -2115,18 +2563,18 @@ export default function App() {
                 {firebaseUser ? (
                   syncStatus === 'syncing' ? (
                     <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-sky-600 dark:text-sky-300 shrink-0" />
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#2563eb] dark:text-blue-400 shrink-0" />
                       <span className="hidden lg:inline">กำลังซิงค์</span>
                     </>
                   ) : (
                     <>
-                      <CheckCircle2 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-300 shrink-0" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <span className="hidden lg:inline">Cloud พร้อม</span>
                     </>
                   )
                 ) : (
                   <>
-                    <Cloud className="w-3.5 h-3.5 text-sky-600 dark:text-sky-300 shrink-0" />
+                    <Cloud className="w-3.5 h-3.5 text-[#2563eb] dark:text-blue-400 shrink-0" />
                     <span className="hidden lg:inline">Cloud</span>
                   </>
                 )}
@@ -2136,10 +2584,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleToggleFullscreen}
-                  className={`w-9 h-9 rounded-full border inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors shadow-xs active:scale-95 ${
+                  className={`w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer shrink-0 transition-all active:scale-95 ${
                     isFullscreen
-                      ? 'bg-[#1a6fc4] text-white border-white/50'
-                      : 'bg-white/80 hover:bg-white dark:bg-sky-950/60 dark:hover:bg-sky-900/70 border-white/90 dark:border-sky-300/22 text-slate-700 dark:text-sky-100'
+                      ? 'btn-emerald-tablet'
+                      : 'saas-control-pill text-slate-600 dark:text-slate-200 hover:text-[#2563eb] dark:hover:text-blue-300'
                   }`}
                   title={isFullscreen ? 'ออกจากโหมดเต็มจอ' : 'ขยายเต็มหน้าจอแท็บเล็ต'}
                   aria-label={isFullscreen ? 'ออกจากโหมดเต็มจอ' : 'ขยายเต็มหน้าจอแท็บเล็ต'}
@@ -2167,10 +2615,10 @@ export default function App() {
                       ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                   }, 120);
                 }}
-                className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full bg-white/80 hover:bg-white dark:bg-sky-950/60 dark:hover:bg-sky-900/70 border border-white/90 dark:border-sky-300/22 shadow-xs transition-colors cursor-pointer shrink-0"
+                className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full saas-control-pill transition-all cursor-pointer shrink-0"
                 title="แก้ไขข้อมูลเจ้าหน้าที่ / ตัวแทน"
               >
-                <span className="w-7 h-7 rounded-full bg-gradient-to-br from-[#1a6fc4] to-sky-400 text-white text-[10.5px] font-bold flex items-center justify-center overflow-hidden shrink-0">
+                <span className="w-7 h-7 rounded-full bg-gradient-to-br from-[#2563eb] to-[#60a5fa] text-white text-[10.5px] font-bold flex items-center justify-center overflow-hidden shrink-0">
                   {firebaseUser?.photoURL && failedAvatarUrl !== firebaseUser.photoURL ? (
                     <img
                       src={firebaseUser.photoURL}
@@ -2184,10 +2632,10 @@ export default function App() {
                   )}
                 </span>
                 <span className="hidden md:flex flex-col items-start leading-tight max-w-[116px]">
-                  <span className="text-[11px] font-bold text-slate-800 dark:text-sky-50 truncate w-full">
+                  <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate w-full">
                     {(officerName || 'เจ้าหน้าที่').split(/\s+/)[0]}
                   </span>
-                  <span className="text-[9.5px] font-medium text-slate-500 dark:text-sky-200/75 truncate w-full tabular-nums">
+                  <span className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400 truncate w-full tabular-nums">
                     {officerCode ? `รหัส ${officerCode}` : 'ตั้งค่า'}
                   </span>
                 </span>
@@ -2197,11 +2645,11 @@ export default function App() {
         ) : (
         /* Top Locked Section: Organic Fluid Wave Header (ล็อคค้างไว้ที่ด้านบน ไม่เลื่อนตาม พอดีกับทุกขนาดหน้าจอ) */
         <header
-          className={`shrink-0 z-20 sticky top-0 w-full overflow-hidden bg-gradient-to-br from-[#0875D1] via-[#168FE8] to-[#52D9AE] dark:from-[#07162A] dark:via-[#0C2647] dark:to-[#0C363B] dark:border-b dark:border-sky-400/20 text-white transition-colors duration-300 ${
+          className={`shrink-0 z-20 sticky top-0 w-full overflow-hidden mobile-glass-header text-white transition-colors duration-300 ${
             isHandheldViewport
               ? 'pt-2.5 pb-5 px-3.5 rounded-b-[26px]'
               : 'pt-3 pb-5 px-5 rounded-b-[32px]'
-          } shadow-md shadow-[#0875D1]/20 dark:shadow-black/50`}
+          } shadow-md shadow-[#0875D1]/25 dark:shadow-black/50`}
         >
           {/* Overlapping Organic Water Wave Animation Layers */}
           <div className="absolute inset-x-0 bottom-0 h-16 sm:h-20 pointer-events-none overflow-hidden select-none">
@@ -2718,10 +3166,10 @@ export default function App() {
                       setShowIdCardScanner(true);
                     }}
                     className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold text-[10.5px] flex items-center gap-1.5 shadow-sm shadow-emerald-600/20 active:scale-95 transition-all cursor-pointer shrink-0"
-                    title="เปิดกล้องถ่ายรูป หรือเลือกรูปบัตรประชาชนจากคลังภาพ"
+                    title="สแกนบัตรประชาชนเพื่อดึงข้อมูลลูกค้าอัตโนมัติในเครื่อง"
                   >
                     <ScanLine className="w-3.5 h-3.5" />
-                    <span>สแกนบัตรประชาชน</span>
+                    <span>สแกนบัตร</span>
                   </button>
                 </div>
                 <div className="grid grid-cols-12 gap-2">
@@ -5174,23 +5622,49 @@ export default function App() {
         onClose={() => setShowIdCardScanner(false)}
         existingCustomerName={customerName}
         onApply={(scanned: AppliedThaiIdData) => {
+          const updatedLabels: string[] = [];
           if (scanned.fullName) {
             handleCustomerNameChange(scanned.fullName);
+            updatedLabels.push('ชื่อ');
           }
           if (scanned.age) {
             handleCustomerAgeChange(scanned.age);
+            updatedLabels.push('อายุ');
           }
-          handleCustomerIdCardChange(scanned.idCard);
-          handleCustomerAddressChange(scanned.address);
-          handleCustomerBirthDateChange(scanned.birthDateIso);
+          if (scanned.idCard) {
+            handleCustomerIdCardChange(scanned.idCard);
+            updatedLabels.push('เลข 13 หลัก');
+          }
+          if (scanned.address) {
+            handleCustomerAddressChange(scanned.address);
+            updatedLabels.push('ที่อยู่');
+          }
+          if (scanned.birthDateIso) {
+            handleCustomerBirthDateChange(scanned.birthDateIso);
+          }
+          if (scanned.phone) {
+            handleCustomerPhoneChange(scanned.phone);
+            updatedLabels.push('เบอร์โทร');
+          }
+          if (scanned.occupation) {
+            handleCustomerOccupationChange(scanned.occupation);
+            updatedLabels.push('อาชีพ');
+          }
+          if (scanned.income) {
+            handleCustomerIncomeChange(scanned.income);
+            updatedLabels.push('รายได้');
+          }
           if (scanned.photoUrl !== undefined) {
             handleCustomerPhotoUrlChange(scanned.photoUrl);
+            updatedLabels.push('รูปโปรไฟล์');
           }
-          setShowIdCardDetails(true);
+          if (scanned.idCard || scanned.address || scanned.birthDateIso) {
+            setShowIdCardDetails(true);
+          }
           triggerToast(
-            scanned.photoUrl
-              ? '✓ นำเข้าข้อมูลบัตรประชาชนและรูปโปรไฟล์ลูกค้าเรียบร้อยแล้ว'
-              : '✓ นำเข้าข้อมูลบัตรประชาชน (ชื่อ, อายุ, เลข 13 หลัก, ที่อยู่) เรียบร้อยแล้ว'
+            updatedLabels.length > 0
+              ? `✓ นำเข้าข้อมูลจากบัตร (${updatedLabels.join(', ')}) เรียบร้อยแล้ว`
+              : '✓ นำเข้าข้อมูลลูกค้าเรียบร้อยแล้ว'
           );
         }}
       />
